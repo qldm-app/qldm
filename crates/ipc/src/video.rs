@@ -1,0 +1,231 @@
+//! Protocol types for videos.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Page {
+    pub url: String,
+    pub title: Option<String>,
+    pub list: bool,
+    pub referer: Option<String>,
+    pub user_agent: Option<String>,
+    pub cookie: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<Box<Known>>,
+    /// Addresses of entries of the playlist whose title, season and episode are wanted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<String>,
+}
+
+/// Information from the page's video player. Shown until the lookup is complete; never used as a URL.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Known {
+    pub seconds: Option<f64>,
+    pub formats: Vec<KnownFormat>,
+    pub subtitles: Vec<Subtitles>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KnownFormat {
+    pub id: String,
+    pub mime: String,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub label: Option<String>,
+    pub fps: Option<f64>,
+    pub hdr: bool,
+    pub bytes: Option<f64>,
+    pub rate: Option<f64>,
+    pub channels: Option<f64>,
+    pub language: Option<String>,
+    pub language_name: Option<String>,
+    pub main: bool,
+    pub evened: bool,
+}
+
+impl fmt::Debug for Page {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Page").field("list", &self.list).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Found {
+    pub url: String,
+    pub title: String,
+    pub seconds: Option<f64>,
+    pub choices: Vec<Choice>,
+    pub audio: Vec<Audio>,
+    pub subtitles: Vec<Subtitles>,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Video,
+    Audio,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub kind: Kind,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    pub hdr: bool,
+    pub ext: String,
+    pub codec: String,
+    pub bytes: Option<u64>,
+    pub sound: Option<u64>,
+    pub about: bool,
+    pub formats: Vec<String>,
+    pub more: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Audio {
+    pub language: String,
+    pub name: String,
+    pub main: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Subtitles {
+    pub language: String,
+    pub name: String,
+    pub automatic: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub url: String,
+    pub title: String,
+    pub seconds: Option<f64>,
+    /// Position in the playlist, from 1.
+    pub number: u32,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    /// Name of the section, if the entries come from several playlists of the site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// The site did not name the video in its playlist.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub untitled: bool,
+}
+
+/// The playlist or series that a download belongs to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InList {
+    /// Address of the playlist. Downloads with the same address are shown together.
+    pub url: String,
+    pub title: String,
+    /// Position in the playlist, from 1.
+    pub number: u32,
+    pub count: u32,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    /// Saves the file in a folder with the name of the playlist, and in one for the season.
+    pub folder: bool,
+    /// Puts the number, or season and episode, in front of the file name.
+    pub numbered: bool,
+}
+
+impl InList {
+    pub fn season_folder(season: u32) -> String {
+        format!("Season {season:02}")
+    }
+
+    /// The file name for `title`. Season and episode are used if the list does not contain them.
+    pub fn name(&self, title: &str, season: Option<u32>, episode: Option<u32>) -> String {
+        if !self.numbered {
+            return title.into();
+        }
+        let number = match (self.season.or(season), self.episode.or(episode)) {
+            (Some(s), Some(e)) => format!("S{s:02}E{e:02}"),
+            _ => {
+                let width = self.count.max(10).to_string().len();
+                format!("{:0width$}", self.number)
+            }
+        };
+        if title.to_uppercase().contains(&number) && number.starts_with('S') {
+            return title.into();
+        }
+        format!("{number} - {title}")
+    }
+}
+
+/// The selected format, or a rule for selecting one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wish {
+    pub kind: Kind,
+    pub title: Option<String>,
+    pub height: Option<u32>,
+    pub ext: String,
+    pub formats: Vec<String>,
+    pub subtitles: Vec<String>,
+    pub audio: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Looking,
+    Joining,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Component {
+    pub name: String,
+    pub version: String,
+    pub purpose: String,
+    pub license: String,
+    pub site: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_a_list() {
+        let list = |number, count| InList {
+            number,
+            count,
+            numbered: true,
+            ..Default::default()
+        };
+        assert_eq!(list(3, 8).name("Intro", None, None), "03 - Intro");
+        assert_eq!(list(3, 120).name("Intro", None, None), "003 - Intro");
+        assert_eq!(list(3, 8).name("Intro", Some(1), Some(4)), "S01E04 - Intro");
+        assert_eq!(
+            list(3, 8).name("Show s01e04 Intro", Some(1), Some(4)),
+            "Show s01e04 Intro"
+        );
+        let known = InList {
+            season: Some(2),
+            episode: Some(11),
+            ..list(3, 8)
+        };
+        assert_eq!(known.name("Intro", Some(1), Some(4)), "S02E11 - Intro");
+        let plain = InList {
+            numbered: false,
+            ..known
+        };
+        assert_eq!(plain.name("Intro", None, None), "Intro");
+        assert_eq!(InList::season_folder(3), "Season 03");
+    }
+}

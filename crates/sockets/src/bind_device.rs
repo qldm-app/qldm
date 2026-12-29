@@ -1,0 +1,192 @@
+use crate::Error;
+use std::{ffi::CString, num::NonZeroU32, str::FromStr};
+
+#[derive(Debug, Clone)]
+pub struct BindDevice {
+    #[allow(unused)]
+    index: NonZeroU32,
+    #[allow(unused)]
+    name: CString,
+}
+
+impl BindDevice {
+    #[cfg(not(windows))]
+    pub fn new_from_name(name: &str) -> crate::Result<Self> {
+        let name = CString::new(name).map_err(|_| Error::BindDeviceInvalid)?;
+
+        let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+        let index =
+            NonZeroU32::new(index).ok_or_else(|| Error::BindDeviceInvalidError(std::io::Error::last_os_error()))?;
+        Ok(Self { index, name })
+    }
+
+    /// `name` is the name of the connection as shown in the Windows settings.
+    #[cfg(windows)]
+    pub fn new_from_name(name: &str) -> crate::Result<Self> {
+        let index = windows::index(name).map_err(Error::BindDeviceInvalidError)?;
+        let index = NonZeroU32::new(index).ok_or(Error::BindDeviceInvalid)?;
+        let name = CString::new(name).map_err(|_| Error::BindDeviceInvalid)?;
+        Ok(Self { index, name })
+    }
+
+    pub fn index(&self) -> NonZeroU32 {
+        self.index
+    }
+
+    pub fn name(&self) -> &str {
+        // We constructed from a string so this can't fail
+        unsafe { std::str::from_utf8_unchecked(self.name.to_bytes()) }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn bind_sref(&self, sref: &socket2::Socket, is_v6: bool) -> crate::Result<()> {
+        if is_v6 {
+            sref.bind_device_by_index_v6(Some(self.index))
+                .map_err(Error::BindDeviceSetDeviceError)
+        } else {
+            sref.bind_device_by_index_v4(Some(self.index))
+                .map_err(Error::BindDeviceSetDeviceError)
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    pub fn bind_sref(&self, sref: &socket2::Socket, _is_v6: bool) -> crate::Result<()> {
+        let name = self.name.as_bytes_with_nul();
+        sref.bind_device(Some(name)).map_err(Error::BindDeviceSetDeviceError)
+    }
+
+    /// Windows then sends only through this adapter, and never falls back to another one.
+    #[cfg(windows)]
+    pub fn bind_sref(&self, sref: &socket2::Socket, is_v6: bool) -> crate::Result<()> {
+        windows::bind(sref, self.index.get(), is_v6).map_err(Error::BindDeviceSetDeviceError)
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::io;
+    use std::os::windows::io::AsRawSocket;
+
+    use windows_sys::Win32::NetworkManagement::IpHelper::{ConvertInterfaceAliasToLuid, ConvertInterfaceLuidToIndex};
+    use windows_sys::Win32::Networking::WinSock::{
+        IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, IPV6_V6ONLY, getsockopt, setsockopt,
+    };
+
+    pub fn index(name: &str) -> io::Result<u32> {
+        if name.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let mut luid = unsafe { std::mem::zeroed() };
+        let mut index = 0;
+        for code in [
+            unsafe { ConvertInterfaceAliasToLuid(name.as_ptr(), &mut luid) },
+            unsafe { ConvertInterfaceLuidToIndex(&luid, &mut index) },
+        ] {
+            if code != 0 {
+                return Err(io::Error::from_raw_os_error(code as i32));
+            }
+        }
+        Ok(index)
+    }
+
+    pub fn bind(socket: &socket2::Socket, index: u32, is_v6: bool) -> io::Result<()> {
+        let set = |level: i32, option: i32, value: u32| {
+            let handle = socket.as_raw_socket() as usize;
+            match unsafe { setsockopt(handle, level, option, (&raw const value).cast(), 4) } {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            }
+        };
+        // The index is expected in network byte order for IPv4 only.
+        let v4 = || set(IPPROTO_IP, IP_UNICAST_IF, index.to_be());
+        if !is_v6 {
+            return v4();
+        }
+        set(IPPROTO_IPV6, IPV6_UNICAST_IF, index)?;
+        match is_only_v6(socket)? {
+            true => Ok(()),
+            false => v4(),
+        }
+    }
+
+    fn is_only_v6(socket: &socket2::Socket) -> io::Result<bool> {
+        let (mut value, mut size) = (0u32, 4);
+        let handle = socket.as_raw_socket() as usize;
+        match unsafe { getsockopt(handle, IPPROTO_IPV6, IPV6_V6ONLY, (&raw mut value).cast(), &mut size) } {
+            0 => Ok(value != 0),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+}
+
+impl FromStr for BindDevice {
+    type Err = crate::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::new_from_name(s)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::{BindOpts, ConnectOpts, tcp_connect};
+
+    /// The address of this computer in its network, and an adapter that does not lead there.
+    fn network() -> Option<(IpAddr, BindDevice)> {
+        let probe = UdpSocket::bind("0.0.0.0:0").unwrap();
+        // Connecting a UDP socket sends nothing.
+        probe.connect("192.0.2.1:9").ok()?;
+        let own = probe.local_addr().unwrap().ip();
+        let all = <network_interface::NetworkInterface as network_interface::NetworkInterfaceConfig>::show().unwrap();
+        let other = |i: &network_interface::NetworkInterface| {
+            i.addr.iter().any(|a| matches!(a.ip(), IpAddr::V4(ip) if ip != own)) && i.addr.iter().all(|a| a.ip() != own)
+        };
+        let device = all
+            .into_iter()
+            .filter(other)
+            .find_map(|i| BindDevice::new_from_name(&i.name).ok())?;
+        Some((own, device))
+    }
+
+    #[test]
+    fn an_unknown_adapter_is_an_error() {
+        assert!(BindDevice::new_from_name("no such adapter").is_err());
+        assert!(BindDevice::new_from_name("").is_err());
+    }
+
+    #[tokio::test]
+    async fn nothing_leaves_through_another_adapter() {
+        let Some((own, device)) = network() else {
+            println!("skipped: needs a network and a second adapter");
+            return;
+        };
+        println!("{own}, other adapter: {}", device.name());
+        // An address of the documentation range, only reachable through the default route.
+        let far: SocketAddr = (Ipv4Addr::new(192, 0, 2, 1), 9).into();
+        let options = ConnectOpts {
+            source_port: None,
+            bind_device: Some(&device),
+        };
+        let end = tokio::time::timeout(Duration::from_secs(2), tcp_connect(far, options)).await;
+        println!("TCP: {end:?}");
+        assert!(matches!(end, Ok(Err(_))), "it tried the default route");
+        for any in ["0.0.0.0:0", "[::]:0"] {
+            let options = |device| BindOpts {
+                device,
+                ..Default::default()
+            };
+            let any: SocketAddr = any.parse().unwrap();
+            let free = crate::UdpSocket::bind_udp(any, options(None)).unwrap();
+            free.send_to(b"x", far).await.expect("possible without an adapter");
+            let bound = crate::UdpSocket::bind_udp(any, options(Some(&device))).unwrap();
+            let end = bound.send_to(b"x", far).await;
+            println!("UDP {any}: {end:?}");
+            assert!(end.is_err(), "it was sent through the default route");
+        }
+    }
+}

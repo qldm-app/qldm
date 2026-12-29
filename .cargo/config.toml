@@ -1,0 +1,7 @@
+[env]
+# Use the prebuilt assembly of aws-lc-sys, so that NASM is not required.
+AWS_LC_SYS_PREBUILT_NASM = "1"
+
+[target.x86_64-pc-windows-msvc]
+# Link the C runtime statically.
+rustflags = ["-Ctarget-feature=+crt-static"]

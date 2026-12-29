@@ -1,0 +1,675 @@
+//! Opens, positions and closes the windows.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    AnyView, AnyWindowHandle, App, AsyncApp, Bounds, Context, Entity, Global, Render, ScrollHandle, Subscription,
+    TitlebarOptions, WeakEntity, Window, WindowBounds, WindowDecorations, WindowHandle, WindowId, WindowKind,
+    WindowOptions, div, prelude::*, px, size,
+};
+use gpui_component::{FocusTrapElement, Root};
+use qldm_ipc::{Reply, Request};
+use qldm_system::prefs::{After, Spot};
+use qldm_system::single::Order;
+
+use crate::acts::{Act, Wish};
+use crate::capsule::Capsule;
+use crate::dialogs;
+use crate::frame::Frame;
+use crate::kit;
+use crate::look::{self, Type, look};
+use crate::panel::Panel;
+use crate::places::{self, Where};
+use crate::question::{Answered, Question};
+use crate::settings::Section;
+use crate::store::{Began, Eyes, Page, Store};
+use crate::{omni, text};
+
+struct Main(WindowId);
+
+impl Global for Main {}
+
+struct Kept(#[allow(dead_code)] Entity<Desk>);
+
+impl Global for Kept {}
+
+pub fn is_main(window: &Window, cx: &App) -> bool {
+    let id = window.window_handle().window_id();
+    cx.try_global::<Main>().is_some_and(|m| m.0 == id)
+}
+
+const LINGER: Duration = Duration::from_secs(20);
+pub const SMALL: f32 = 384.;
+
+type Then = Box<dyn FnOnce(&mut Frame, &mut Window, &mut Context<Frame>)>;
+
+#[derive(Default)]
+enum Place<T> {
+    #[default]
+    Closed,
+    Opening(Vec<Then>),
+    Open(T),
+}
+
+pub struct Desk {
+    store: Entity<Store>,
+    main: Place<(WindowHandle<Root>, Entity<Frame>)>,
+    away: bool,
+    asked: Option<AnyWindowHandle>,
+    asking: bool,
+    queue: VecDeque<(i64, bool)>,
+    from: Option<(i32, i32)>,
+    capsule: Option<(AnyWindowHandle, Entity<Capsule>)>,
+    panel: Option<AnyWindowHandle>,
+    panel_closed: Option<Instant>,
+    opening: usize,
+    empty: usize,
+    _news: Vec<Subscription>,
+}
+
+fn bare(kind: WindowKind, width: f32, height: f32, title: &str, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(width), px(height)),
+            cx,
+        ))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.to_owned().into()),
+            appears_transparent: true,
+            traffic_light_position: None,
+        }),
+        focus: false,
+        show: false,
+        kind,
+        is_resizable: false,
+        window_decorations: Some(WindowDecorations::Client),
+        app_id: Some("qldm".into()),
+        ..Default::default()
+    }
+}
+
+impl Desk {
+    pub fn new(store: Entity<Store>, cx: &mut App) -> Entity<Desk> {
+        let desk = cx.new(|cx: &mut Context<Desk>| {
+            let news = vec![
+                cx.subscribe(&store, |desk, _, wish: &Wish, cx| desk.on_wish(wish, cx)),
+                cx.subscribe(&store, |desk, _, began: &Began, cx| desk.on_began(began.0, cx)),
+                cx.observe(&store, |desk, store, cx| {
+                    let main = matches!(desk.main, Place::Open(_));
+                    if !main && store.read(cx).toast.is_some() && desk.capsule.is_none() {
+                        desk.capsule(Vec::new(), cx);
+                    }
+                }),
+            ];
+            Desk {
+                store,
+                main: Place::Closed,
+                away: false,
+                asked: None,
+                asking: false,
+                queue: VecDeque::new(),
+                from: None,
+                capsule: None,
+                panel: None,
+                panel_closed: None,
+                opening: 0,
+                empty: 0,
+                _news: news,
+            }
+        });
+        let weak = desk.downgrade();
+        cx.on_window_closed(move |cx, id| {
+            let _ = weak.update(cx, |desk, cx| desk.closed(id, cx));
+        })
+        .detach();
+        cx.set_global(Kept(desk.clone()));
+        desk
+    }
+
+    pub fn obey(&mut self, order: Order, cx: &mut Context<Self>) {
+        match order {
+            Order::Show => self.with_main(cx, |_, _, _| {}),
+            Order::Tray | Order::Closed => {}
+            Order::Quit => cx.quit(),
+            Order::Add(links)
+                if links
+                    .iter()
+                    .all(|l| text::is_magnet(l) || text::torrent_file(l).is_some()) =>
+            {
+                if !matches!(self.main, Place::Closed) {
+                    self.with_main(cx, |_, _, _| {});
+                }
+                for link in links {
+                    self.store.update(cx, |s, cx| match text::torrent_file(&link) {
+                        Some(file) => omni::read_torrent(s, file, cx),
+                        None => omni::add(s, vec![link], cx),
+                    });
+                }
+            }
+            Order::Add(links) => self.with_main(cx, move |frame, window, cx| {
+                frame.receive(&links.join("\n"), window, cx);
+            }),
+            Order::Video(page) => self.alone(Wish::Video(page), cx),
+            Order::Place(id) => self.place(id, cx),
+            Order::Details(id) => self.details(id, cx),
+            Order::About => {
+                self.store.update(cx, |s, cx| s.go_to(Section::About, cx));
+                self.with_main(cx, |_, _, _| {});
+            }
+            Order::Finished(ids) => {
+                let looking = match &self.main {
+                    Place::Open((main, _)) => main.is_active(cx).unwrap_or(false),
+                    _ => false,
+                };
+                if !looking {
+                    self.capsule(ids, cx);
+                }
+            }
+            Order::Panel(x, y) => self.panel(x, y, cx),
+        }
+        self.look_whether_empty(cx);
+    }
+
+    fn on_wish(&mut self, wish: &Wish, cx: &mut Context<Self>) {
+        match wish {
+            Wish::Main => self.with_main(cx, |_, _, _| {}),
+            Wish::Details(id) => self.details(*id, cx),
+            _ if !matches!(self.main, Place::Closed) => {}
+            Wish::Menu(..) => {}
+            Wish::Ask(Act::Decide | Act::Settle, ids) => ids.iter().for_each(|id| self.place(*id, cx)),
+            wish => self.alone(wish.clone(), cx),
+        }
+    }
+
+    fn on_began(&mut self, id: i64, cx: &mut Context<Self>) {
+        let main = match &self.main {
+            Place::Open((main, _)) => main.is_active(cx).unwrap_or(false),
+            _ => false,
+        };
+        if main {
+            return;
+        }
+        match self.store.read(cx).prefs.after {
+            After::Progress => self.capsule(vec![id], cx),
+            After::Main => self.with_main(cx, |_, _, _| {}),
+            After::Nothing => {}
+        }
+    }
+
+    fn with_main(
+        &mut self,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Frame, &mut Window, &mut Context<Frame>) + 'static,
+    ) {
+        match &mut self.main {
+            Place::Open((window, frame)) => {
+                let (window, frame) = (*window, frame.clone());
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        frame.update(cx, |f, cx| then(f, window, cx));
+                    });
+                });
+            }
+            Place::Opening(waiting) => waiting.push(Box::new(then)),
+            Place::Closed => {
+                self.main = Place::Opening(vec![Box::new(then)]);
+                self.open_main(cx);
+            }
+        }
+    }
+
+    fn open_main(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.clone();
+        let (bounds, display) = place_of(store.read(cx).prefs.main.as_ref(), cx);
+        let options = WindowOptions {
+            window_bounds: Some(bounds),
+            display_id: display,
+            window_min_size: Some(size(px(720.), px(480.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("QLDM".into()),
+                appears_transparent: true,
+                traffic_light_position: None,
+            }),
+            app_owns_titlebar_drag: true,
+            window_decorations: Some(WindowDecorations::Client),
+            app_id: Some("qldm".into()),
+            ..Default::default()
+        };
+        let (made, desk) = (store.clone(), cx.entity().downgrade());
+        self.opening += 1;
+        let opened = cx.open_window(options, move |window, cx| {
+            cx.set_global(Main(window.window_handle().window_id()));
+            dress(&made, window, cx);
+            let frame = cx.new(|cx| Frame::new(made.clone(), window, cx));
+            let kept = frame.clone();
+            window.on_window_should_close(cx, move |window, cx| {
+                leave(&made, window, cx);
+                true
+            });
+            let watching = desk.clone();
+            window
+                .observe_window_visibility(move |visibility, _, cx| {
+                    let _ = watching.update(cx, |desk, cx| {
+                        desk.away = !visibility.is_visible();
+                        desk.see(cx);
+                    });
+                })
+                .detach();
+            let handle = window.window_handle();
+            cx.defer(move |cx| {
+                let _ = desk.update(cx, |desk, cx| desk.main_is_open(handle, kept, cx));
+            });
+            cx.new(|cx| Root::new(frame, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let failed = opened.await.err();
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                if let Some(e) = failed {
+                    desk.main = Place::Closed;
+                    qldm_system::log::note(&format!("window error: {e}"));
+                    desk.look_whether_empty(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn main_is_open(&mut self, handle: AnyWindowHandle, frame: Entity<Frame>, cx: &mut Context<Self>) {
+        let Some(window) = handle.downcast::<Root>() else {
+            return;
+        };
+        let before = std::mem::replace(&mut self.main, Place::Open((window, frame.clone())));
+        self.away = false;
+        cx.activate(true);
+        if let Place::Opening(waiting) = before {
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    for then in waiting {
+                        frame.update(cx, |f, cx| then(f, window, cx));
+                    }
+                });
+            });
+        }
+        self.see(cx);
+    }
+
+    fn details(&mut self, id: i64, cx: &mut Context<Self>) {
+        let got = self.store.read(cx).call(Request::Get { id }, cx);
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let got = got.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                let store = desk.store.clone();
+                let Ok(Reply::Download(d)) = got else {
+                    return desk.with_main(cx, |_, _, _| {});
+                };
+                desk.with_main(cx, move |_, _, cx| {
+                    store.update(cx, |s, cx| {
+                        let there = s.state.now(crate::text::now()).finished.contains(&id);
+                        let done = d.state == qldm_ipc::State::Done;
+                        s.learn(*d, cx);
+                        s.go(if done && !there { Page::Library } else { Page::Now }, cx);
+                        s.open_details(id, cx);
+                    });
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn place(&mut self, id: i64, cx: &mut Context<Self>) {
+        let got = self.store.read(cx).call(Request::Get { id }, cx);
+        self.opening += 1;
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let got = got.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                match got {
+                    Ok(Reply::Download(d)) => {
+                        let asks = d.asks;
+                        desk.store.update(cx, |s, cx| s.learn(*d, cx));
+                        if !desk.queue.iter().any(|(other, _)| *other == id) {
+                            desk.queue.push_back((id, asks));
+                        }
+                        desk.next(cx);
+                    }
+                    Ok(_) => {}
+                    Err(e) => desk.store.update(cx, |s, cx| s.say(e, None, cx)),
+                }
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn next(&mut self, cx: &mut Context<Self>) {
+        if self.asked.is_some() || self.asking {
+            return;
+        }
+        while let Some((id, asked)) = self.queue.pop_front() {
+            let d = self.store.read(cx).state.downloads.get(&id);
+            if d.is_some_and(|d| d.asks || !asked) {
+                return self.alone(Wish::Ask(Act::Decide, vec![id]), cx);
+            }
+        }
+    }
+
+    fn is_torrent(&self, ids: &[i64], cx: &App) -> bool {
+        let all = &self.store.read(cx).state.downloads;
+        ids.iter().any(|id| all.get(id).is_some_and(|d| d.torrent.is_some()))
+    }
+
+    fn alone(&mut self, wish: Wish, cx: &mut Context<Self>) {
+        self.asking = true;
+        let store = self.store.clone();
+        let (title, height) = match &wish {
+            Wish::Video(_) => ("Video", 250.),
+            Wish::Ask(_, ids) if self.is_torrent(ids, cx) => ("Download torrent", 500.),
+            _ => ("Download file", 500.),
+        };
+        let options = bare(WindowKind::Normal, 520., height, title, cx);
+        let desk = cx.entity().downgrade();
+        self.opening += 1;
+        let opened = cx.open_window(options, move |window, cx| {
+            dress(&store, window, cx);
+            let alone = cx.new(|cx| Alone::new(store, wish, height, desk, window, cx));
+            cx.new(|cx| Root::new(alone, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let opened = opened.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                (desk.opening, desk.asking) = (desk.opening - 1, false);
+                match opened {
+                    Ok(window) => desk.asked = Some(window.into()),
+                    Err(e) => qldm_system::log::note(&format!("confirmation window error: {e}")),
+                }
+                desk.see(cx);
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn capsule(&mut self, ids: Vec<i64>, cx: &mut Context<Self>) {
+        if let Some((_, capsule)) = &self.capsule {
+            return capsule.update(cx, |c, cx| c.add(ids, cx));
+        }
+        let (store, from) = (self.store.clone(), self.from.take());
+        let options = bare(WindowKind::PopUp, SMALL, 86., "Downloads", cx);
+        self.opening += 1;
+        let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let kept = made.clone();
+        let opened = cx.open_window(options, move |window, cx| {
+            dress(&store, window, cx);
+            let capsule = cx.new(|cx| Capsule::new(store, ids, from, window, cx));
+            *kept.borrow_mut() = Some(capsule.clone());
+            cx.new(|cx| Root::new(capsule, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let opened = opened.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                if let (Ok(window), Some(capsule)) = (opened, made.borrow_mut().take()) {
+                    desk.capsule = Some((window.into(), capsule));
+                }
+                desk.see(cx);
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn panel(&mut self, x: i32, y: i32, cx: &mut Context<Self>) {
+        let just_closed = self
+            .panel_closed
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(400));
+        if let Some(open) = self.panel.take() {
+            // Closing a window calls `closed` immediately, which needs access to this object.
+            cx.defer(move |cx| {
+                let _ = open.update(cx, |_, window, _| window.remove_window());
+            });
+            return;
+        }
+        if just_closed {
+            return;
+        }
+        let store = self.store.clone();
+        let options = bare(WindowKind::PopUp, SMALL, 300., "Active downloads", cx);
+        self.opening += 1;
+        let opened = cx.open_window(options, move |window, cx| {
+            dress(&store, window, cx);
+            let panel = cx.new(|cx| Panel::new(store, (x, y), window, cx));
+            cx.new(|cx| Root::new(panel, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let opened = opened.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                desk.panel = opened.ok().map(|w| w.into());
+                desk.see(cx);
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn closed(&mut self, id: WindowId, cx: &mut Context<Self>) {
+        if let Place::Open((main, _)) = &self.main
+            && main.window_id() == id
+        {
+            self.main = Place::Closed;
+            self.store.update(cx, |s, _| {
+                (s.details, s.focus) = (false, None);
+                s.chosen.clear();
+            });
+        }
+        if self.asked.is_some_and(|w| w.window_id() == id) {
+            self.asked = None;
+            self.next(cx);
+        }
+        if self.capsule.as_ref().is_some_and(|(w, _)| w.window_id() == id) {
+            self.capsule = None;
+        }
+        if self.panel.is_some_and(|w| w.window_id() == id) {
+            (self.panel, self.panel_closed) = (None, Some(Instant::now()));
+        }
+        self.see(cx);
+        self.look_whether_empty(cx);
+    }
+
+    fn see(&self, cx: &mut Context<Self>) {
+        let small = self.capsule.is_some() || self.panel.is_some();
+        let main = matches!(self.main, Place::Open(_));
+        let eyes = match small || self.asked.is_some() || (main && !self.away) {
+            true => Eyes::Open,
+            false if main => Eyes::Away,
+            false => Eyes::None,
+        };
+        self.store.update(cx, |s, _| {
+            s.small = small;
+            s.seen.set(eyes);
+        });
+    }
+
+    fn look_whether_empty(&mut self, cx: &mut Context<Self>) {
+        let nothing = |d: &Desk| d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none();
+        let empty = move |d: &Desk| nothing(d) && d.panel.is_none() && matches!(d.main, Place::Closed);
+        self.empty += 1;
+        let round = self.empty;
+        if !empty(self) {
+            return;
+        }
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            cx.background_executor().timer(LINGER).await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                if desk.empty == round && empty(desk) {
+                    cx.quit();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+fn dress(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    look::choose(&store.read(cx).prefs.clone(), window.appearance(), cx);
+    look::back(window, cx);
+    store.update(cx, |s, cx| s.settle_motion(cx));
+    let store = store.clone();
+    let watched = window.observe_window_appearance(move |window, cx| {
+        look::choose(&store.read(cx).prefs.clone(), window.appearance(), cx);
+    });
+    watched.detach();
+}
+
+fn place_of(spot: Option<&Spot>, cx: &App) -> (WindowBounds, Option<gpui::DisplayId>) {
+    let usual = size(px(1180.), px(760.));
+    let displays = cx.displays();
+    let name = |d: &std::rc::Rc<dyn gpui::PlatformDisplay>| d.uuid().ok().map(|u| u.to_string());
+    let there = spot.and_then(|s| {
+        let display = displays.iter().find(|d| name(d) == s.screen)?;
+        let bounds = Bounds::new(gpui::point(px(s.x), px(s.y)), size(px(s.width), px(s.height)));
+        let seen = bounds.intersect(&display.bounds());
+        let enough =
+            seen.size.width > px(120.) && seen.size.height > px(80.) && bounds.top() >= display.bounds().top() - px(8.);
+        enough.then(|| (bounds, s.maximized, display.id()))
+    });
+    match there {
+        Some((bounds, true, id)) => (WindowBounds::Maximized(bounds), Some(id)),
+        Some((bounds, false, id)) => (WindowBounds::Windowed(bounds), Some(id)),
+        None => {
+            let most = displays.first().map_or(usual, |d| d.visible_bounds().size);
+            let fit = size(usual.width.min(most.width * 0.94), usual.height.min(most.height * 0.94));
+            (WindowBounds::centered(None, fit, cx), None)
+        }
+    }
+}
+
+pub fn leave(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    let (maximized, bounds) = match window.window_bounds() {
+        WindowBounds::Windowed(b) => (false, b),
+        WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (true, b),
+    };
+    let spot = Spot {
+        x: bounds.origin.x.into(),
+        y: bounds.origin.y.into(),
+        width: bounds.size.width.into(),
+        height: bounds.size.height.into(),
+        maximized,
+        screen: window.display(cx).and_then(|d| d.uuid().ok()).map(|u| u.to_string()),
+    };
+    store.update(cx, |s, cx| {
+        s.prefer(|p| p.main = Some(spot), cx);
+        s.let_system(cx, |s| s.closed());
+    });
+}
+
+struct Alone {
+    view: Option<AnyView>,
+    height: f32,
+    handle: isize,
+    presented: bool,
+    trap: gpui::FocusHandle,
+    scroll: ScrollHandle,
+    _gone: Option<Subscription>,
+}
+
+impl Alone {
+    fn new(
+        store: Entity<Store>,
+        wish: Wish,
+        height: f32,
+        desk: WeakEntity<Desk>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let handle = places::handle(window);
+        let mut this = Alone {
+            view: None,
+            height,
+            handle,
+            presented: false,
+            trap: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            _gone: None,
+        };
+        if let Wish::Ask(Act::Decide | Act::Settle, ids) = &wish {
+            let question = ids.first().and_then(|id| {
+                let id = *id;
+                store.read(cx).state.downloads.get(&id)?;
+                Some(cx.new(|cx| Question::new(store, id, window, cx).expect("it is on the list")))
+            });
+            let Some(question) = question else {
+                window.defer(cx, |window, _| window.remove_window());
+                return this;
+            };
+            let asked = question.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                let _ = asked.update(cx, |q, cx| q.answer(qldm_ipc::Decision::Cancel, cx));
+                false
+            });
+            let gone = cx.subscribe_in(&question, window, move |_, _, _: &Answered, window, cx| {
+                let from = places::corner_of(handle);
+                let _ = desk.update(cx, |desk, _| desk.from = from);
+                window.remove_window();
+            });
+            (this.view, this._gone) = (Some(question.into()), Some(gone));
+        } else if let Some((view, watch)) = dialogs::open(&wish, store, window, cx) {
+            let close = std::rc::Rc::new(|window: &mut Window, _: &mut App| window.remove_window());
+            (this.view, this._gone) = (Some(view), Some(watch(window, cx, close)));
+        }
+        this
+    }
+
+    fn measured(&mut self, height: f32, cx: &mut Context<Self>) {
+        if self.presented && (height - self.height).abs() < 0.75 {
+            return;
+        }
+        let first = !std::mem::replace(&mut self.presented, true);
+        self.height = height;
+        let handle = self.handle;
+        places::soon(cx, move || {
+            if first {
+                places::present(handle, Where::Front, (520., height), true);
+            } else {
+                places::set_height(handle, height, false);
+            }
+        });
+    }
+}
+
+impl Render for Alone {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = look(cx).clone();
+        let ruler = kit::ruler(Self::measured, cx);
+        div()
+            .size_full()
+            .relative()
+            .bg(l.pane)
+            .text_color(l.ink)
+            .body()
+            .child(
+                div()
+                    .id("alone")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .w_full()
+                            .children(self.view.clone())
+                            .child(ruler.absolute().size_full()),
+                    ),
+            )
+            .child(kit::grip(26.))
+            .focus_trap("asked", &self.trap)
+    }
+}

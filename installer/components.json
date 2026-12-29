@@ -1,0 +1,21 @@
+[
+  {
+    "name": "yt-dlp",
+    "version": "2026.12.12",
+    "purpose": "extracts videos from websites",
+    "license": "Unlicense, with parts under the GPL and others",
+    "site": "https://github.com/yt-dlp/yt-dlp",
+    "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_win.zip",
+    "sha256": "838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7",
+    "sourceSha256": "8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25"
+  },
+  {
+    "name": "QuickJS",
+    "version": "0.19.0",
+    "purpose": "runs player scripts for yt-dlp",
+    "license": "MIT",
+    "site": "https://github.com/quickjs-ng/quickjs",
+    "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe",
+    "sha256": "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c"
+  }
+]

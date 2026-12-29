@@ -1,0 +1,12 @@
+fn main() {
+    println!("cargo::rerun-if-changed=../desktop/assets/app.ico");
+    if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
+        winresource::WindowsResource::new()
+            .set_icon("../desktop/assets/app.ico")
+            .set("ProductName", "QaisLaib Download Manager")
+            .set("FileDescription", "QaisLaib Download Manager")
+            .set("LegalCopyright", "Copyright (c) 2026 Muhammad Qaisar Ali")
+            .compile()
+            .expect("the Windows resource compiler (rc.exe) of the C++ Build Tools");
+    }
+}

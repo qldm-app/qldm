@@ -1,0 +1,4 @@
+/target/
+*.qlpart
+*.qlpart.json
+*.tmp

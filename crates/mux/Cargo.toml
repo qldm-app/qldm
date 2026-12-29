@@ -1,0 +1,11 @@
+[package]
+name = "qldm-mux"
+description = "Puts picture, sound and subtitles into one file without changing them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true

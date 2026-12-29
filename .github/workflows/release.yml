@@ -1,0 +1,118 @@
+# Publishes a release, see docs/RELEASING.md:
+#   - when a version tag is pushed
+#   - daily or manually, if a new version of yt-dlp or QuickJS is available (based on the latest release)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # re-enable the schedule, which GitHub disables after 60 days without activity
+      actions: write
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      changed: ${{ steps.plan.outputs.changed }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - if: github.event_name == 'schedule'
+        run: gh workflow enable release.yml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          said() { sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$(said)" = "$GITHUB_REF_NAME" ] || { echo "::error::Version $(said) in Cargo.toml does not match the tag $GITHUB_REF_NAME"; exit 1; }
+            node tools/release.mjs notes
+            { echo "ref=$GITHUB_REF_NAME"; echo "version=$(said)"; echo "changed=false"; } >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          last=$(gh release view --json tagName --jq .tagName) || { echo "No release found."; exit 0; }
+          git checkout --quiet "$last"
+          new=$(node tools/components.mjs update)
+          [ -n "$new" ] || { echo "$last is up to date."; exit 0; }
+          while read -r line; do node tools/release.mjs add "Updated $line."; done <<< "$new"
+          version=$(node tools/release.mjs version patch)
+          echo "Updating $last to $version: $new"
+          { echo "ref=$last"; echo "version=$version"; echo "changed=true"; } >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changed
+          path: |
+            Cargo.toml
+            Cargo.lock
+            CHANGELOG.md
+            extension/manifest.json
+            installer/components.json
+          if-no-files-found: error
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.ref
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.ref }}
+      changed: ${{ needs.plan.outputs.changed == 'true' }}
+
+  publish:
+    needs: [plan, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - if: needs.plan.outputs.changed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - name: Sign
+        env:
+          QLDM_SIGNING_KEY: ${{ secrets.QLDM_SIGNING_KEY }}
+        run: node tools/release.mjs sign "https://github.com/$GITHUB_REPOSITORY/releases" package
+      - if: needs.plan.outputs.changed == 'true'
+        name: Create the tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Version $VERSION" -- Cargo.toml Cargo.lock CHANGELOG.md extension/manifest.json installer/components.json
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+      - name: Publish
+        run: |
+          node tools/release.mjs notes > notes.md
+          cd package
+          sha256sum -- *.exe *.zip > SHA256SUMS.txt
+          gh release create "v$VERSION" --verify-tag --latest --title "QLDM $VERSION" --notes-file ../notes.md -- *

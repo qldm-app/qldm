@@ -1,0 +1,107 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+qldm-engine = { path = "crates/engine" }
+qldm-ipc = { path = "crates/ipc" }
+qldm-daemon = { path = "crates/daemon" }
+qldm-system = { path = "crates/system" }
+qldm-host = { path = "crates/host" }
+qldm-mux = { path = "crates/mux" }
+qldm-video = { path = "crates/video" }
+qldm-torrent = { path = "crates/torrent" }
+testkit = { path = "crates/testkit" }
+# gzip is disabled because it is incompatible with range requests.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+sha2 = "0.10"
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
+url = "2"
+clap = { version = "4.6", features = ["derive"] }
+ctrlc = "3.5"
+windows-sys = "0.61"
+winreg = "0.56"
+windows = "0.62"
+windows-core = "0.62"
+tao = "0.38"
+tray-icon = "0.29"
+rfd = { version = "0.18", default-features = false }
+raw-window-handle = "0.6"
+winresource = "0.1"
+# Pinned: no stable API.
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+gpui-component = "=1.1.0"
+
+# Pinned: internal interfaces are used.
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "=9.1.0", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros"] }
+
+# With network adapter selection on Windows, see crates/sockets.
+[patch.crates-io]
+librqbit-dualstack-sockets = { path = "crates/sockets" }
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
+# Optimize rarely used dependencies for size.
+[profile.release.package.librqbit-dht]
+opt-level = "s"
+[profile.release.package.librqbit-utp]
+opt-level = "s"
+[profile.release.package.librqbit-tracker-comms]
+opt-level = "s"
+[profile.release.package.librqbit-upnp]
+opt-level = "s"
+[profile.release.package.librqbit-lsd]
+opt-level = "s"
+[profile.release.package.reqwest]
+opt-level = "s"
+[profile.release.package.hyper]
+opt-level = "s"
+[profile.release.package.hyper-util]
+opt-level = "s"
+[profile.release.package.axum]
+opt-level = "s"
+[profile.release.package.axum-core]
+opt-level = "s"
+[profile.release.package.regex]
+opt-level = "s"
+[profile.release.package.regex-automata]
+opt-level = "s"
+[profile.release.package.regex-syntax]
+opt-level = "s"
+[profile.release.package.aho-corasick]
+opt-level = "s"
+[profile.release.package.encoding_rs]
+opt-level = "s"
+[profile.release.package.quick-xml]
+opt-level = "s"
+[profile.release.package.tower]
+opt-level = "s"
+[profile.release.package.tower-http]
+opt-level = "s"
+[profile.release.package.idna]
+opt-level = "s"
+[profile.release.package.url]
+opt-level = "s"

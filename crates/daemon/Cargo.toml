@@ -1,0 +1,38 @@
+[package]
+name = "qldm-daemon"
+description = "The background process that owns the QLDM download queue"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "qldmd"
+path = "src/main.rs"
+
+[dependencies]
+aws-lc-rs.workspace = true
+ctrlc.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+qldm-engine.workspace = true
+qldm-ipc.workspace = true
+qldm-torrent.workspace = true
+qldm-video.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+# Fault injection for crash tests
+qldm-engine = { workspace = true, features = ["faults"] }
+testkit.workspace = true

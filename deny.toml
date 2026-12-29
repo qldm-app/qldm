@@ -1,0 +1,30 @@
+# Checked with `cargo deny check`. See docs/RELEASING.md for the license requirements.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+ignore = [
+    # Requires elements with a destructor that panics. librqbit-utp stores bytes, which have none.
+    { id = "RUSTSEC-2026-0293", reason = "librqbit-utp uses the affected function only with bytes" },
+]
+
+[licenses]
+# Permissive licenses only.
+allow = ["MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "0BSD", "CC0-1.0", "Unicode-3.0", "Zlib"]
+
+exceptions = [
+    # File-level copyleft. The source code location is listed in THIRD-PARTY-NOTICES.md.
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # Permissive. Used only to build GTK, which is not part of the Windows build.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

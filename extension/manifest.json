@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "QaisLaib Download Manager (QLDM)",
+  "short_name": "QLDM",
+  "version": "0.5.0",
+  "description": "Sends browser downloads to QaisLaib Download Manager.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArTFz6Y4OT1AX4Wnrx0QwOtmYvz7PmS+G+WpbGgZdPv1cGSm8Kvs75BauzsjEiNuFvoPgayaCMhatUgFP9YvigIIXBU/f6Pz/VsGaHJ2p4e30t4r+06OsXY5RxhNQm9Gx4F1wvD1DfeCzmAkLAm+++A4++3ZubANMqzNACT+X6CFQLPmT/gT5pCjVdiHHR1V7cm2XIdLVS8TGobLA5/mCcPC2lwiVaFaSTxn0z7I4PO+aSYyuu30pjKFSJt9pGwhv4WcxHAf5XrsoVXL0x05Z1W1T9Er0c0Bx5Idl0uBlkZzo3J59WyUZlr2BTsXuaAOiyNnGe9xxnCeaBNipa/rP5wIDAQAB",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "extension@qldm.invalid",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "permissions": ["contextMenus", "cookies", "downloads", "nativeMessaging", "scripting", "storage", "webRequest"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["page.js", "video.js"], "run_at": "document_start", "all_frames": true }
+  ]
+}

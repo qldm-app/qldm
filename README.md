@@ -1,0 +1,146 @@
+<p align="center">
+  <img src="docs/images/cover.jpg" alt="QLDM: Many connections. One file. The headline and the icon beside the main window of the download manager" width="100%">
+</p>
+
+<h1 align="center">QaisLaib Download Manager (QLDM)</h1>
+
+<p align="center">
+  A free and open-source download manager for Windows, written in Rust.<br>
+  Files, videos, playlists and torrents, with browser integration and resumable downloads.
+</p>
+
+<p align="center">
+  <img alt="Windows 10 or later, 64-bit" src="https://img.shields.io/badge/Windows-10_or_later,_64--bit-0b3246?labelColor=041620">
+  <a href="CONTRIBUTING.md"><img alt="Rust 1.101 or later" src="https://img.shields.io/badge/Rust-1.101%2B-ff8a2a?labelColor=041620&logo=rust&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff8a2a?labelColor=041620"></a>
+  <img alt="Interface built with GPUI" src="https://img.shields.io/badge/interface-GPUI-0b3246?labelColor=041620">
+  <a href="docs/GUIDE.md#browser-integration"><img alt="Extension for Edge, Brave, Firefox and Chrome" src="https://img.shields.io/badge/extension-Edge_%7C_Brave_%7C_Firefox_%7C_Chrome-0b3246?labelColor=041620"></a>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-ff8a2a?style=for-the-badge"></a>
+  <a href="docs/GUIDE.md"><img alt="User guide" src="https://img.shields.io/badge/User_guide-041620?style=for-the-badge"></a>
+  <a href="https://qldm-app.github.io"><img alt="Website" src="https://img.shields.io/badge/Website-041620?style=for-the-badge"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/Changelog-041620?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="#limitations">Limitations</a> ·
+  <a href="#building">Building</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
+
+> [!WARNING]
+> **Windows SmartScreen shows a warning during installation** because the files are not code-signed yet. Download QLDM only from the
+> [releases](../../releases) of this repository and compare the file with `SHA256SUMS.txt`:
+> `Get-FileHash QLDM-<version>-setup.exe`
+
+## Features
+
+| Feature | Description |
+|---|---|
+| **Multi-connection downloads** | Up to 16 connections per file, added automatically as long as the speed increases (up to 32 if set manually) |
+| **Pause and resume** | Also after a crash, a restart or an expired link. Resumed parts are compared with the server |
+| **Browser integration** | Takes over downloads from the browser, including those that require a sign-in |
+| **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
+| **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
+| **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN adapter lock and SOCKS5 proxy |
+| **Queue** | Priorities, categories, automatic retries and speed limits for all downloads or a single one |
+| **Confirmation** | Asks for the file name and folder while the download is already running. Configurable per site and file type |
+| **Verification** | SHA-256 checksums for downloads, signed updates for QLDM |
+| **Written in Rust** | The download engine, background service and interface are native programs, without an embedded browser |
+| **Interface** | Dark and light theme, adjustable glass effect, keyboard shortcuts, tray icon and command line |
+
+## Screenshots
+
+![Main window with the details of a download](docs/images/details.webp)
+
+| Playlists and series | Torrents | Confirmation |
+|:---:|:---:|:---:|
+| <img src="docs/images/series.webp" alt="Playlist window with a selection by season" width="270"> | <img src="docs/images/torrent.webp" alt="Torrent window with file selection" width="270"> | <img src="docs/images/confirmation.webp" alt="Confirmation window with file name and folder" width="270"> |
+
+<details>
+<summary>Light theme</summary>
+
+![Main window in the light theme](docs/images/light.webp)
+
+</details>
+
+## Installation
+
+| Package | Description |
+|---|---|
+| `QLDM-<version>-setup.exe` | Installs for the current user. Administrator rights are not required |
+| `QLDM-<version>-portable.zip` | Extract to any folder and run `qldm-desktop.exe` |
+
+1. Download a package from the [latest release](../../releases/latest) and run it.
+2. Open *Settings → Browsers* and follow the steps for your browser. The extension is not in the extension stores yet and must be loaded manually.
+3. Start a download in the browser, or copy a link and press <kbd>Ctrl</kbd>+<kbd>V</kbd> in QLDM.
+
+yt-dlp and QuickJS are included. No other software is required.
+
+> [!NOTE]
+> Firefox removes manually loaded extensions when it closes. The extension must then be loaded again.
+
+## Command line
+
+`qldm.exe` is located in the installation folder.
+
+```
+qldm get https://example.com/file.zip --dir Downloads --limit 2M
+qldm queue add https://example.com/file.zip --priority 5
+qldm video add <page> --quality 1080 --subtitles en
+qldm queue list
+```
+
+All commands are described in the [user guide](docs/GUIDE.md#command-line).
+
+## Limitations
+
+- Tested on Windows 11 only. Windows 10 and ARM64 have not been tested.
+- DRM-protected videos are not supported.
+- Torrent downloads have been tested only between local peers, not with public swarms.
+- The interface is available in English only.
+
+> [!IMPORTANT]
+> Download only content that you are authorized to download. As with every torrent client, other peers can see your IP address unless you [use a VPN or proxy](docs/GUIDE.md#vpn-and-proxy).
+
+## Building
+
+Requirements: Rust 1.101 or later and the Visual Studio C++ Build Tools with the Windows SDK. The installer also requires Node.js 22 and NSIS 3.
+
+```
+cargo build --release
+powershell -ExecutionPolicy Bypass -File installer\package.ps1
+```
+
+The executables are written to `target\release`, the installer and the portable archive to `target\package`. To view the interface with sample data, run
+`cargo run -p qldm-window -- --demo`.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [User guide](docs/GUIDE.md) | Installation, settings, shortcuts and command line |
+| [Architecture](docs/ARCHITECTURE.md) | Design, security and known issues |
+| [IPC protocol](docs/PROTOCOL.md) | Interface of the background service |
+| [Contributing](CONTRIBUTING.md) | Project structure, tests and pull requests |
+| [Release process](docs/RELEASING.md) | Versioning, releases and licensing |
+| [Security policy](SECURITY.md) | Reporting vulnerabilities |
+
+## Roadmap
+
+- [ ] Download scheduler
+- [ ] Linux support
+- [ ] Code signing
+- [ ] Browser extension in the extension stores
+
+Under consideration: batch download of all links on a page, translations, macOS support.
+
+## License
+
+Released under the [MIT License](LICENSE). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

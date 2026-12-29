@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a problem with QLDM
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Remove cookies, tokens and private links from all information you provide. Report security vulnerabilities through
+        the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: Description
+      description: The actual and the expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include a public link that shows the problem, if possible.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: QLDM version and Windows version
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version, if applicable
+  - type: textarea
+    id: log
+    attributes:
+      label: Log output
+      description: "Last lines of %LOCALAPPDATA%\\QLDM\\qldmd.log. The log contains host names but no full addresses."
+      render: text
