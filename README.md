@@ -5,12 +5,13 @@
 <h1 align="center">QaisLaib Download Manager (QLDM)</h1>
 
 <p align="center">
-  A free and open-source download manager for Windows, written in Rust.<br>
+  A free and open-source download manager for Windows and Linux, written in Rust.<br>
   Files, videos, playlists and torrents, with browser integration and resumable downloads.
 </p>
 
 <p align="center">
   <img alt="Windows 10 or later, 64-bit" src="https://img.shields.io/badge/Windows-10_or_later,_64--bit-0b3246?labelColor=041620">
+  <img alt="Linux, 64-bit: AppImage, deb and tar.gz" src="https://img.shields.io/badge/Linux-AppImage_%7C_deb_%7C_tar.gz-0b3246?labelColor=041620&logo=linux&logoColor=white">
   <a href="CONTRIBUTING.md"><img alt="Rust 1.101 or later" src="https://img.shields.io/badge/Rust-1.101%2B-ff8a2a?labelColor=041620&logo=rust&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff8a2a?labelColor=041620"></a>
   <img alt="Interface built with GPUI" src="https://img.shields.io/badge/interface-GPUI-0b3246?labelColor=041620">
@@ -18,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-ff8a2a?style=for-the-badge"></a>
+  <a href="../../releases/latest"><img alt="Download for Windows and Linux" src="https://img.shields.io/badge/Download_for_Windows_and_Linux-ff8a2a?style=for-the-badge"></a>
   <a href="docs/GUIDE.md"><img alt="User guide" src="https://img.shields.io/badge/User_guide-041620?style=for-the-badge"></a>
   <a href="https://qldm-app.github.io"><img alt="Website" src="https://img.shields.io/badge/Website-041620?style=for-the-badge"></a>
   <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/Changelog-041620?style=for-the-badge"></a>
@@ -76,19 +77,23 @@
 |---|---|
 | `QLDM-<version>-setup.exe` | Installs for the current user. Administrator rights are not required |
 | `QLDM-<version>-portable.zip` | Extract to any folder and run `qldm-desktop.exe` |
+| `QLDM-<version>-x86_64.AppImage` | Linux. Make the file executable and run it. It updates itself |
+| `qldm_<version>_amd64.deb` | Debian, Ubuntu and Linux Mint: `sudo apt install ./qldm_<version>_amd64.deb` |
+| `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
 
 1. Download a package from the [latest release](../../releases/latest) and run it.
 2. Open *Settings → Browsers* and follow the steps for your browser. The extension is not in the extension stores yet and must be loaded manually.
 3. Start a download in the browser, or copy a link and press <kbd>Ctrl</kbd>+<kbd>V</kbd> in QLDM.
 
-yt-dlp and QuickJS are included. No other software is required.
+yt-dlp and QuickJS are included. No other software is required, except `ffmpeg` for MP3 files on Linux. The Linux packages require glibc 2.35 or later (Ubuntu 22.04,
+Debian 12, Fedora 36). See the [user guide](docs/GUIDE.md#linux) for details.
 
 > [!NOTE]
 > Firefox removes manually loaded extensions when it closes. The extension must then be loaded again.
 
 ## Command line
 
-`qldm.exe` is located in the installation folder.
+The program `qldm` is located in the installation folder. The AppImage runs it with `--cli`.
 
 ```
 qldm get https://example.com/file.zip --dir Downloads --limit 2M
@@ -101,7 +106,9 @@ All commands are described in the [user guide](docs/GUIDE.md#command-line).
 
 ## Limitations
 
-- Tested on Windows 11 only. Windows 10 and ARM64 have not been tested.
+- Tested on Windows 11 and Ubuntu 24.04. Windows 10 and ARM64 have not been tested.
+- On Linux, browsers installed as a Flatpak, and Chromium installed as a Snap, are not supported.
+- On GNOME, the tray icon requires an extension, which Ubuntu includes.
 - DRM-protected videos are not supported.
 - Torrent downloads have been tested only between local peers, not with public swarms.
 - The interface is available in English only.
@@ -118,7 +125,14 @@ cargo build --release
 powershell -ExecutionPolicy Bypass -File installer\package.ps1
 ```
 
-The executables are written to `target\release`, the installer and the portable archive to `target\package`. To view the interface with sample data, run
+On Linux, a C compiler, `pkg-config`, `libfontconfig-dev`, `libxkbcommon-x11-dev` and `libxcb1-dev` are required, and Node.js 22, `unzip` and `squashfs-tools` for the packages:
+
+```
+cargo build --release
+installer/package.sh
+```
+
+The programs are written to `target/release` and the packages to `target/package`. To view the interface with sample data, run
 `cargo run -p qldm-window -- --demo`.
 
 ## Documentation
@@ -135,7 +149,6 @@ The executables are written to `target\release`, the installer and the portable 
 ## Roadmap
 
 - [ ] Download scheduler
-- [ ] Linux support
 - [ ] Code signing
 - [ ] Browser extension in the extension stores
 

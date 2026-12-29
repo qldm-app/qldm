@@ -4,7 +4,7 @@
 //   node tools/release.mjs add "<change>"          adds an entry to the "Unreleased" section of CHANGELOG.md
 //   node tools/release.mjs version patch|minor     increments the version
 //   node tools/release.mjs notes                   prints the release notes of the current version
-//   node tools/release.mjs sign <url> <folder>     creates and signs update.json for the installer in the folder
+//   node tools/release.mjs sign <url> <folder>     creates and signs update.json for the installer and the AppImage in the folder
 //
 // <url> is https://github.com/<owner>/<project>/releases. QLDM_SIGNING_KEY contains the private key in PEM format.
 
@@ -80,14 +80,17 @@ function describe(address, folder) {
   const key = createPrivateKey(secret);
   const expected = (process.env.QLDM_UPDATE_KEY ?? read(PUBLIC)).trim();
   if (raw(key) !== expected) throw new Error("the private key does not match installer/update.pub");
-  const name = `QLDM-${version()}-setup.exe`;
-  const setup = readFileSync(join(folder, name));
+  const file = (name) => {
+    const data = readFileSync(join(folder, name));
+    return { url: `${address}/download/v${version()}/${name}`, size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
+  };
   const json = JSON.stringify(
     {
       version: version(),
       notes: notes(),
       page: `${address}/tag/v${version()}`,
-      setup: { url: `${address}/download/v${version()}/${name}`, size: setup.length, sha256: createHash("sha256").update(setup).digest("hex") },
+      setup: file(`QLDM-${version()}-setup.exe`),
+      appimage: file(`QLDM-${version()}-x86_64.AppImage`),
     },
     null,
     2,

@@ -13,6 +13,16 @@ serde_json.workspace = true
 qldm-host.workspace = true
 qldm-ipc.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+libc.workspace = true
+md-5 = "0.11"
+pollster.workspace = true
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+x11rb = { version = "0.13", features = ["randr"] }
+zbus.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",

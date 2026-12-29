@@ -57,8 +57,7 @@ jobs:
       - run: node --test "tools/tests/*.test.mjs"
       - run: cargo build --release --locked
       - name: Check license texts
-        shell: powershell
-        run: tools\licenses.ps1
+        run: node tools/licenses.mjs
       - name: Check that release builds contain no fault injection
         shell: bash
         run: |
@@ -134,6 +133,112 @@ jobs:
             target/package/*.exe
             target/package/*.zip
           if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - if: inputs.changed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+      - run: |
+          rustup toolchain install $RUST --profile minimal --component clippy
+          rustup default $RUST
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libfontconfig-dev libxkbcommon-x11-dev libxcb1-dev ffmpeg dbus
+          # Edge does not start without this
+          sudo chown root:root /opt/microsoft/msedge/msedge-sandbox
+          sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust tests
+        run: |
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            text=$(sed -n '/^failures:$/,/^test result/p; /^error/p' "$RUNNER_TEMP/tests.log" | head -c 20000)
+            text=${text//'%'/%25}; text=${text//$'\r'/}
+            echo "::error title=Rust tests on Linux::${text//$'\n'/%0A}"
+            exit 1
+          }
+      - run: node --test "tools/tests/*.test.mjs"
+      - run: cargo build --locked --workspace --bins --examples
+      - run: dbus-run-session -- node tests/extension/run.mjs chrome edge firefox
+        timeout-minutes: 15
+
+  linux-packages:
+    runs-on: ubuntu-24.04
+    # an older system, so that the programs also run there
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends ca-certificates curl git build-essential pkg-config libfontconfig-dev libxkbcommon-x11-dev libxcb1-dev unzip squashfs-tools file
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - if: inputs.changed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+      - run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: installer/package.sh
+        env:
+          QLDM_UPDATES: https://github.com/${{ github.repository }}/releases/latest/download
+      - name: Check that release builds contain no fault injection
+        run: if grep -l QLDM_FAULT target/package/files/qldm*; then exit 1; fi
+      - name: Test yt-dlp and QuickJS
+        run: QLDM_COMPONENTS="$PWD/target/package/files/video" cargo test --release --locked -p qldm-video --test real -- --ignored
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux
+          path: |
+            target/package/*.AppImage
+            target/package/*.deb
+            target/package/*.tar.gz
+          if-no-files-found: error
+
+  linux-desktop:
+    needs: linux-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-linux
+          path: package
+      - name: Install the package and the test programs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ./package/*.deb xvfb openbox xdotool dbus fuse3 mesa-vulkan-drivers fonts-dejavu-core
+          mkdir unpacked && tar -xzf package/*.tar.gz -C unpacked
+          # artifacts lose the permission
+          chmod +x package/*.AppImage
+      - name: Test the packages
+        run: |
+          failed=0
+          for program in package/*.AppImage unpacked/*/qldm-desktop /usr/bin/qldm-desktop; do
+            echo "== $program"
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/linux.mjs "$program" || failed=1
+          done
+          exit $failed
+      - name: Remove the package
+        run: |
+          sudo apt-get remove -yq qldm
+          test ! -e /usr/lib/qldm
 
   dependencies:
     # not required for releases

@@ -38,7 +38,6 @@ pub struct Client {
 
 impl Client {
     /// Returns `NotFound` immediately if the daemon is not running.
-    #[cfg(windows)]
     pub fn connect(pipe_name: &str, program: &str, patience: Duration) -> Result<Client, Error> {
         let mut pipe = crate::pipe::connect(pipe_name, patience)?;
         crate::write(

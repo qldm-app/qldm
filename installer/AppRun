@@ -1,0 +1,12 @@
+#!/bin/sh
+# Selects the program of the AppImage:
+#   QLDM.AppImage [ADDRESS...]        application
+#   QLDM.AppImage --cli [COMMAND...]  command line, also if the AppImage is started with the name "qldm"
+#   QLDM.AppImage --host [...]        native messaging host, started by browsers
+programs="$APPDIR/usr/lib/qldm"
+case "$1" in
+  --host) shift; exec "$programs/qldm-host" "$@" ;;
+  --cli) shift; exec "$programs/qldm" "$@" ;;
+esac
+[ "${ARGV0##*/}" = qldm ] && exec "$programs/qldm" "$@"
+exec "$programs/qldm-desktop" "$@"

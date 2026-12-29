@@ -24,7 +24,8 @@ pub fn spawn(data: &Path, fault: Option<&str>) -> Child {
 
 pub fn stand_in() -> PathBuf {
     let test = std::env::current_exe().unwrap();
-    let mut around = test.ancestors().map(|a| a.join("examples/daemon-stand-in.exe"));
+    let name = format!("examples/daemon-stand-in{}", std::env::consts::EXE_SUFFIX);
+    let mut around = test.ancestors().map(|a| a.join(&name));
     around
         .find(|p| p.exists())
         .expect("the stand-in is missing: run all tests of the package, or --examples too")

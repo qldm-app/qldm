@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { sleep, until } from "./browsers.mjs";
 
 const PACKET = 188;
@@ -71,7 +71,11 @@ export function videoSite(root, films) {
       window.next = (n) => {
         history.pushState({}, "", "?n=" + n);
         document.title = "Film: turns " + n;
-        setTimeout(() => (v.srcObject = c.captureStream(20), v.play()), 300);
+        window.turned = new Promise((done) => setTimeout(() => {
+          v.addEventListener("playing", () => done(), { once: true });
+          v.srcObject = c.captureStream(20);
+          v.play();
+        }, 300));
       };
     </script>`,
   };
@@ -249,7 +253,7 @@ export function videoTests({ browser, origin, qldm, list, standIn, components, p
       const done = await until("the film", () => ["done", "failed"].includes(state(id).state) && state(id), 40_000);
       expect(done.state === "done", JSON.stringify(done));
       const film = done.file;
-      expect(film.startsWith(lessons) && film.endsWith("\\Mine_ 1.mp4"), `it is at ${film}`);
+      expect(film.startsWith(lessons) && basename(film) === "Mine_ 1.mp4", `it is at ${film}`);
       execFileSync(standIn, ["check-film", film], { stdio: "pipe" });
       const bytes = readFileSync(film);
       expect(bytes.includes("Hello there") && bytes.includes("tx3g"), "it has no subtitles");
@@ -311,6 +315,8 @@ export function videoTests({ browser, origin, qldm, list, standIn, components, p
       await says(page, "Number 1");
       await to(2);
       await says(page, "Number 2");
+      // While the page replaces the video, the button is gone for a moment.
+      await page.run("turned");
       await press(page, "Download this video");
       await until("the panel to close", async () => (await asked(page))?.text === null);
       await press(page, "Hide this button");
@@ -318,6 +324,7 @@ export function videoTests({ browser, origin, qldm, list, standIn, components, p
       await sleep(500);
       expect(!(await asked(page)), "it came back for the same video");
       await to(3);
+      await page.run("turned");
       await button(page);
       await press(page, "Download this video");
       const text = await says(page, "Number 3");

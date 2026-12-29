@@ -1,5 +1,6 @@
 //! Test replacement for yt-dlp, the desktop program and the installer, selected by the name of the executable.
 
+use std::env::consts::EXE_SUFFIX;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
@@ -13,7 +14,7 @@ pub fn main() {
     let result = match name.as_str() {
         "yt-dlp" => yt_dlp(&args[1..]),
         "qldm-desktop" => desktop(&args[1..]),
-        "setup" => setup(&args[1..]),
+        "setup" | "QLDM" => setup(&args[1..]),
         _ if args.get(1).is_some_and(|a| a == "install") => install_here(args.get(2)),
         _ if args.get(1).is_some_and(|a| a == "check-film") => {
             crate::media::check(Path::new(&args[2]));
@@ -65,8 +66,12 @@ fn setup(args: &[String]) -> Result<(), String> {
     }
     let daemon = qldm_ipc::running("setup").map_err(|e| e.to_string())?;
     let mut daemon = daemon.ok_or("there is no daemon")?;
-    let end = daemon.call(qldm_ipc::Request::Shutdown);
-    end.map(drop).map_err(|e| e.to_string())
+    daemon.call(qldm_ipc::Request::Shutdown).map_err(|e| e.to_string())?;
+    // Like an installer, it runs longer than the daemon.
+    while daemon.call(qldm_ipc::Request::Status).is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
 }
 
 fn yt_dlp(args: &[String]) -> Result<(), String> {
@@ -140,8 +145,8 @@ pub fn install(program: &Path, dir: &Path) {
         program.display()
     );
     std::fs::create_dir_all(dir.join("yt-dlp")).unwrap();
-    std::fs::copy(program, dir.join("yt-dlp").join("yt-dlp.exe")).unwrap();
-    std::fs::copy(program, dir.join("qjs.exe")).unwrap();
+    std::fs::copy(program, dir.join("yt-dlp").join(format!("yt-dlp{EXE_SUFFIX}"))).unwrap();
+    std::fs::copy(program, dir.join(format!("qjs{EXE_SUFFIX}"))).unwrap();
     let list = r#"[{"name": "yt-dlp", "version": "2026.1.1", "purpose": "extracts videos from websites", "license": "Unlicense", "site": "https://github.com/yt-dlp/yt-dlp"}]"#;
     std::fs::write(dir.join("components.json"), list).unwrap();
 }

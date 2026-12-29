@@ -1,4 +1,8 @@
 fn main() {
+    if std::env::var("CARGO_CFG_UNIX").is_ok() {
+        // Some packages contain libraries, see installer/package.sh. The old kind of path also applies to their dependencies.
+        println!("cargo::rustc-link-arg-bins=-Wl,--disable-new-dtags,-rpath,$ORIGIN/lib");
+    }
     println!("cargo::rerun-if-changed=../desktop/assets/app.ico");
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         winresource::WindowsResource::new()

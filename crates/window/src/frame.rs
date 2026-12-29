@@ -2,11 +2,12 @@
 
 use std::sync::{Arc, LazyLock};
 
+#[cfg(windows)]
 use futures_util::StreamExt;
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Hsla, Image, ImageFormat,
-    IntoElement, MouseButton, Pixels, Point, Render, Role, Subscription, Window, WindowButton, WindowControlArea,
-    anchored, deferred, div, img, prelude::*, px,
+    AnyElement, AnyView, App, Context, DismissEvent, Entity, FocusHandle, Hsla, Image, ImageFormat, IntoElement,
+    MouseButton, Pixels, Point, Render, Role, Subscription, Window, WindowButton, WindowControlArea, anchored,
+    deferred, div, img, prelude::*, px,
 };
 use gpui_component::FocusTrapElement;
 use gpui_component::menu::PopupMenu;
@@ -16,12 +17,12 @@ use crate::acts::{Act, Wish, offered};
 use crate::details::{CONTENT_ROUND, Details, WIDE};
 use crate::dialogs;
 use crate::keys;
-use crate::kit::{Button, entry, icon, still};
+use crate::kit::{self, Button, entry, icon, still};
 use crate::library::Library;
 use crate::look::{self, BAR, CONTROL, Look, RAIL, Type, look};
 use crate::now::NowPage;
 use crate::omni::{Left, Omni, pasted};
-use crate::places::{self, Drop};
+use crate::places;
 use crate::settings::{Section, SettingsPage};
 use crate::store::{Measured, Page, Store};
 use crate::text;
@@ -38,6 +39,7 @@ pub struct Frame {
     asked: FocusHandle,
     focus: FocusHandle,
     page: Page,
+    #[cfg(windows)]
     over: bool,
     progress: Option<u64>,
     _news: [Subscription; 5],
@@ -89,11 +91,12 @@ impl Frame {
             let progress = store.read(cx).state.progress();
             if frame.progress != progress {
                 frame.progress = progress;
-                let handle = places::handle(window);
-                places::soon(cx, move || places::progress(handle, progress));
+                places::progress(window, progress, cx);
             }
         });
         let looked = cx.observe_window_activation(window, |frame, window, cx| {
+            #[cfg(unix)]
+            qldm_system::places::window_is_in_front(window.is_window_active());
             if window.is_window_active() {
                 frame.store.update(cx, |s, cx| {
                     s.look_for_files(cx);
@@ -113,11 +116,13 @@ impl Frame {
             asked: cx.focus_handle(),
             focus: cx.focus_handle(),
             page: store.read(cx).page,
+            #[cfg(windows)]
             over: false,
             progress: None,
             store,
             _news: [changed, wished, left, measured, looked],
         };
+        #[cfg(windows)]
         take_drops(window, cx);
         window.focus(&frame.home(cx), cx);
         if !frame.store.read(cx).prefs.welcomed {
@@ -222,6 +227,22 @@ impl Frame {
         });
     }
 
+    fn receive_torrents(&mut self, files: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        self.store.update(cx, |s, cx| {
+            files.into_iter().for_each(|f| crate::omni::read_torrent(s, f, cx));
+        });
+    }
+
+    /// Files that were dropped on Linux, where links from browsers cannot be dropped.
+    #[cfg(unix)]
+    fn receive_files(&mut self, files: &gpui::ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        let is_torrent = |f: &&std::path::PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+        let torrents = files.paths().iter().filter(is_torrent).cloned().collect();
+        window.activate_window();
+        self.receive_torrents(torrents, cx);
+        cx.notify();
+    }
+
     fn chosen(&self, cx: &App) -> Vec<i64> {
         self.store.read(cx).chosen.iter().copied().collect()
     }
@@ -304,15 +325,7 @@ impl Frame {
             .h(BAR)
             .w_full()
             .pl(px(28.))
-            .window_control_area(WindowControlArea::Drag)
-            .when(cfg!(not(windows)), |d| {
-                d.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                    .on_click(|e: &ClickEvent, window, _| {
-                        if e.click_count() == 2 {
-                            window.zoom_window();
-                        }
-                    })
-            })
+            .map(kit::drags)
             .child(mark)
             .child(
                 div()
@@ -395,6 +408,7 @@ fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         return None;
     }
     let l = look(cx).clone();
+    let corner = gpui_component::window_corner_radii(window, cx).top_right;
     let button = |name: &'static str, picture: &'static str, kind: WindowButton| {
         let area = match kind {
             WindowButton::Minimize => WindowControlArea::Min,
@@ -415,6 +429,7 @@ fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
             .items_center()
             .justify_center()
             .hover(move |s| s.bg(over))
+            .when(closes, |d| d.rounded_tr(corner))
             .map(|d| {
                 if cfg!(windows) {
                     return d.window_control_area(area);
@@ -454,7 +469,7 @@ fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     )
 }
 
-fn landing(l: &Look, veil: Hsla) -> impl IntoElement {
+fn landing(l: &Look, veil: Hsla, #[cfg(unix)] frame: &Context<Frame>) -> impl IntoElement {
     let card = div()
         .flex()
         .items_center()
@@ -465,8 +480,13 @@ fn landing(l: &Look, veil: Hsla) -> impl IntoElement {
         .bg(l.sheet)
         .shadow(crate::kit::shadow(l))
         .child(icon("link", 20., l.ink))
-        .child(div().title(18.).child("Drop link to download"));
+        .child(div().title(18.).child(match cfg!(windows) {
+            true => "Drop link to download",
+            false => "Drop torrent file to download",
+        }));
     let ground = div().absolute().inset_0().occlude().bg(veil).p(px(10.));
+    #[cfg(unix)]
+    let ground = ground.on_drop(frame.listener(Frame::receive_files));
     deferred(
         ground.child(
             div()
@@ -484,13 +504,14 @@ fn landing(l: &Look, veil: Hsla) -> impl IntoElement {
     .with_priority(4)
 }
 
+#[cfg(windows)]
 fn take_drops(window: &mut Window, cx: &mut Context<Frame>) {
-    let handle = places::handle(window);
-    if handle == 0 {
+    use crate::places::Drop;
+    let Some(handle) = places::handle(window) else {
         return;
-    }
+    };
     let (send, mut drops) = futures_channel::mpsc::unbounded();
-    places::soon(cx, move || {
+    places::soon(cx, move |_| {
         let took = places::drops::take(handle, move |d| drop(send.unbounded_send(d)));
         if let Err(e) = took {
             qldm_system::log::note(&format!("drag and drop is not available: {e}"));
@@ -507,9 +528,7 @@ fn take_drops(window: &mut Window, cx: &mut Context<Frame>) {
                     }
                     Drop::Torrents(files) if frame.dialog.is_none() => {
                         window.activate_window();
-                        frame.store.update(cx, |s, cx| {
-                            files.into_iter().for_each(|f| crate::omni::read_torrent(s, f, cx));
-                        });
+                        frame.receive_torrents(files, cx);
                     }
                     Drop::Text(_) | Drop::Torrents(_) => {}
                 }
@@ -546,7 +565,7 @@ impl Render for Frame {
         } else {
             gpui::hsla(0.5, 0.1, 0.2, 0.28)
         };
-        div()
+        look::fitted(div(), window, cx)
             .id("qldm")
             .role(Role::Application)
             .aria_label("QLDM")
@@ -556,7 +575,6 @@ impl Render for Frame {
             .relative()
             .flex()
             .flex_col()
-            .bg(l.rail)
             .text_color(l.ink)
             .body()
             .on_action(cx.listener(|f, _: &keys::Find, w, cx| f.omni.update(cx, |o, cx| o.focus(w, cx))))
@@ -606,10 +624,12 @@ impl Render for Frame {
             }))
             .on_action(cx.listener(|f, _: &keys::Remove, _, cx| f.act(Act::Remove, cx)))
             .on_action(cx.listener(|f, _: &keys::Reveal, _, cx| f.act(Act::Reveal, cx)))
+            .children(look::ground(window, cx))
+            .child(look::fitted(div().absolute().inset_0().bg(l.rail), window, cx))
             .when(l.glass, |d| {
                 let shine = |a: f32, at: f32| gpui::linear_color_stop(gpui::white().opacity(a), at);
                 let shine = gpui::linear_gradient(165., shine(0.04, 0.), shine(0., 0.5));
-                d.child(div().absolute().inset_0().bg(shine))
+                d.child(look::fitted(div().absolute().inset_0().bg(shine), window, cx))
             })
             .child(self.bar(cx))
             .child(
@@ -645,7 +665,7 @@ impl Render for Frame {
             )
             .when_some(self.dialog.as_ref().map(|(v, _)| v.clone()), |d, view| {
                 d.child(
-                    div()
+                    look::fitted(div(), window, cx)
                         .id("veil")
                         .absolute()
                         .inset_0()
@@ -654,15 +674,7 @@ impl Render for Frame {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(BAR)
-                                .window_control_area(WindowControlArea::Drag),
-                        )
+                        .child(kit::grip(BAR.into()))
                         .child(
                             div()
                                 .id("dialog-place")
@@ -690,6 +702,13 @@ impl Render for Frame {
                     .child(div().occlude().child(menu));
                 d.child(deferred(menu).with_priority(3))
             })
-            .when(self.over, |d| d.child(landing(&l, veil)))
+            .map(|d| {
+                #[cfg(windows)]
+                return d.when(self.over, |d| d.child(landing(&l, veil)));
+                #[cfg(unix)]
+                return d.when(cx.has_active_drag() && self.dialog.is_none(), |d| {
+                    d.child(landing(&l, veil, cx))
+                });
+            })
     }
 }

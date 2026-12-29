@@ -127,11 +127,11 @@ pub fn introduce(icon: &[u8]) -> io::Result<()> {
 }
 
 fn startup_command() -> io::Result<String> {
-    let program = crate::browsers::beside("qldm-desktop.exe")?;
+    let program = qldm_ipc::beside("qldm-desktop")?;
     Ok(format!("\"{}\" --tray", program.display()))
 }
 
-pub fn starts_with_windows() -> bool {
+pub fn starts_at_login() -> bool {
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let command = user.open_subkey(RUN).and_then(|k| k.get_value::<String, _>(RUN_NAME));
     let ours = command.is_ok_and(|c| startup_command().is_ok_and(|s| s.eq_ignore_ascii_case(&c)));
@@ -139,7 +139,7 @@ pub fn starts_with_windows() -> bool {
     ours && !approved.is_ok_and(|v| v.vtype == RegType::REG_BINARY && v.bytes.first().is_some_and(|b| b % 2 == 1))
 }
 
-pub fn start_with_windows(on: bool) -> io::Result<()> {
+pub fn start_at_login(on: bool) -> io::Result<()> {
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let forget = |path: &str| match user.open_subkey_with_flags(path, KEY_READ | KEY_WRITE) {
         Ok(k) => match k.delete_value(RUN_NAME) {

@@ -4,7 +4,7 @@ use std::io;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use qldm_host::register::{Places, install, registered, uninstall};
+use qldm_host::register::{Places, install, program, registered, uninstall};
 
 #[derive(Subcommand)]
 pub enum Browser {
@@ -19,7 +19,7 @@ pub enum Browser {
 pub fn browser(command: Browser) -> io::Result<ExitCode> {
     let places = Places::usual()?;
     match command {
-        Browser::Install => install(&places, &std::env::current_exe()?.with_file_name("qldm-host.exe"))?,
+        Browser::Install => install(&places, &program()?)?,
         Browser::Uninstall => uninstall(&places)?,
         Browser::Status => {
             let all = registered(&places);

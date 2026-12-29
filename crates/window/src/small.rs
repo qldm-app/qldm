@@ -1,4 +1,4 @@
-//! Dialogs for selected downloads: speed limit, new link and moving to the Recycle Bin.
+//! Dialogs for selected downloads: speed limit, new link and moving to the trash.
 
 use gpui::{Context, Entity, EventEmitter, FocusHandle, Render, Subscription, Window, div, prelude::*, px};
 use gpui_component::input::{InputEvent, InputState};
@@ -283,12 +283,10 @@ impl Render for Small {
             ),
             Act::Remove => (format!("Remove {name}?"), loss(&all), "Remove"),
             _ => {
-                let what = if all.len() == 1 {
-                    "The file will be moved to the Recycle Bin."
-                } else {
-                    "The files will be moved to the Recycle Bin."
-                };
-                (format!("Delete {name}?"), what.to_owned(), "Delete")
+                let files = if all.len() == 1 { "file" } else { "files" };
+                let trash = text::by_system("Recycle Bin", "trash");
+                let what = format!("The {files} will be moved to the {trash}.");
+                (format!("Delete {name}?"), what, "Delete")
             }
         };
         let close = cx.listener(|_, _: &gpui::ClickEvent, _, cx| cx.emit(Closed));

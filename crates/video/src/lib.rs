@@ -4,7 +4,7 @@ pub mod choose;
 pub mod job;
 pub mod known;
 pub mod look;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "ffmpeg.rs")]
 pub mod mp3;
 mod native;
 pub mod programs;

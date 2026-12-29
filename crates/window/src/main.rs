@@ -136,7 +136,7 @@ fn real(order: Order) -> ExitCode {
         ExitCode::FAILURE
     };
     let text = |e: std::io::Error| e.to_string();
-    if let Err(e) = qldm_ipc::data_dir().and_then(std::fs::create_dir_all) {
+    if let Err(e) = qldm_ipc::data_dir().and_then(|dir| qldm_ipc::make_data_dir(&dir)) {
         return fail(text(e));
     }
     match single::tell(Seat::Window, &order) {
@@ -158,7 +158,7 @@ fn real(order: Order) -> ExitCode {
         if matches!(single::tell(Seat::Clock, &Order::Tray), Ok(None))
             && let Ok(folder) = qldm_ipc::data_dir()
         {
-            let _ = qldm_ipc::start_beside("qldm-desktop.exe", &["--tray"], &folder);
+            let _ = qldm_ipc::start_beside("qldm-desktop", &["--tray"], &folder);
         }
     });
     let seen = Arc::new(store::Seen::default());

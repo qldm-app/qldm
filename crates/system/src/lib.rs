@@ -1,25 +1,26 @@
-//! Windows integration used by the desktop application.
+//! What the desktop programs ask of the operating system.
 
-#[cfg(windows)]
 pub mod browsers;
-#[cfg(windows)]
 pub mod disks;
 #[cfg(windows)]
 pub mod drops;
-#[cfg(windows)]
 pub mod follow;
+#[cfg(unix)]
+#[path = "linux/image.rs"]
+pub mod image;
 pub mod log;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "linux/places.rs")]
 pub mod places;
 pub mod prefs;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "linux/previews.rs")]
 pub mod previews;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "linux/shell.rs")]
 pub mod shell;
-#[cfg(windows)]
 pub mod single;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "linux/taskbar.rs")]
 pub mod taskbar;
+#[cfg(unix)]
+#[path = "linux/wayland.rs"]
+pub mod wayland;
 
-#[cfg(windows)]
 pub use qldm_host::links;

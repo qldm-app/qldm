@@ -74,10 +74,10 @@ impl System for Real {
         shell::recycle(file).map_err(text)
     }
     fn autostart(&self) -> bool {
-        shell::starts_with_windows()
+        shell::starts_at_login()
     }
     fn set_autostart(&self, on: bool) -> Result<(), String> {
-        shell::start_with_windows(on).map_err(text)
+        shell::start_at_login(on).map_err(text)
     }
     fn browsers(&self) -> Result<Vec<Browser>, String> {
         browsers::all().map_err(text)
@@ -92,10 +92,17 @@ impl System for Real {
         links::are_ours()
     }
     fn choose_for_torrents(&self) -> Result<(), String> {
-        let program = browsers::beside("qldm-desktop.exe").map_err(text)?;
-        links::offer("Software", &program).map_err(text)?;
-        let page = "ms-settings:defaultapps?registeredAppUser=QLDM";
-        shell::open(page.as_ref()).map_err(text)
+        #[cfg(windows)]
+        {
+            let program = qldm_ipc::beside("qldm-desktop").map_err(text)?;
+            links::usual()
+                .and_then(|at| links::offer(&at, &program))
+                .map_err(text)?;
+            let page = "ms-settings:defaultapps?registeredAppUser=QLDM";
+            shell::open(page.as_ref()).map_err(text)
+        }
+        #[cfg(unix)]
+        links::make_default().map_err(text)
     }
     fn extension(&self) -> Option<PathBuf> {
         browsers::extension()
@@ -107,7 +114,7 @@ impl System for Real {
                 let folder = qldm_ipc::data_dir().map_err(text)?;
                 return shell::open(folder.as_os_str()).map_err(text);
             }
-            Document::Licenses => browsers::beside("licenses.txt").map_err(text)?,
+            Document::Licenses => std::env::current_exe().map_err(text)?.with_file_name("licenses.txt"),
         };
         if !file.is_file() {
             return Err(format!("{} does not exist.", file.display()));
@@ -147,7 +154,11 @@ impl System for MadeUp {
         !self.still.load(Relaxed)
     }
     fn downloads(&self) -> PathBuf {
-        PathBuf::from(r"D:\Downloads")
+        PathBuf::from(if cfg!(windows) {
+            r"D:\Downloads"
+        } else {
+            "/home/user/Downloads"
+        })
     }
     fn save(&self, prefs: &Prefs) -> Result<(), String> {
         *self.prefs.lock().unwrap() = prefs.clone();
@@ -161,7 +172,11 @@ impl System for MadeUp {
     }
     fn room(&self, path: &Path) -> Option<Room> {
         const GB: u64 = 1 << 30;
-        let (free, total) = if path.starts_with("C:") { (45, 476) } else { (513, 931) };
+        let (free, total) = if path.starts_with("C:") || path.starts_with("/media") {
+            (45, 476)
+        } else {
+            (513, 931)
+        };
         path.is_absolute().then_some(Room {
             free: free * GB,
             total: total * GB,
@@ -206,7 +221,11 @@ impl System for MadeUp {
         Ok(())
     }
     fn extension(&self) -> Option<PathBuf> {
-        Some(PathBuf::from(r"C:\Programs\QLDM\extension"))
+        Some(PathBuf::from(if cfg!(windows) {
+            r"C:\Programs\QLDM\extension"
+        } else {
+            "/opt/qldm/extension"
+        }))
     }
     fn document(&self, _: Document) -> Result<(), String> {
         Ok(())

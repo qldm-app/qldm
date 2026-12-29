@@ -133,9 +133,23 @@ fn copy_file(from: &Path, to: &Path, cut: &AtomicI32) -> io::Result<()> {
     }
 }
 
-#[cfg(not(windows))]
-fn copy_file(from: &Path, to: &Path, _: &AtomicI32) -> io::Result<()> {
-    std::fs::copy(from, to).map(drop)
+#[cfg(unix)]
+fn copy_file(from: &Path, to: &Path, cut: &AtomicI32) -> io::Result<()> {
+    use std::io::{Read, Write};
+    let mut from = std::fs::File::open(from)?;
+    let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        if cut.load(SeqCst) != 0 {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        match from.read(&mut buffer)? {
+            0 => break,
+            n => to.write_all(&buffer[..n])?,
+        }
+    }
+    // As on Windows, the copy keeps the time of the last change.
+    to.set_modified(from.metadata()?.modified()?)
 }
 
 /// After a crash: checks whether the file reached `target`, and completes the move if so.

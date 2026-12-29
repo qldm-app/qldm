@@ -5,8 +5,14 @@
     "purpose": "extracts videos from websites",
     "license": "Unlicense, with parts under the GPL and others",
     "site": "https://github.com/yt-dlp/yt-dlp",
-    "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_win.zip",
-    "sha256": "838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7",
+    "windows": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_win.zip",
+      "sha256": "838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7"
+    },
+    "linux": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux.zip",
+      "sha256": "37490532c844b62736f0625b355ef7af7f9006ffc7a7fcb51a4a0edd07294367"
+    },
     "sourceSha256": "8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25"
   },
   {
@@ -15,7 +21,13 @@
     "purpose": "runs player scripts for yt-dlp",
     "license": "MIT",
     "site": "https://github.com/quickjs-ng/quickjs",
-    "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe",
-    "sha256": "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c"
+    "windows": {
+      "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe",
+      "sha256": "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c"
+    },
+    "linux": {
+      "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-linux-x86_64",
+      "sha256": "a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb"
+    }
   }
 ]

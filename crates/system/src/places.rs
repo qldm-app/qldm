@@ -29,6 +29,11 @@ pub enum Where {
     Near(i32, i32),
 }
 
+/// Whether a small window can be put in the corner of the screen.
+pub fn has_corner() -> bool {
+    true
+}
+
 const EDGE: f32 = 14.0;
 
 fn work_area(at: Where) -> RECT {

@@ -1,9 +1,7 @@
-//! Application updates: checks the signed release information and runs the installer.
+//! Application updates: checks the signed release information, then runs the installer or replaces the AppImage.
 
 use std::io;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
@@ -29,6 +27,8 @@ struct Offer {
     #[serde(default)]
     notes: String,
     page: String,
+    /// The installer on Windows and the AppImage on Linux.
+    #[cfg_attr(unix, serde(rename = "appimage"))]
     setup: Setup,
 }
 
@@ -96,6 +96,23 @@ fn origin() -> Option<Origin> {
     })
 }
 
+#[cfg(windows)]
+const SETUP: &str = "setup.exe";
+#[cfg(unix)]
+const SETUP: &str = "QLDM.AppImage";
+
+/// The AppImage, if its folder is writable. Other packages are updated by the system or the user.
+#[cfg(unix)]
+fn installed_in() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let image = qldm_ipc::app_image()?;
+    let folder = std::ffi::CString::new(image.parent()?.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `folder` is a zero-terminated string.
+    (unsafe { libc::access(folder.as_ptr(), libc::W_OK) } == 0).then_some(image)
+}
+
+/// Folder of the program if the installer placed it there.
+#[cfg(windows)]
 fn installed_in() -> Option<PathBuf> {
     let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
     folder.join("Uninstall.exe").is_file().then_some(folder)
@@ -134,7 +151,7 @@ impl Updates {
     }
 
     fn setup(&self) -> PathBuf {
-        self.dir.join("setup.exe")
+        self.dir.join(SETUP)
     }
 
     fn begun(&self) -> PathBuf {
@@ -221,11 +238,11 @@ impl Updates {
         let result = self.fetch(told).and_then(|(version, folder)| {
             self.state().step = Some(ReleaseStep::Installing);
             told();
-            let text = |e: io::Error| format!("the installer could not be started: {e}");
+            let text = |e: io::Error| format!("the update could not be started: {e}");
             std::fs::write(self.begun(), version).map_err(text)?;
             let mut setup = run(&self.setup(), &folder, &self.dir).map_err(text)?;
             match setup.wait() {
-                Ok(status) => Err(format!("the installer failed ({status})")),
+                Ok(status) => Err(format!("the installation failed ({status})")),
                 Err(e) => Err(text(e)),
             }
         });
@@ -237,7 +254,7 @@ impl Updates {
 
     /// Downloads the installer and verifies its SHA-256.
     fn fetch(&self, told: &dyn Fn()) -> Result<(String, PathBuf), String> {
-        let folder = installed_in().ok_or("the portable version cannot be updated automatically")?;
+        let folder = installed_in().ok_or("this package cannot be updated automatically")?;
         let offer = self.state().offer.clone().filter(|o| is_newer(&o.version));
         let Offer { version, setup, .. } = offer.ok_or("no update available")?;
         let target = self.setup();
@@ -248,7 +265,7 @@ impl Updates {
         let request = Request {
             url: setup.url,
             dir: self.dir.clone(),
-            name: Some("setup.exe".into()),
+            name: Some(SETUP.into()),
             sha256: Some(setup.sha256),
             ..Default::default()
         };
@@ -284,8 +301,42 @@ impl Updates {
     }
 }
 
+/// Replaces the AppImage and starts the new one, which ends this version. The old file stays valid while it runs.
+#[cfg(unix)]
+fn run(new: &Path, image: &Path, home: &Path) -> io::Result<std::process::Child> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    // The data folder may be on another file system, so the new file is copied before it takes the place of the old one.
+    let mut part = image.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let replaced = std::fs::copy(new, &part)
+        .and_then(|_| std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)))
+        .and_then(|_| std::fs::File::open(&part)?.sync_all())
+        .and_then(|_| std::fs::rename(&part, image));
+    if let Err(e) = replaced {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    Command::new(image)
+        .arg("--restart")
+        .current_dir(home)
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+}
+
 /// Runs the installer silently. `/UPDATE` restarts the application afterwards.
+#[cfg(windows)]
 fn run(setup: &Path, folder: &Path, home: &Path) -> io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
     use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP};
     let start = |flags| {
         Command::new(setup)
@@ -328,7 +379,8 @@ mod tests {
         let [ours, other] = [1, 2].map(|n| Ed25519KeyPair::from_seed_unchecked(&[n; 32]).unwrap());
         let key = ours.public_key().as_ref();
         let json =
-            br#"{"version": "9.0.0", "page": "https://x/", "setup": {"url": "https://x/s", "size": 1, "sha256": "0"}}"#;
+            br#"{"version": "9.0.0", "page": "https://x/", "setup": {"url": "https://x/s", "size": 1, "sha256": "0"},
+                "appimage": {"url": "https://x/a", "size": 2, "sha256": "1"}}"#;
         let signature = ours.sign(json);
         assert_eq!(read(json, signature.as_ref(), key).ok().unwrap().version, "9.0.0");
         let mut changed = json.to_vec();

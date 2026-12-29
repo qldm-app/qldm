@@ -1,7 +1,7 @@
 # Release process
 
-Releases are built, tested and published by GitHub Actions (`.github/workflows/release.yml`). Each release contains the installer, the portable archive,
-`SHA256SUMS.txt`, the source code of yt-dlp (`yt-dlp-sources.zip`) and the signed update information (`update.json`).
+Releases are built, tested and published by GitHub Actions (`.github/workflows/release.yml`). Each release contains the Windows installer, the portable archive, the
+Linux packages (AppImage, `.deb`, `.tar.gz`), `SHA256SUMS.txt`, the source code of yt-dlp (`yt-dlp-sources.zip`) and the signed update information (`update.json`).
 
 ## Versioning
 
@@ -67,7 +67,7 @@ QLDM is released under the [MIT License](../LICENSE). Allowed licenses for depen
 | Archivo font | OFL-1.1 | [License text](../crates/window/assets/Archivo-OFL.txt) |
 | SQLite | Public domain | None |
 | Rust standard library | MIT or Apache-2.0 | Notices of the toolchain |
-| yt-dlp (Windows build) | GPL-3.0-or-later as a whole, source under the Unlicense | License texts and complete source code |
+| yt-dlp (Windows and Linux builds) | GPL-3.0-or-later as a whole, source under the Unlicense | License texts and complete source code |
 | QuickJS-ng | MIT | License text |
 
 No dependency contains a `NOTICE` file. The MPL-2.0 applies only to the files of `option-ext`, which is an explicit exception in `deny.toml`.
@@ -77,17 +77,26 @@ No dependency contains a `NOTICE` file. The MPL-2.0 applies only to the files of
 yt-dlp is distributed unmodified as a separate program and started as a child process. It is not linked with QLDM, so the GPL does not apply to QLDM.
 
 The GPL requires the complete source code to be offered with the binary. `node tools/components.mjs sources <folder>` creates `yt-dlp-sources.zip`, which contains the source code of
-yt-dlp, its Python packages, PyInstaller and Python. It must be attached to every release.
+yt-dlp, its Python packages, PyInstaller and Python for both systems, and GNU Readline, which is part of the Linux build. It must be attached to every release.
+
+### AppImage runtime
+
+The AppImage begins with the [type 2 runtime](https://github.com/AppImage/type2-runtime) (MIT), which contains libfuse (LGPL-2.1), squashfuse (BSD-2-Clause), zlib, Zstandard and musl. It is
+unmodified; `installer/package.sh` defines its version and hash.
+
+### Libraries
+
+The AppImage and the `.tar.gz` archive contain `libxkbcommon`, `libxkbcommon-x11` and `libxcb-xkb` (MIT) of Ubuntu with their license texts in the `lib` folder.
 
 ### License files
 
-`installer\package.ps1` runs `tools\licenses.ps1`, which creates:
+The packaging scripts run `tools/licenses.mjs`, which creates:
 
 | File | Contents |
 |---|---|
 | `licenses.txt` | QLDM, HyperDownload, QuickJS, Archivo and all linked crates |
 | `licenses-rust.html` | Rust standard library |
-| `extension\LICENSE.txt` | Browser extension |
+| `extension/LICENSE.txt` | Browser extension |
 
-Both packages include these files and `THIRD-PARTY-NOTICES.md`. The script fails if a license text is missing. Texts of crates that were published without one are located in
+All packages include these files and `THIRD-PARTY-NOTICES.md`. The script fails if a license text is missing. Texts of crates that were published without one are located in
 [tools/licenses](../tools/licenses/README.md).

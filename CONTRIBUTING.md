@@ -4,11 +4,10 @@ Please open an issue before starting work on a large change. Planned features ar
 
 ## Requirements
 
-- Windows 10 or later
 - Rust 1.101 or later
-- Visual Studio C++ Build Tools with the Windows SDK
-- Node.js 22 (desktop and extension tests)
-- NSIS 3 (installer)
+- Node.js 22 (packages, desktop and extension tests)
+- **Windows** 10 or later: Visual Studio C++ Build Tools with the Windows SDK, and NSIS 3 for the installer
+- **Linux:** a C compiler, `pkg-config`, `libfontconfig-dev`, `libxkbcommon-x11-dev` and `libxcb1-dev`, and `unzip`, `squashfs-tools` and `dpkg` for the packages
 
 If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the Windows SDK.
 
@@ -25,7 +24,7 @@ If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the W
 | `crates/ipc` | IPC protocol and client |
 | `crates/window` | User interface (`qldm-window`) |
 | `crates/desktop` | Tray icon and notifications (`qldm-desktop`) |
-| `crates/system` | Windows integration |
+| `crates/system` | Integration into Windows and Linux (`src/linux`) |
 | `crates/host` | Native messaging host (`qldm-host`) |
 | `crates/cli` | Command line (`qldm`) |
 | `crates/testkit` | Test servers |
@@ -39,7 +38,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
 ```
 cargo build --workspace
-target\debug\qldm-desktop.exe
+target/debug/qldm-desktop
 ```
 
 To run it next to an installed copy, set `QLDM_DATA` to a separate folder. To view the interface with sample data, run
@@ -66,11 +65,13 @@ End-to-end tests use the built programs and real browsers:
 cargo build --workspace --bins --examples
 node tests/desktop/run.mjs [GROUP ...] [--only=TEXT] [--pictures]
 node tests/extension/run.mjs [BROWSER ...] [--shown] [--only=TEXT]
+dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/linux.mjs PROGRAM [--pictures]
 ```
 
-- `tests/desktop/run.mjs` controls the interface through UI Automation. Every control needs an accessible name. `--pictures` saves screenshots to
+- `tests/desktop/run.mjs` runs on Windows and controls the interface through UI Automation. Every control needs an accessible name. `--pictures` saves screenshots to
   `target\desktop-pictures`.
 - `tests/desktop/install.mjs` tests the installer. It does not run on a computer where QLDM is installed.
+- `tests/desktop/linux.mjs` tests a Linux package on a virtual screen. `PROGRAM` is the AppImage or `qldm-desktop`.
 - `tests/extension/run.mjs` tests all installed browsers with temporary profiles.
 - Desktop and extension tests cannot run at the same time.
 

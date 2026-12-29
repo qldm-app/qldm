@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use gpui::{
     App, BoxShadow, FontWeight, Global, Hsla, Pixels, PowerMode, SharedString, Styled, Window, WindowAppearance,
-    WindowBackgroundAppearance, hsla, point, px, rgb, rgba,
+    WindowBackgroundAppearance, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::theme::{Theme, ThemeMode, ThemeRegistry};
 use qldm_system::prefs::{Prefs, Theme as SetTheme};
@@ -226,7 +226,15 @@ fn text_font(cx: &App) -> SharedString {
         let wanted: &[&str] = if cfg!(windows) {
             &["Segoe UI Variable Text", "Segoe UI Variable"]
         } else {
-            &[]
+            &[
+                "Adwaita Sans",
+                "Ubuntu Sans",
+                "Ubuntu",
+                "Cantarell",
+                "Inter",
+                "Noto Sans",
+                "DejaVu Sans",
+            ]
         };
         let found = wanted.iter().find(|w| there(w));
         found.map_or(".SystemUIFont".into(), |f| SharedString::from(*f))
@@ -234,9 +242,54 @@ fn text_font(cx: &App) -> SharedString {
     FOUND.get_or_init(find).clone()
 }
 
-/// Whether translucent windows are possible: Windows turns them off with its own setting and in battery saver.
+/// Whether the glass effect is possible: Windows turns it off with its own setting and in battery saver.
 pub fn glass_allowed(cx: &App) -> bool {
-    cfg!(windows) && qldm_system::shell::transparency() && cx.power_mode() != PowerMode::LowPower
+    #[cfg(windows)]
+    if !qldm_system::shell::transparency() {
+        return false;
+    }
+    cx.power_mode() != PowerMode::LowPower
+}
+
+/// Whether the desktop can blur what is behind a window. On Linux only KDE Plasma does.
+pub fn can_blur() -> bool {
+    #[cfg(windows)]
+    return true;
+    #[cfg(unix)]
+    return qldm_system::wayland::offers().blur;
+}
+
+/// Rounds the corners of a surface that fills its window, if the program draws the window frame.
+pub fn fitted<E: Styled>(surface: E, window: &Window, cx: &App) -> E {
+    let radii = match crate::places::is_held(window, cx) {
+        true => gpui::Corners::all(px(12.)),
+        false => gpui_component::window_corner_radii(window, cx),
+    };
+    surface
+        .rounded_tl(radii.top_left)
+        .rounded_tr(radii.top_right)
+        .rounded_bl(radii.bottom_left)
+        .rounded_br(radii.bottom_right)
+}
+
+/// What is seen through the glass if the desktop cannot blur: soft light instead of the windows behind.
+pub fn ground(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
+    let l = look(cx);
+    if !l.glass || can_blur() {
+        return None;
+    }
+    let (base, warm, cold) = match l.dark {
+        true => (rgb(0x262d33), rgba(0xff7f2a66), rgba(0x3f8fd06b)),
+        false => (rgb(0xdfe6ea), rgba(0xff9a5273), rgba(0x6fb0e673)),
+    };
+    let light = |angle: f32, color: gpui::Rgba| {
+        let clear = gpui::Rgba { a: 0., ..color };
+        let (from, to) = (linear_color_stop(color, 0.), linear_color_stop(clear, 0.62));
+        let light = div().absolute().inset_0().bg(linear_gradient(angle, from, to));
+        fitted(light, window, cx)
+    };
+    let ground = fitted(div().absolute().inset_0().bg(base), window, cx);
+    Some(ground.child(light(135., warm)).child(light(315., cold)))
 }
 
 pub fn choose(prefs: &Prefs, system: WindowAppearance, cx: &mut App) {
@@ -261,8 +314,10 @@ pub fn choose(prefs: &Prefs, system: WindowAppearance, cx: &mut App) {
 
 /// Applies the blur behind a window.
 pub fn back(window: &Window, cx: &App) {
-    window.set_background_appearance(if look(cx).glass {
+    window.set_background_appearance(if look(cx).glass && can_blur() {
         WindowBackgroundAppearance::Blurred
+    } else if crate::places::is_held(window, cx) {
+        WindowBackgroundAppearance::Transparent
     } else {
         WindowBackgroundAppearance::Opaque
     });
@@ -292,6 +347,9 @@ pub fn wear(look: Look, cx: &mut App) {
         t.scrollbar_thumb = look.faint.opacity(0.35);
         t.scrollbar_thumb_hover = look.faint.opacity(0.6);
         t.window_border = look.line;
+        if cfg!(unix) {
+            t.window_radius = px(12.);
+        }
     });
     cx.set_global(look);
     cx.refresh_windows();

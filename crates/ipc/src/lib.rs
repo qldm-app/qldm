@@ -2,10 +2,9 @@
 
 mod client;
 mod frame;
-#[cfg(windows)]
+#[cfg_attr(unix, path = "socket.rs")]
 pub mod pipe;
 mod place;
-#[cfg(windows)]
 mod start;
 pub mod torrent;
 pub mod video;
@@ -17,11 +16,12 @@ use serde::{Deserialize, Serialize};
 
 pub use client::{Client, Error};
 pub use frame::{MAX_ANSWER, MAX_CALL, read, write};
-#[cfg(windows)]
-pub use place::downloads_folder;
-pub use place::{data_dir, pipe_name};
-#[cfg(windows)]
-pub use start::{note_end, running, start_beside, started, was_ended};
+#[cfg(unix)]
+pub use place::xdg;
+pub use place::{data_dir, downloads_folder, make_data_dir, pipe_name};
+#[cfg(unix)]
+pub use start::app_image;
+pub use start::{beside, note_end, running, start_beside, started, was_ended};
 
 /// Versions with the same `major` are compatible. `minor` increases with additions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

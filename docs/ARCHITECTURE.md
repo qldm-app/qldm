@@ -17,10 +17,10 @@
 
 ```
 browser ── extension ── native messaging ── qldm-host ──┐
-qldm-desktop, qldm-window ────────────────────────────┼── named pipe ── qldmd ─┬─ HTTP engine
-qldm (command line) ────────────────────────────────────┘                          ├─ librqbit
-                                                                                     ├─ muxer
-                                                                                     └─ yt-dlp (child process)
+qldm-desktop, qldm-window ────────────────────────────┼── pipe or socket ── qldmd ─┬─ HTTP engine
+qldm (command line) ────────────────────────────────────┘                              ├─ librqbit
+                                                                                         ├─ muxer
+                                                                                         └─ yt-dlp (child process)
 ```
 
 | Program | Purpose |
@@ -34,7 +34,7 @@ qldm (command line) ────────────────────
 Design principles:
 
 - All downloads run in a single background service, so closing the window or the browser does not interrupt them.
-- Clients communicate with the service through a named pipe that only the current user can access. No network port is opened. See [PROTOCOL.md](PROTOCOL.md).
+- Clients communicate with the service through a named pipe on Windows and a Unix socket on Linux, which only the current user can access. No network port is opened. See [PROTOCOL.md](PROTOCOL.md).
 - Every state change is written to disk before it takes effect, so a crash or power failure does not lose or corrupt downloads.
 - Network requests are limited to downloads requested by the user and one optional update check per day.
 
@@ -101,12 +101,12 @@ The journal is sufficient to resume a download if the database is lost. Disk spa
 
 Each download has its own temporary folder. By default it is located on the destination drive (`.qldm-<number>` in the root folder, accessible only to the
 user), so that completed files can be renamed instead of copied. Network drives, removable drives and drives without write access use a hidden folder in the
-destination.
+destination. This includes most Linux file systems other than the home folder, because their root folder belongs to the administrator.
 
 ### Completion
 
 1. Flush the data and verify the checksum.
-2. Add the Mark of the Web.
+2. Add the Mark of the Web (Windows).
 3. Record the final name in the journal.
 4. Rename the file without overwriting existing files.
 5. Update the database and delete the journal.
@@ -121,10 +121,23 @@ memory usage of the permanently running tray process low. A rendering failure do
 - Each program runs once per data folder. A second instance forwards its arguments to the first.
 - The interface addresses downloads by ID and receives paths only from the service.
 - Bidirectional control characters are removed from file names, so that a file cannot disguise its extension.
-- Animations stop when the window is hidden, when battery saver is on, or when animations are turned off in Windows or in the settings.
+- Animations stop when the window is hidden, when battery saver is on, or when animations are turned off in the system or in the settings.
 - `crates/system` contains all platform-specific code.
 
-Interface settings are stored in `desktop.json`. The following registry keys under `HKEY_CURRENT_USER` are used:
+### Linux
+
+- **Window system:** GPUI supports Wayland and X11. Applications cannot place their windows on Wayland, so the window in the corner uses the layer shell protocol. GNOME does not support it;
+  notifications are shown instead.
+- **Glass effect:** On Linux, QLDM asks the Wayland desktop whether it blurs the background of windows, as KDE Plasma does. Elsewhere the interface paints a soft gradient behind the translucent surfaces.
+- **Tray icon:** StatusNotifierItem over D-Bus. If the desktop has no tray, closing the window still keeps the application running, and the settings contain a button to quit.
+- **Files** are moved to the trash according to the freedesktop.org specification, shown with the `FileManager1` interface and opened with `xdg-open`.
+- **Desktop entry:** The AppImage and the archive create an entry and an icon in the home folder at every start, so that they stay correct if the program is moved.
+- **AppImage:** Its files are only available while it runs. Browsers therefore start a script in the data folder that runs the AppImage with `--host`, and the browser
+  extension is copied to the data folder.
+
+### Settings
+
+Interface settings are stored in `desktop.json`. On Windows, the following registry keys under `HKEY_CURRENT_USER` are used:
 
 | Key | Purpose |
 |---|---|
@@ -225,7 +238,7 @@ If the selected format is no longer available, the closest one is used.
 ### Muxing
 
 `crates/mux` reads MP4, WebM, Matroska, MPEG-TS, AAC, MP3 and AC-3 and writes MP4, M4A, WebM, Matroska, Ogg Opus and MP3. Streams are copied without
-re-encoding. It contains no `unsafe` code and validates all lengths. The conversion to MP3 uses the encoder of Windows in a separate process.
+re-encoding. It contains no `unsafe` code and validates all lengths. The conversion to MP3 runs in a separate process, with the encoder of Windows, or with `ffmpeg` on Linux.
 
 ### Recovery
 
@@ -250,6 +263,7 @@ in order, and the number of flushed segments is recorded.
   while the details of an active torrent are shown.
 - **Network adapter:** If an adapter is selected, all torrent sockets are bound to it with `IP_UNICAST_IF` and `IPV6_UNICAST_IF`. Windows then sends their data only through this adapter
   and reports an error if it is not connected. librqbit supports this only on other systems; `crates/sockets` is a copy of its socket library with the Windows implementation.
+  Linux uses `SO_BINDTODEVICE`.
   The adapter is checked every second, and the session restarts if its address changes.
 - **SOCKS5 proxy:** The internal proxy forwards all connections to the proxy of the user, including host names of trackers. DHT, UDP trackers and incoming connections are turned off, because they
   would bypass it.
@@ -258,11 +272,12 @@ in order, and the number of flushed segments is recorded.
 
 ## Updates
 
-Releases are installed as a complete package. Each release contains `update.json` with the version, release notes, and the URL, size and SHA-256 hash of the installer. It is
+Releases are installed as a complete package. Each release contains `update.json` with the version, release notes, and the URL, size and SHA-256 hash of the installer and the AppImage. It is
 signed with Ed25519; the public key (`installer/update.pub`) is compiled into the program.
 
 The service checks for updates once a day. It ignores files with an invalid signature and versions that are not newer. The installer is downloaded and
-verified like any other file and started after the user confirms.
+verified like any other file and started after the user confirms. On Linux, the new AppImage replaces the old one by renaming and then restarts the application. Other Linux
+packages show the release page.
 
 Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEASING.md).
 
@@ -273,22 +288,26 @@ Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEA
 | Corrupted files | Consistency checks, checksums, crash tests |
 | Malicious file names and paths | Sanitizing of device names, separators and control characters |
 | Malicious media files | Bounds-checked parser without `unsafe`; MP3 conversion in a separate process with a time limit |
-| Credential leaks | Cookies are sent only to their origin, encrypted with Windows DPAPI at rest, deleted after completion, and never logged |
-| Access by other users or web pages | Named pipe with an access list for the current user; no network port |
+| Credential leaks | Cookies are sent only to their origin, encrypted at rest (see below), deleted after completion, and never logged |
+| Access by other users or web pages | Named pipe with an access list for the current user, or a Unix socket with mode 0600 and a check of the user; data folder with mode 0700; no network port |
 | Access by other extensions | Allow list in the native messaging manifest, verified by the host |
 | Misuse of the video button | Closed shadow root, trusted events only, URLs determined outside the page |
 | Command injection | No shell; arguments are passed as a list |
 | Compromised yt-dlp or QuickJS release | Pinned version and hash, signature check for yt-dlp, seven-day delay for QuickJS |
 | Manipulated update | Signature, hash and version check |
 
-Encryption with DPAPI does not protect against programs that run under the same user. Download URLs are stored in plain text; the log contains only host names.
+Windows encrypts cookies and passwords with DPAPI. On Linux they are encrypted with AES-256-GCM and a random key in `secrets.key` in the data folder, which only the user can read. The
+Secret Service of the desktop is not used, because it is not available on all systems and can ask for a password while downloads run in the background. The key protects a copied
+database, but not a copy of the whole data folder.
+
+Neither method protects against programs that run under the same user. Download URLs are stored in plain text; the log contains only host names.
 
 ## Testing
 
 - **Crash tests:** Test builds can terminate at defined points (`QLDM_FAULT`). The suffix `:power` also corrupts data written since the last flush, to simulate a
   power failure. Release builds do not contain these points; this is verified in continuous integration.
 - **Network tests:** `crates/testkit` provides a server that drops connections, changes files and expires links.
-- **End-to-end tests:** `tests/desktop` controls the user interface, and `tests/extension` runs real browsers.
+- **End-to-end tests:** `tests/desktop` controls the user interface on Windows and tests the Linux packages on a virtual screen, and `tests/extension` runs real browsers.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#tests).
 

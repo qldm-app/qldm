@@ -4,11 +4,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use winreg::RegKey;
-use winreg::enums::HKEY_CURRENT_USER;
+#[cfg(windows)]
+use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
 use crate::{CHROMIUM_IDS, FIREFOX_ID, HOST_NAME};
 
+/// Registry keys on Windows.
+#[cfg(windows)]
 pub const BROWSERS: [(&str, &str); 5] = [
     ("Chrome", r"Google\Chrome\NativeMessagingHosts"),
     ("Edge", r"Microsoft\Edge\NativeMessagingHosts"),
@@ -17,31 +19,137 @@ pub const BROWSERS: [(&str, &str); 5] = [
     ("Firefox", r"Mozilla\NativeMessagingHosts"),
 ];
 
+/// Folders in the home folder on Linux.
+#[cfg(unix)]
+pub const BROWSERS: [(&str, &str); 5] = [
+    ("Chrome", ".config/google-chrome/NativeMessagingHosts"),
+    ("Edge", ".config/microsoft-edge/NativeMessagingHosts"),
+    ("Brave", ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+    ("Chromium", ".config/chromium/NativeMessagingHosts"),
+    ("Firefox", ".mozilla/native-messaging-hosts"),
+];
+
+/// The programs of a browser on Linux.
+#[cfg(unix)]
+pub fn programs(browser: &str) -> &'static [&'static str] {
+    match browser {
+        "Chrome" => &["google-chrome-stable", "google-chrome"],
+        "Edge" => &["microsoft-edge-stable", "microsoft-edge"],
+        "Brave" => &["brave-browser-stable", "brave-browser", "brave"],
+        "Chromium" => &["chromium", "chromium-browser"],
+        _ => &["firefox", "firefox-esr"],
+    }
+}
+
+#[cfg(unix)]
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_file())
+}
+
+/// The program that browsers start. For an AppImage it is a script in the data folder.
+pub fn program() -> io::Result<PathBuf> {
+    #[cfg(unix)]
+    if let Some(image) = qldm_ipc::app_image() {
+        use std::os::unix::fs::PermissionsExt;
+        let script = Places::usual()?.manifests.join("qldm-host");
+        let image = image.to_string_lossy().replace('\'', r"'\''");
+        let text = format!("#!/bin/sh\nexec '{image}' --host \"$@\"\n");
+        if !std::fs::read_to_string(&script).is_ok_and(|now| now == text) {
+            std::fs::create_dir_all(script.parent().unwrap_or(Path::new("")))?;
+            std::fs::write(&script, text)?;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        }
+        return Ok(script);
+    }
+    qldm_ipc::beside("qldm-host")
+}
+
 pub struct Places {
-    pub software: String,
+    /// The registry key or folder that contains `BROWSERS`.
+    pub root: String,
     pub manifests: PathBuf,
 }
 
 impl Places {
     pub fn usual() -> io::Result<Places> {
-        Ok(Places {
-            software: "Software".into(),
-            manifests: qldm_ipc::data_dir()?.join("browsers"),
-        })
-    }
-
-    fn key(&self, browser: &str) -> String {
-        format!(r"{}\{browser}\{HOST_NAME}", self.software)
+        #[cfg(windows)]
+        let root = "Software".to_string();
+        #[cfg(unix)]
+        let root = match std::env::home_dir().map(|h| h.into_os_string().into_string()) {
+            Some(Ok(home)) => home,
+            _ => return Err(io::Error::other("the home folder is unknown")),
+        };
+        let manifests = qldm_ipc::data_dir()?.join("browsers");
+        Ok(Places { root, manifests })
     }
 
     fn sign(&self, browser: &str) -> PathBuf {
         self.manifests.join(format!("{browser}.seen"))
     }
 
-    fn manifest(&self, browser: &str) -> PathBuf {
+    #[cfg(windows)]
+    fn key(&self, browser: &str) -> String {
+        format!(r"{}\{browser}\{HOST_NAME}", self.root)
+    }
+
+    /// Windows keeps the registry keys for later, Linux must not create folders of browsers that are not installed.
+    #[cfg(windows)]
+    fn has(&self, _: &str, _: &str) -> bool {
+        true
+    }
+
+    #[cfg(unix)]
+    fn has(&self, browser: &str, folder: &str) -> bool {
+        let profiles = Path::new(&self.root).join(folder);
+        profiles.parent().is_some_and(Path::is_dir) || programs(browser).iter().any(|p| find_program(p).is_some())
+    }
+
+    #[cfg(windows)]
+    fn manifest(&self, browser: &str, _: &str) -> PathBuf {
         let firefox = browser == "Firefox";
         self.manifests
             .join(if firefox { "firefox.json" } else { "chromium.json" })
+    }
+
+    #[cfg(unix)]
+    fn manifest(&self, _: &str, folder: &str) -> PathBuf {
+        Path::new(&self.root).join(folder).join(format!("{HOST_NAME}.json"))
+    }
+
+    /// Windows finds the manifest with the registry, Linux by its folder.
+    #[cfg(windows)]
+    fn announce(&self, key: &str, manifest: &Path) -> io::Result<()> {
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(self.key(key))?;
+        key.set_value("", &manifest.as_os_str())
+    }
+
+    #[cfg(unix)]
+    fn announce(&self, _: &str, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn withdraw(&self, key: &str) -> io::Result<()> {
+        absent_is_fine(RegKey::predef(HKEY_CURRENT_USER).delete_subkey(self.key(key)))
+    }
+
+    #[cfg(unix)]
+    fn withdraw(&self, _: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn announced(&self, _: &str, key: &str) -> Option<PathBuf> {
+        let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(self.key(key)).ok()?;
+        Some(key.get_value::<String, _>("").ok()?.into())
+    }
+
+    #[cfg(unix)]
+    fn announced(&self, browser: &str, folder: &str) -> Option<PathBuf> {
+        Some(self.manifest(browser, folder))
     }
 }
 
@@ -66,11 +174,11 @@ pub fn install(places: &Places, host: &Path) -> io::Result<()> {
         return Err(io::Error::other(format!("{} is missing", host.display())));
     }
     std::fs::create_dir_all(&places.manifests)?;
-    for (browser, key) in BROWSERS {
-        let file = places.manifest(browser);
+    for (browser, key) in BROWSERS.into_iter().filter(|(b, k)| places.has(b, k)) {
+        let file = places.manifest(browser, key);
+        std::fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
         std::fs::write(&file, serde_json::to_vec_pretty(&manifest(host, browser == "Firefox"))?)?;
-        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(places.key(key))?;
-        key.set_value("", &file.as_os_str())?;
+        places.announce(key, &file)?;
     }
     Ok(())
 }
@@ -84,13 +192,22 @@ pub(crate) fn absent_is_fine(result: io::Result<()>) -> io::Result<()> {
 
 pub fn uninstall(places: &Places) -> io::Result<()> {
     for (browser, key) in BROWSERS {
-        absent_is_fine(RegKey::predef(HKEY_CURRENT_USER).delete_subkey(places.key(key)))?;
-        absent_is_fine(std::fs::remove_file(places.manifest(browser)))?;
+        places.withdraw(key)?;
+        absent_is_fine(std::fs::remove_file(places.manifest(browser, key)))?;
     }
     for (browser, _) in BROWSERS {
         absent_is_fine(std::fs::remove_file(places.sign(browser)))?;
     }
+    #[cfg(unix)]
+    absent_is_fine(std::fs::remove_file(places.manifests.join("qldm-host")))?;
     absent_is_fine(std::fs::remove_dir(&places.manifests))
+}
+
+/// Whether a browser on this system is not registered or its host is missing.
+pub fn is_incomplete(places: &Places) -> bool {
+    let all = registered(places);
+    let has = |(browser, key): &(&str, &str)| places.has(browser, key);
+    BROWSERS.iter().zip(&all).any(|(b, (_, host))| has(b) && host.is_none())
 }
 
 pub fn note_seen(places: &Places) {
@@ -104,6 +221,43 @@ pub fn seen(places: &Places, browser: &str) -> Option<u64> {
     Some(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
+/// Looks for the browser among the parent processes.
+#[cfg(unix)]
+fn calling_browser() -> Option<&'static str> {
+    // Firefox in a sandbox lets the desktop start the host, but names its extension.
+    if std::env::args().any(|a| a == FIREFOX_ID) {
+        return Some("Firefox");
+    }
+    let mut pid = std::process::id();
+    for _ in 0..6 {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // The name of the program is in parentheses and may contain spaces.
+        pid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
+        let Ok(program) = std::fs::read_link(format!("/proc/{pid}/exe")) else {
+            continue;
+        };
+        if let Some(browser) = browser_of(&program) {
+            return Some(browser);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+pub fn browser_of(program: &Path) -> Option<&'static str> {
+    match program.file_name()?.to_str()? {
+        // Some distributions name the program of Chromium like that of Chrome.
+        "chrome" if program.iter().any(|p| p == "chromium") => Some("Chromium"),
+        "chrome" => Some("Chrome"),
+        "msedge" => Some("Edge"),
+        "brave" => Some("Brave"),
+        "chromium" | "chromium-browser" => Some("Chromium"),
+        "firefox" | "firefox-bin" | "firefox-esr" => Some("Firefox"),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
 fn calling_browser() -> Option<&'static str> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -147,14 +301,16 @@ fn calling_browser() -> Option<&'static str> {
 }
 
 pub fn registered(places: &Places) -> Vec<(&'static str, Option<PathBuf>)> {
-    let host = |key: &str| {
-        let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(places.key(key)).ok()?;
-        let file: String = key.get_value("").ok()?;
+    let host = |browser: &str, key: &str| {
+        let file = places.announced(browser, key)?;
         let manifest: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         let host = PathBuf::from(manifest["path"].as_str()?);
         host.is_file().then_some(host)
     };
-    BROWSERS.iter().map(|(browser, key)| (*browser, host(key))).collect()
+    BROWSERS
+        .iter()
+        .map(|(browser, key)| (*browser, host(browser, key)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -163,25 +319,72 @@ mod tests {
 
     #[test]
     fn registering_and_taking_it_back() {
-        let root = format!(r"Software\qldm-test-{}", std::process::id());
         let dir = testkit::folder("host", "register");
+        #[cfg(windows)]
+        let root = format!(r"Software\qldm-test-{}", std::process::id());
+        #[cfg(unix)]
+        let root = dir.to_str().unwrap().to_string();
         let places = Places {
-            software: root.clone(),
+            root: root.clone(),
             manifests: dir.join("browsers"),
         };
         let host = dir.join("qldm-host.exe");
         assert!(install(&places, &host).is_err(), "there is no such program yet");
         std::fs::write(&host, "").unwrap();
+        #[cfg(unix)]
+        for (_, folder) in BROWSERS {
+            std::fs::create_dir_all(dir.join(folder).parent().unwrap()).unwrap();
+        }
         uninstall(&places).unwrap();
+        assert!(is_incomplete(&places));
         install(&places, &host).unwrap();
         install(&places, &host).unwrap();
+        assert!(!is_incomplete(&places));
         assert!(registered(&places).iter().all(|(_, h)| h.as_deref() == Some(&*host)));
-        let read = |name: &str| std::fs::read_to_string(places.manifests.join(name)).unwrap();
-        assert!(read("firefox.json").contains(FIREFOX_ID) && !read("firefox.json").contains("allowed_origins"));
-        assert!(read("chromium.json").contains(&format!("chrome-extension://{}/", CHROMIUM_IDS[0])));
+        let read = |i: usize| {
+            let (browser, key) = BROWSERS[i];
+            std::fs::read_to_string(places.manifest(browser, key)).unwrap()
+        };
+        assert!(read(4).contains(FIREFOX_ID) && !read(4).contains("allowed_origins"));
+        assert!(read(0).contains(&format!("chrome-extension://{}/", CHROMIUM_IDS[0])));
         uninstall(&places).unwrap();
         assert!(registered(&places).iter().all(|(_, h)| h.is_none()));
         assert!(!places.manifests.exists());
+        #[cfg(windows)]
         RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_folders_for_browsers_that_are_not_installed() {
+        let dir = testkit::folder("host", "absent");
+        let places = Places {
+            root: dir.to_str().unwrap().to_string(),
+            manifests: dir.join("browsers"),
+        };
+        let host = dir.join("qldm-host");
+        std::fs::write(&host, "").unwrap();
+        std::fs::create_dir_all(dir.join(".config/chromium")).unwrap();
+        install(&places, &host).unwrap();
+        for (browser, folder) in BROWSERS {
+            let expected = browser == "Chromium" || programs(browser).iter().any(|p| find_program(p).is_some());
+            assert_eq!(dir.join(folder).exists(), expected, "{browser}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_browser_is_recognized_by_its_program() {
+        let all = [
+            ("/opt/google/chrome/chrome", Some("Chrome")),
+            ("/usr/lib/chromium/chrome", Some("Chromium")),
+            ("/opt/brave.com/brave/brave", Some("Brave")),
+            ("/opt/microsoft/msedge/msedge", Some("Edge")),
+            ("/snap/firefox/1/usr/lib/firefox/firefox", Some("Firefox")),
+            ("/usr/bin/bash", None),
+        ];
+        for (program, browser) in all {
+            assert_eq!(browser_of(Path::new(program)), browser, "{program}");
+        }
     }
 }

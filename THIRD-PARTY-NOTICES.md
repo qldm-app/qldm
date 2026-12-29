@@ -37,9 +37,9 @@ SOFTWARE.
 The `video` folder of the installation contains two unmodified third-party programs, which QLDM runs as separate processes. Their versions are listed in
 [installer/components.json](installer/components.json) and under *Settings → About*.
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp), official Windows build. The source code is released under the Unlicense. The build contains components licensed under the
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), official builds for Windows and Linux. The source code is released under the Unlicense. The build contains components licensed under the
   GNU General Public License, version 3 or later, which applies to the build as a whole. The complete source code is attached to every release of QLDM as
-  `yt-dlp-sources.zip`. The license texts are located in `video\yt-dlp\_internal\THIRD_PARTY_LICENSES.txt`.
+  `yt-dlp-sources.zip`. The license texts are located in `video/yt-dlp/_internal/THIRD_PARTY_LICENSES.txt`.
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs), official build:
 
 ```

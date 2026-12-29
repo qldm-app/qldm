@@ -280,8 +280,10 @@ fn everything_arrives_and_nothing_outside_the_folder() {
             format!("finished My_ files (2) {size}")
         ]
     );
-    let mark = std::fs::read_to_string(root.join("C_evil.txt:Zone.Identifier")).unwrap();
-    assert!(mark.contains("ZoneId=3"), "{mark}");
+    if cfg!(windows) {
+        let mark = std::fs::read_to_string(root.join("C_evil.txt:Zone.Identifier")).unwrap();
+        assert!(mark.contains("ZoneId=3"), "{mark}");
+    }
     let s = job.status();
     assert_eq!((s.done, s.total, s.sharing), (size as u64, Some(size as u64), false));
     let worse = torrent("x", &[(&["..", "evil.txt"], &a)], 65536);

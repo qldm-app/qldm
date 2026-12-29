@@ -20,11 +20,13 @@ use crate::frame::Frame;
 use crate::kit;
 use crate::look::{self, Type, look};
 use crate::panel::Panel;
-use crate::places::{self, Where};
+use crate::places::{self, Pane, Where};
 use crate::question::{Answered, Question};
 use crate::settings::Section;
 use crate::store::{Began, Eyes, Page, Store};
 use crate::{omni, text};
+
+type LocalBoxFuture<T> = std::pin::Pin<Box<dyn Future<Output = T>>>;
 
 struct Main(WindowId);
 
@@ -134,9 +136,10 @@ impl Desk {
             Order::Tray | Order::Closed => {}
             Order::Quit => cx.quit(),
             Order::Add(links)
-                if links
-                    .iter()
-                    .all(|l| text::is_magnet(l) || text::torrent_file(l).is_some()) =>
+                if !links.is_empty()
+                    && links
+                        .iter()
+                        .all(|l| text::is_magnet(l) || text::torrent_file(l).is_some()) =>
             {
                 if !matches!(self.main, Place::Closed) {
                     self.with_main(cx, |_, _, _| {});
@@ -399,22 +402,46 @@ impl Desk {
             return capsule.update(cx, |c, cx| c.add(ids, cx));
         }
         let (store, from) = (self.store.clone(), self.from.take());
-        let options = bare(WindowKind::PopUp, SMALL, 86., "Downloads", cx);
         self.opening += 1;
         let made = std::rc::Rc::new(std::cell::RefCell::new(None));
         let kept = made.clone();
-        let opened = cx.open_window(options, move |window, cx| {
-            dress(&store, window, cx);
-            let capsule = cx.new(|cx| Capsule::new(store, ids, from, window, cx));
-            *kept.borrow_mut() = Some(capsule.clone());
-            cx.new(|cx| Root::new(capsule, window, cx))
-        });
+        let open = move |kind: WindowKind, cx: &mut App| {
+            let (store, ids, kept) = (store.clone(), ids.clone(), kept.clone());
+            let held = !matches!(kind, WindowKind::PopUp | WindowKind::Normal);
+            let options = bare(kind, SMALL, 86., "Downloads", cx);
+            let make = move |window: &mut Window, cx: &mut App| {
+                dress(&store, window, cx);
+                let capsule = cx.new(|cx| Capsule::new(store, ids, from, window, cx));
+                *kept.borrow_mut() = Some(capsule.clone());
+                capsule
+            };
+            let opened: LocalBoxFuture<_> = if held {
+                let opened = cx.open_window(options, move |window, cx| {
+                    places::hold(window, cx);
+                    let capsule = make(window, cx);
+                    cx.new(|_| Whole(capsule.into()))
+                });
+                Box::pin(async move { opened.await.map(AnyWindowHandle::from) })
+            } else {
+                let opened = cx.open_window(options, move |window, cx| {
+                    let capsule = make(window, cx);
+                    cx.new(|cx| Root::new(capsule, window, cx))
+                });
+                Box::pin(async move { opened.await.map(AnyWindowHandle::from) })
+            };
+            opened
+        };
+        let opened = open(places::in_corner(), cx);
         cx.spawn(async move |desk, cx: &mut AsyncApp| {
-            let opened = opened.await;
+            let mut opened = opened.await;
+            // Some Wayland desktops, such as GNOME, cannot put a window in the corner.
+            if cfg!(unix) && opened.is_err() {
+                opened = cx.update(|cx| open(WindowKind::Normal, cx)).await;
+            }
             let _ = desk.update(cx, |desk: &mut Desk, cx| {
                 desk.opening -= 1;
                 if let (Ok(window), Some(capsule)) = (opened, made.borrow_mut().take()) {
-                    desk.capsule = Some((window.into(), capsule));
+                    desk.capsule = Some((window, capsule));
                 }
                 desk.see(cx);
                 desk.look_whether_empty(cx);
@@ -550,10 +577,12 @@ fn place_of(spot: Option<&Spot>, cx: &App) -> (WindowBounds, Option<gpui::Displa
 }
 
 pub fn leave(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
-    let (maximized, bounds) = match window.window_bounds() {
+    let (maximized, mut bounds) = match window.window_bounds() {
         WindowBounds::Windowed(b) => (false, b),
         WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (true, b),
     };
+    // On Linux the shadow is a part of the window, but not of the size it is opened with.
+    bounds.size = window.inner_window_bounds().get_bounds().size;
     let spot = Spot {
         x: bounds.origin.x.into(),
         y: bounds.origin.y.into(),
@@ -571,7 +600,7 @@ pub fn leave(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
 struct Alone {
     view: Option<AnyView>,
     height: f32,
-    handle: isize,
+    pane: Pane,
     presented: bool,
     trap: gpui::FocusHandle,
     scroll: ScrollHandle,
@@ -587,11 +616,11 @@ impl Alone {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let handle = places::handle(window);
+        let pane = Pane::of(window);
         let mut this = Alone {
             view: None,
             height,
-            handle,
+            pane,
             presented: false,
             trap: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -613,7 +642,7 @@ impl Alone {
                 false
             });
             let gone = cx.subscribe_in(&question, window, move |_, _, _: &Answered, window, cx| {
-                let from = places::corner_of(handle);
+                let from = pane.corner();
                 let _ = desk.update(cx, |desk, _| desk.from = from);
                 window.remove_window();
             });
@@ -631,25 +660,39 @@ impl Alone {
         }
         let first = !std::mem::replace(&mut self.presented, true);
         self.height = height;
-        let handle = self.handle;
-        places::soon(cx, move || {
+        let pane = self.pane;
+        places::soon(cx, move |cx| {
             if first {
-                places::present(handle, Where::Front, (520., height), true);
+                pane.present(Where::Front, (520., height), true, cx);
             } else {
-                places::set_height(handle, height, false);
+                pane.set_height(520., height, false, cx);
             }
         });
     }
 }
 
-impl Render for Alone {
+/// Shows a view without the frame that `Root` draws.
+struct Whole(AnyView);
+
+impl Render for Whole {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_component::ActiveTheme;
+        div()
+            .size_full()
+            .font_family(cx.theme().font_family.clone())
+            .child(self.0.clone())
+    }
+}
+
+impl Render for Alone {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
         let ruler = kit::ruler(Self::measured, cx);
         div()
             .size_full()
             .relative()
-            .bg(l.pane)
+            .children(look::ground(window, cx))
+            .child(look::fitted(div().absolute().inset_0().bg(l.pane), window, cx))
             .text_color(l.ink)
             .body()
             .child(

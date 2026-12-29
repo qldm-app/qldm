@@ -1,5 +1,6 @@
 //! Paths of the bundled programs.
 
+use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 
 use qldm_ipc::video::Component;
@@ -17,8 +18,8 @@ pub const NOT_THERE: &str = "the video component (yt-dlp) is missing; reinstall 
 impl Programs {
     pub fn new(folder: &Path, data: &Path) -> Programs {
         Programs {
-            yt_dlp: folder.join("yt-dlp").join("yt-dlp.exe"),
-            quickjs: folder.join("qjs.exe"),
+            yt_dlp: folder.join("yt-dlp").join(format!("yt-dlp{EXE_SUFFIX}")),
+            quickjs: folder.join(format!("qjs{EXE_SUFFIX}")),
             cache: data.join("video"),
             home: data.to_path_buf(),
         }

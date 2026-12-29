@@ -1,114 +1,87 @@
-//! Registers the application for magnet links and `.torrent` files.
+//! Registers the application for magnet links and `.torrent` files with a desktop entry.
 
 use std::io;
-use std::path::Path;
-
-use windows_sys::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR_PROGID, AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify,
-};
-use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use crate::register::absent_is_fine;
 
-const NAME: &str = "QLDM";
-const MAGNET: &str = "QLDM.Magnet";
-const TORRENT: &str = "QLDM.Torrent";
+pub const ENTRY: &str = "qldm.desktop";
+const TYPES: [&str; 2] = ["x-scheme-handler/magnet", "application/x-bittorrent"];
 
-fn user() -> RegKey {
-    RegKey::predef(HKEY_CURRENT_USER)
+/// The folder that `offer` and `withdraw` change.
+pub fn usual() -> io::Result<String> {
+    let folder = qldm_ipc::xdg("XDG_DATA_HOME", ".local/share")?.into_os_string();
+    folder
+        .into_string()
+        .map_err(|_| io::Error::other("the path of the data folder is not valid text"))
 }
 
-fn command(exe: &Path) -> String {
-    format!("\"{}\" \"%1\"", exe.display())
+fn entry(data: &str) -> PathBuf {
+    Path::new(data).join("applications").join(ENTRY)
 }
 
-pub fn offer(software: &str, exe: &Path) -> io::Result<()> {
-    let put = |key: &str, values: &[(&str, &str)]| -> io::Result<()> {
-        let (key, _) = user().create_subkey(format!(r"{software}\{key}"))?;
-        values.iter().try_for_each(|(name, value)| key.set_value(name, value))
-    };
-    let (open, icon) = (command(exe), format!("{},0", exe.display()));
-    for (class, name) in [(MAGNET, "Magnet link"), (TORRENT, "Torrent")] {
-        put(&format!(r"Classes\{class}"), &[("", name)])?;
-        put(&format!(r"Classes\{class}\DefaultIcon"), &[("", &icon)])?;
-        put(&format!(r"Classes\{class}\shell\open\command"), &[("", &open)])?;
+/// Quoted as the Desktop Entry Specification requires: once for the argument and once for the text of the entry.
+pub fn command(exe: &Path, argument: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in exe.to_string_lossy().chars() {
+        match c {
+            '"' | '`' | '$' => quoted += &format!(r"\\{c}"),
+            '\\' => quoted += r"\\\\",
+            '%' => quoted += "%%",
+            c => quoted.push(c),
+        }
     }
-    put(&format!(r"Classes\{MAGNET}"), &[("URL Protocol", "")])?;
-    put(r"Classes\.torrent\OpenWithProgids", &[(TORRENT, "")])?;
-    let about = [
-        ("ApplicationName", NAME),
-        ("ApplicationDescription", "Download manager"),
-        ("ApplicationIcon", &icon),
-    ];
-    put(r"QLDM\Capabilities", &about)?;
-    put(r"QLDM\Capabilities\URLAssociations", &[("magnet", MAGNET)])?;
-    put(r"QLDM\Capabilities\FileAssociations", &[(".torrent", TORRENT)])?;
-    put(
-        "RegisteredApplications",
-        &[(NAME, &format!(r"{software}\QLDM\Capabilities"))],
-    )?;
-    tell();
-    Ok(())
+    quoted + "\" " + argument
 }
 
-pub fn withdraw(software: &str, exe: &Path) -> io::Result<()> {
-    let open = user().open_subkey(format!(r"{software}\Classes\{MAGNET}\shell\open\command"));
-    let open: String = open.and_then(|k| k.get_value("")).unwrap_or_default();
-    if !open.eq_ignore_ascii_case(&command(exe)) {
+fn text(exe: &Path) -> String {
+    let entry = include_str!("../../../installer/qldm.desktop");
+    entry.replace("Exec=qldm-desktop %u", &format!("Exec={}", command(exe, "%u")))
+}
+
+pub fn offer(data: &str, exe: &Path) -> io::Result<()> {
+    let (file, text) = (entry(data), text(exe));
+    if std::fs::read_to_string(&file).is_ok_and(|now| now == text) {
         return Ok(());
     }
-    for key in [
-        format!(r"Classes\{MAGNET}"),
-        format!(r"Classes\{TORRENT}"),
-        r"QLDM\Capabilities".into(),
-    ] {
-        absent_is_fine(user().delete_subkey_all(format!(r"{software}\{key}")))?;
-    }
-    let _ = user().delete_subkey(format!(r"{software}\QLDM"));
-    for (key, value) in [
-        (r"Classes\.torrent\OpenWithProgids", TORRENT),
-        ("RegisteredApplications", NAME),
-    ] {
-        let key = user().open_subkey_with_flags(format!(r"{software}\{key}"), KEY_WRITE);
-        absent_is_fine(key.and_then(|k| k.delete_value(value)))?;
-    }
-    tell();
+    let folder = file.parent().unwrap_or(Path::new(""));
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(&file, text)?;
+    tell(folder);
     Ok(())
 }
 
-fn tell() {
-    // SAFETY: needs no arguments for this.
-    unsafe {
-        SHChangeNotify(
-            SHCNE_ASSOCCHANGED as i32,
-            SHCNF_IDLIST,
-            std::ptr::null(),
-            std::ptr::null(),
-        )
-    };
+pub fn withdraw(data: &str, exe: &Path) -> io::Result<()> {
+    let file = entry(data);
+    let ours = format!("Exec={}", command(exe, "%u"));
+    if std::fs::read_to_string(&file).is_ok_and(|t| t.lines().any(|l| l == ours)) {
+        absent_is_fine(std::fs::remove_file(&file))?;
+        tell(file.parent().unwrap_or(Path::new("")));
+    }
+    Ok(())
 }
 
-/// Whether Windows opens these links with this application.
+/// Updates the cache of the file types. Desktops without this program do not have the cache.
+fn tell(applications: &Path) {
+    let mut command = Command::new("update-desktop-database");
+    let _ = command.arg("-q").arg(applications).stderr(Stdio::null()).status();
+}
+
+/// Makes this application open the links. The desktop asks no questions about this.
+pub fn make_default() -> io::Result<()> {
+    match Command::new("xdg-mime").args(["default", ENTRY]).args(TYPES).status()? {
+        status if status.success() => Ok(()),
+        status => Err(io::Error::other(format!("xdg-mime failed ({status})"))),
+    }
+}
+
+/// Whether the desktop opens these links with this application.
 pub fn are_ours() -> bool {
-    let opens = |what: &str| {
-        let what: Vec<u16> = what.encode_utf16().chain([0]).collect();
-        let (mut class, mut length) = ([0u16; 128], 128);
-        // SAFETY: zero-terminated text, and a buffer of the length that is given.
-        let found = unsafe {
-            AssocQueryStringW(
-                ASSOCF_NONE,
-                ASSOCSTR_PROGID,
-                what.as_ptr(),
-                std::ptr::null(),
-                class.as_mut_ptr(),
-                &mut length,
-            )
-        };
-        let end = (length as usize).saturating_sub(1).min(class.len());
-        (found == 0).then(|| String::from_utf16_lossy(&class[..end]))
-    };
-    opens("magnet").as_deref() == Some(MAGNET) && opens(".torrent").as_deref() == Some(TORRENT)
+    TYPES.iter().all(|kind| {
+        let asked = Command::new("xdg-mime").args(["query", "default", kind]).output();
+        asked.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == ENTRY)
+    })
 }
 
 #[cfg(test)]
@@ -117,34 +90,19 @@ mod tests {
 
     #[test]
     fn offered_and_taken_back() {
-        let root = format!(r"Software\qldm-links-{}", std::process::id());
-        let (exe, other) = (Path::new(r"C:\A b\qldm-desktop.exe"), Path::new(r"C:\c.exe"));
-        let value = |key: &str, name: &str| -> Option<String> {
-            user().open_subkey(format!(r"{root}\{key}")).ok()?.get_value(name).ok()
-        };
-        withdraw(&root, exe).unwrap();
-        offer(&root, other).unwrap();
-        offer(&root, exe).unwrap();
-        let open = value(r"Classes\QLDM.Magnet\shell\open\command", "").unwrap();
-        assert_eq!(open, r#""C:\A b\qldm-desktop.exe" "%1""#);
-        assert_eq!(value(r"Classes\QLDM.Magnet", "URL Protocol").unwrap(), "");
-        assert_eq!(value(r"Classes\.torrent", ""), None, "the default is left alone");
-        let at = value("RegisteredApplications", "QLDM").unwrap();
-        assert_eq!(at, format!(r"{root}\QLDM\Capabilities"));
-        assert_eq!(value(r"QLDM\Capabilities\URLAssociations", "magnet").unwrap(), MAGNET);
-        withdraw(&root, other).unwrap();
-        assert!(value(r"Classes\QLDM.Torrent", "").is_some());
-        let (list, _) = user()
-            .create_subkey(format!(r"{root}\Classes\.torrent\OpenWithProgids"))
-            .unwrap();
-        list.set_value("Other.Torrent", &"").unwrap();
-        withdraw(&root, exe).unwrap();
-        assert!(
-            value(r"Classes\QLDM.Torrent", "").is_none() && value(r"QLDM\Capabilities", "ApplicationName").is_none()
-        );
-        assert!(value("RegisteredApplications", "QLDM").is_none());
-        assert!(value(r"Classes\.torrent\OpenWithProgids", "QLDM.Torrent").is_none());
-        assert!(value(r"Classes\.torrent\OpenWithProgids", "Other.Torrent").is_some());
-        user().delete_subkey_all(&root).unwrap();
+        let dir = testkit::folder("host", "links");
+        let data = dir.to_str().unwrap();
+        let (exe, other) = (Path::new("/opt/A b/100%/qldm-desktop"), Path::new("/c"));
+        withdraw(data, exe).unwrap();
+        offer(data, other).unwrap();
+        offer(data, exe).unwrap();
+        let text = std::fs::read_to_string(entry(data)).unwrap();
+        assert!(text.contains("\nExec=\"/opt/A b/100%%/qldm-desktop\" %u\n"), "{text}");
+        assert!(text.contains("\nMimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"));
+        withdraw(data, other).unwrap();
+        assert!(entry(data).exists(), "it belongs to another copy");
+        withdraw(data, exe).unwrap();
+        assert!(!entry(data).exists());
+        assert_eq!(command(Path::new(r#"/a"$\b"#), "%u"), r#""/a\\"\\$\\\\b" %u"#);
     }
 }

@@ -8,7 +8,6 @@ fn main() -> ExitCode {
         eprintln!("qldm-host is started by the browser extension. `qldm browser install` sets it up.");
         return ExitCode::from(2);
     }
-    #[cfg(windows)]
     if let Ok(places) = qldm_host::register::Places::usual() {
         qldm_host::register::note_seen(&places);
     }

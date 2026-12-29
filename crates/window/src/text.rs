@@ -91,6 +91,11 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// Words that differ between the systems.
+pub fn by_system(windows: &'static str, linux: &'static str) -> &'static str {
+    if cfg!(windows) { windows } else { linux }
+}
+
 pub fn clock(seconds: f64) -> String {
     let s = seconds.round() as u64;
     if s >= 3600 {

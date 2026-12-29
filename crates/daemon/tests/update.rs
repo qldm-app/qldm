@@ -1,7 +1,6 @@
-#![cfg(windows)]
-
 mod common;
 
+use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -14,6 +13,9 @@ use qldm_ipc::{Release, ReleaseStep, Reply, Request};
 use serde_json::json;
 use testkit::{Folder, Serve, Server, folder, send_file, send_plain, send_status};
 
+/// The package that the daemon runs from on Linux.
+const IMAGE: &str = "QLDM.AppImage";
+
 type Offer = Arc<Mutex<Option<(String, Vec<u8>)>>>;
 
 struct Place {
@@ -21,6 +23,7 @@ struct Place {
     key: Ed25519KeyPair,
     site: Server,
     offer: Offer,
+    installed: bool,
 }
 
 impl Place {
@@ -28,9 +31,15 @@ impl Place {
         let dir = folder("daemon-update", test);
         std::fs::create_dir_all(dir.join("data")).unwrap();
         std::fs::create_dir_all(dir.join("a program")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_qldmd"), dir.join("a program/qldmd.exe")).unwrap();
+        let program = dir.join("a program").join(format!("qldmd{EXE_SUFFIX}"));
+        std::fs::copy(env!("CARGO_BIN_EXE_qldmd"), program).unwrap();
         if installed {
-            std::fs::write(dir.join("a program/Uninstall.exe"), "").unwrap();
+            let sign = if cfg!(windows) {
+                "a program/Uninstall.exe"
+            } else {
+                IMAGE
+            };
+            std::fs::write(dir.join(sign), "").unwrap();
         }
         let offer = Offer::default();
         let (told, setup) = (offer.clone(), std::fs::read(common::stand_in()).unwrap());
@@ -50,7 +59,13 @@ impl Place {
             }
         });
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
-        Place { dir, key, site, offer }
+        Place {
+            dir,
+            key,
+            site,
+            offer,
+            installed,
+        }
     }
 
     fn data(&self) -> PathBuf {
@@ -59,9 +74,10 @@ impl Place {
 
     fn offer(&self, version: &str, sha256: Option<&str>) {
         let real = sha256_of(&common::stand_in()).unwrap();
+        let file = json!({"url": self.site.url("/setup.exe"), "size": 1000, "sha256": sha256.unwrap_or(&real)});
         let json = json!({
             "version": version, "notes": "New things.", "page": "https://page.example/",
-            "setup": {"url": self.site.url("/setup.exe"), "size": 1000, "sha256": sha256.unwrap_or(&real)},
+            if cfg!(windows) { "setup" } else { "appimage" }: file,
         });
         let json = json.to_string();
         let signature = self.key.sign(json.as_bytes()).as_ref().to_vec();
@@ -76,7 +92,11 @@ impl Place {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let mut c = Command::new(self.dir.join("a program/qldmd.exe"));
+        let mut c = Command::new(self.dir.join("a program").join(format!("qldmd{EXE_SUFFIX}")));
+        if self.installed && cfg!(unix) {
+            c.env("APPIMAGE", self.dir.join(IMAGE))
+                .env("APPDIR", self.dir.join("a program"));
+        }
         c.env("QLDM_DATA", self.data())
             .env("QLDM_UPDATES", self.site.url("/latest"))
             .env("QLDM_UPDATE_KEY", key)
@@ -201,14 +221,20 @@ fn the_installer_is_checked_and_started() {
     let broken = p.data().join("broken");
     std::fs::write(&broken, "").unwrap();
     let now = after(&mut d, Request::InstallRelease);
-    assert!(now.error.unwrap().contains("installer failed") && now.newer.is_some());
+    assert!(now.error.unwrap().contains("installation failed") && now.newer.is_some());
     std::fs::remove_file(&broken).unwrap();
     std::fs::remove_file(&note).unwrap();
 
     d.call(Request::InstallRelease);
     let line = wait_for(&note);
-    let folder = p.dir.join("a program").display().to_string();
-    assert_eq!(line, format!("/S /UPDATE /D={}", folder.trim_start_matches(r"\\?\")));
+    if cfg!(windows) {
+        let folder = p.dir.join("a program").display().to_string();
+        assert_eq!(line, format!("/S /UPDATE /D={}", folder.trim_start_matches(r"\\?\")));
+    } else {
+        assert_eq!(line, "--restart");
+        let new = sha256_of(&p.dir.join(IMAGE)).unwrap();
+        assert_eq!(new, sha256_of(&common::stand_in()).unwrap());
+    }
     assert!(
         d.process.wait().unwrap().success(),
         "it ends so that its file can be replaced"
@@ -227,6 +253,6 @@ fn a_copy_that_was_only_unpacked_does_not_install() {
     let now = after(&mut d, Request::LookForRelease);
     assert!(!now.can_install && now.newer.unwrap().page == "https://page.example/");
     let now = after(&mut d, Request::InstallRelease);
-    assert!(now.error.unwrap().contains("portable version"));
+    assert!(now.error.unwrap().contains("cannot be updated automatically"));
     assert_ne!(now.step, Some(ReleaseStep::Installing));
 }

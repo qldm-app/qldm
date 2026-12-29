@@ -33,7 +33,13 @@ pub fn read(client: &mut Client, file: &str) -> Result<Contents, Error> {
 }
 
 pub fn torrent(command: Torrent) -> Result<ExitCode, Error> {
-    let program = || -> Result<PathBuf, Error> { Ok(std::env::current_exe()?.with_file_name("qldm-desktop.exe")) };
+    let program = || -> Result<PathBuf, Error> {
+        #[cfg(unix)]
+        if let Some(image) = qldm_ipc::app_image() {
+            return Ok(image);
+        }
+        Ok(qldm_ipc::beside("qldm-desktop")?)
+    };
     let request = match command {
         Torrent::Files { which } => {
             let mut client = started()?;
@@ -55,11 +61,11 @@ pub fn torrent(command: Torrent) -> Result<ExitCode, Error> {
         Torrent::Share { id } => Request::Share { id, on: true },
         Torrent::Stop { id } => Request::Share { id, on: false },
         Torrent::Offer => {
-            links::offer("Software", &program()?)?;
+            links::offer(&links::usual()?, &program()?)?;
             return Ok(ExitCode::SUCCESS);
         }
         Torrent::Withdraw => {
-            links::withdraw("Software", &program()?)?;
+            links::withdraw(&links::usual()?, &program()?)?;
             return Ok(ExitCode::SUCCESS);
         }
     };

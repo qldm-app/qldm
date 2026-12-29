@@ -3,16 +3,25 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::core::{Error, GUID, HRESULT, Interface, PCSTR, PCWSTR, Result, s, w};
 
-pub const FLAG: &str = "--sound-to-mp3";
+const FLAG: &str = "--sound-to-mp3";
 
 const RATE: u32 = 24_000;
+
+pub const MISSING: &str = "the converter is missing; reinstall QLDM";
+
+/// `converter` is a program that calls `main` first.
+pub fn command(converter: &Path, from: &Path, to: &Path) -> Command {
+    let mut command = Command::new(converter);
+    command.arg(FLAG).args([from, to]);
+    command
+}
 
 pub fn main() -> Option<ExitCode> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();

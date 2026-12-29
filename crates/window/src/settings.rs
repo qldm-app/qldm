@@ -429,20 +429,15 @@ impl SettingsPage {
             this.folder(cx, |this, dir, cx| this.change("download_dir", json!(dir), cx));
         });
         let me = cx.entity();
-        let start = switch(
-            "autostart",
-            "Start with Windows",
-            self.autostart,
-            cx,
-            move |on, _, cx| {
-                me.update(cx, |this, cx| {
-                    this.autostart = on;
-                    this.store
-                        .update(cx, |s, cx| s.let_system(cx, move |s| s.set_autostart(on)));
-                    cx.notify();
-                });
-            },
-        );
+        let at_start = text::by_system("Start with Windows", "Start at login");
+        let start = switch("autostart", at_start, self.autostart, cx, move |on, _, cx| {
+            me.update(cx, |this, cx| {
+                this.autostart = on;
+                this.store
+                    .update(cx, |s, cx| s.let_system(cx, move |s| s.set_autostart(on)));
+                cx.notify();
+            });
+        });
         let folder = Button::new("download-dir", "Change…").height(30.).on_click(change);
         let mut all = vec![
             line("Default folder", text::shown(&usual.display().to_string()), folder, cx),
@@ -455,7 +450,7 @@ impl SettingsPage {
                 cx,
             ),
             line(
-                "Start with Windows",
+                at_start,
                 "Starts minimized to the tray and resumes unfinished downloads.",
                 start,
                 cx,
@@ -1178,7 +1173,10 @@ impl SettingsPage {
             "Allow incoming connections",
             match s.torrent_proxy {
                 Some(_) => "Not possible while a proxy is used.",
-                None => "Improves the connection to peers. Windows may ask for firewall access.",
+                None => text::by_system(
+                    "Improves the connection to peers. Windows may ask for firewall access.",
+                    "Improves the connection to peers. If a firewall is active, it must allow the port.",
+                ),
             },
             switch(
                 "let_in",
@@ -1213,7 +1211,10 @@ impl SettingsPage {
             store.update(cx, |s, cx| s.let_system(cx, |system| system.choose_for_torrents()));
         };
         let (says, button) = match self.opens_torrents {
-            true => ("QLDM is the default app.", "Windows settings…"),
+            true => (
+                "QLDM is the default app.",
+                text::by_system("Windows settings…", "Set again"),
+            ),
             false => ("QLDM is not the default app.", "Set as default…"),
         };
         lines.push(line(
@@ -1375,8 +1376,14 @@ impl SettingsPage {
             (Theme::Dark, "Dark"),
         ];
         let glass = match look::glass_allowed(cx) {
-            true => "Makes the windows translucent and blurs what is behind them. Works with both themes.",
-            false => "Not available now: transparency effects are turned off in Windows, or battery saver is on.",
+            true if look::can_blur() => {
+                "Makes the windows translucent and blurs what is behind them. Works with both themes."
+            }
+            true => "Makes the content of the windows look like glass. Works with both themes.",
+            false => text::by_system(
+                "Not available now: transparency effects are turned off in Windows, or battery saver is on.",
+                "Not available now: the power saver is on.",
+            ),
         };
         let store = self.store.clone();
         let chips = themes.map(|(theme, name)| {
@@ -1427,7 +1434,10 @@ impl SettingsPage {
         all.extend([
             self.wish(
                 "Reduce motion",
-                "Turns off animations. Also applied when Windows requests it or battery saver is on.",
+                text::by_system(
+                    "Turns off animations. Also applied when Windows requests it or battery saver is on.",
+                    "Turns off animations. Also applied when the desktop requests it or the power saver is on.",
+                ),
                 prefs.less_motion,
                 |p, on| p.less_motion = on,
                 cx,
@@ -1497,7 +1507,11 @@ impl SettingsPage {
                 _ if release.can_install => {
                     format!("{}. Downloads resume after the update.", text::size(size))
                 }
-                _ => "Portable version: download the update from the website.".into(),
+                _ => text::by_system(
+                    "Portable version: download the update from the website.",
+                    "Download the new package from the website.",
+                )
+                .into(),
             };
             let page = newer.page.clone();
             let page = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&page);

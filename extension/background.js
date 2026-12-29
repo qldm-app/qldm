@@ -220,19 +220,42 @@ if (chrome.downloads.onDeterminingFilename) {
     return true;
   });
 } else {
+  // Firefox can report the request of a download after the download, and `remember` must have seen it.
+  const answers = new Map();
+  chrome.webRequest.onHeadersReceived.addListener(
+    ({ url, timeStamp }) => {
+      answers.delete(bare(url));
+      answers.set(bare(url), timeStamp);
+      if (answers.size > 100) answers.delete(answers.keys().next().value);
+    },
+    { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame", "other"] }
+  );
+  const answered = async ({ url, startTime }) => {
+    const since = Date.parse(startTime) - 2000;
+    for (let i = 0; i < 60 && !(answers.get(bare(url)) >= since); i++) await new Promise((done) => setTimeout(done, 25));
+  };
+  const first = async (created) => {
+    await answered(created);
+    const item = await withSize(created);
+    return !item || item.state === "complete" ? null : decide(item);
+  };
+  // A second click on a link must not overtake the first, whose file has the right name.
+  const deciding = new Map();
   chrome.downloads.onCreated.addListener(async (created) => {
     if (ours(created)) return;
-    const item = await withSize(created);
-    if (!item || item.state === "complete") return;
-    const decision = await decide(item);
+    const { id, url } = created;
+    if (!deciding.has(url)) deciding.set(url, first(created).finally(() => deciding.delete(url)));
+    const decision = await deciding.get(url);
+    if (!decision) return;
+    const [item = created] = await chrome.downloads.search({ id });
     if (!decision.taken) return report(item, decision);
-    await chrome.downloads.cancel(item.id).catch(() => {});
-    const [now] = await chrome.downloads.search({ id: item.id });
+    await chrome.downloads.cancel(id).catch(() => {});
+    const [now] = await chrome.downloads.search({ id });
     if (now?.state === "complete" && (await ask({ type: "drop", id: decision.id })).ok) {
       return report(item, { why: "already completed by the browser" });
     }
     report(item, decision);
-    await chrome.downloads.erase({ id: item.id }).catch(() => {});
+    await chrome.downloads.erase({ id }).catch(() => {});
   });
 }
 

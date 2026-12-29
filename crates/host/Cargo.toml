@@ -11,10 +11,14 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 qldm-ipc.workspace = true
+rfd.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+pollster.workspace = true
+zbus.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
-rfd.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 winreg.workspace = true
 

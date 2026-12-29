@@ -128,7 +128,7 @@ impl FromStr for BindDevice {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
     use std::time::Duration;
@@ -144,7 +144,8 @@ mod tests {
         let own = probe.local_addr().unwrap().ip();
         let all = <network_interface::NetworkInterface as network_interface::NetworkInterfaceConfig>::show().unwrap();
         let other = |i: &network_interface::NetworkInterface| {
-            i.addr.iter().any(|a| matches!(a.ip(), IpAddr::V4(ip) if ip != own)) && i.addr.iter().all(|a| a.ip() != own)
+            i.addr.iter().any(|a| matches!(a.ip(), IpAddr::V4(ip) if ip != own))
+                && i.addr.iter().all(|a| a.ip() != own && !a.ip().is_loopback())
         };
         let device = all
             .into_iter()

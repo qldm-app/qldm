@@ -9,8 +9,8 @@ use crate::current::Current;
 use crate::desk::SMALL;
 use crate::keys;
 use crate::kit::{self, Button, Says, icon, one_line};
-use crate::look::{Look, Type, look};
-use crate::places::{self, Where};
+use crate::look::{self, Look, Type, look};
+use crate::places::{self, Pane, Where};
 use crate::small::limit_name;
 use crate::state::REST;
 use crate::store::{Measured, Store};
@@ -24,7 +24,7 @@ pub struct Panel {
     current: Entity<Current>,
     at: (i32, i32),
     height: f32,
-    handle: isize,
+    pane: Pane,
     presented: bool,
     was_active: bool,
     focus: gpui::FocusHandle,
@@ -51,7 +51,7 @@ impl Panel {
             store,
             at,
             height: 0.,
-            handle: places::handle(window),
+            pane: Pane::of(window),
             presented: false,
             was_active: false,
             focus,
@@ -65,12 +65,12 @@ impl Panel {
         }
         let first = !std::mem::replace(&mut self.presented, true);
         self.height = height;
-        let (handle, at) = (self.handle, self.at);
-        places::soon(cx, move || {
+        let (pane, at) = (self.pane, self.at);
+        places::soon(cx, move |cx| {
             if first {
-                places::present(handle, Where::Near(at.0, at.1), (SMALL, height), true);
+                pane.present(Where::Near(at.0, at.1), (SMALL, height), true, cx);
             } else {
-                places::set_height(handle, height, true);
+                pane.set_height(SMALL, height, true, cx);
             }
         });
     }
@@ -135,7 +135,7 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
         let store = self.store.read(cx);
         let now = store.state.now(text::now());
@@ -200,7 +200,8 @@ impl Render for Panel {
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &keys::Escape, window, _| window.remove_window()))
             .size_full()
-            .bg(l.pane)
+            .children(look::ground(window, cx))
+            .child(look::fitted(div().absolute().inset_0().bg(l.pane), window, cx))
             .text_color(l.ink)
             .body()
             .child(

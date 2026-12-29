@@ -22,16 +22,18 @@ This document describes the interface of the background service (`qldmd`) for cl
 
 ## Connection
 
-The service listens on a named pipe:
+On Windows, the service listens on a named pipe:
 
 ```
 \\.\pipe\qldm-<user SID>-<hash of the data folder>
 ```
 
-`qldm_ipc::pipe_name` returns the name. The data folder is `%LOCALAPPDATA%\QLDM`, or the value of `QLDM_DATA`. Only one service can run per data folder.
+On Linux, it listens on the Unix socket `$XDG_RUNTIME_DIR/qldm-<hash of the data folder>.sock`, or `qldmd.sock` in the data folder if the variable is not set.
+
+`qldm_ipc::pipe_name` returns the name. The data folder is `%LOCALAPPDATA%\QLDM` or `~/.local/share/qldm`, or the value of `QLDM_DATA`. Only one service can run per data folder.
 
 The pipe accepts local connections of the same user only, and none from low-integrity processes. Before sending data, a client should verify that the pipe is owned by its
-own user and connect with `SECURITY_IDENTIFICATION`. `Client` does both.
+own user and connect with `SECURITY_IDENTIFICATION`. On Linux, both sides check the user of the other side with `SO_PEERCRED`. `Client` does this.
 
 ## Message format
 

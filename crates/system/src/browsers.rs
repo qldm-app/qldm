@@ -6,8 +6,6 @@ use std::path::PathBuf;
 
 use qldm_host::register::{self, Places};
 use serde::Serialize;
-use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Browser {
@@ -18,18 +16,39 @@ pub struct Browser {
     pub seen: Option<u64>,
 }
 
-const PAGES: [(&str, &str, &str); 4] = [
-    ("Chrome", "chrome.exe", "chrome://extensions"),
-    ("Edge", "msedge.exe", "edge://extensions"),
-    ("Brave", "brave.exe", "brave://extensions"),
-    ("Firefox", "firefox.exe", "about:debugging#/runtime/this-firefox"),
+/// Name and the page with the extensions.
+#[cfg(windows)]
+const PAGES: [(&str, &str); 4] = [
+    ("Chrome", "chrome://extensions"),
+    ("Edge", "edge://extensions"),
+    ("Brave", "brave://extensions"),
+    ("Firefox", "about:debugging#/runtime/this-firefox"),
+];
+#[cfg(unix)]
+const PAGES: [(&str, &str); 5] = [
+    ("Chrome", "chrome://extensions"),
+    ("Chromium", "chrome://extensions"),
+    ("Edge", "edge://extensions"),
+    ("Brave", "brave://extensions"),
+    ("Firefox", "about:debugging#/runtime/this-firefox"),
 ];
 
-pub fn beside(name: &str) -> io::Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name(name))
+#[cfg(windows)]
+fn programs(browser: &str) -> &'static [&'static str] {
+    match browser {
+        "Chrome" => &["chrome.exe"],
+        "Edge" => &["msedge.exe"],
+        "Brave" => &["brave.exe"],
+        _ => &["firefox.exe"],
+    }
 }
+#[cfg(unix)]
+use register::{find_program as program, programs};
 
+#[cfg(windows)]
 fn program(exe: &str) -> Option<PathBuf> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
@@ -44,16 +63,21 @@ fn program(exe: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// The installed program of a browser.
+fn find(name: &str) -> Option<PathBuf> {
+    programs(name).iter().find_map(|p| program(p))
+}
+
 pub fn all() -> io::Result<Vec<Browser>> {
     let places = Places::usual()?;
-    let host = beside("qldm-host.exe")?;
+    let host = register::program()?;
     let registered = register::registered(&places);
     Ok(PAGES
         .iter()
-        .map(|(name, exe, page)| Browser {
+        .map(|(name, page)| Browser {
             name,
             page,
-            installed: program(exe).is_some(),
+            installed: find(name).is_some(),
             registered: registered
                 .iter()
                 .any(|(b, h)| b == name && h.as_deref() == Some(&*host)),
@@ -64,24 +88,29 @@ pub fn all() -> io::Result<Vec<Browser>> {
 
 pub fn set_up(force: bool) -> io::Result<()> {
     let places = Places::usual()?;
-    let missing = register::registered(&places).iter().any(|(_, host)| host.is_none());
-    if force || missing {
-        register::install(&places, &beside("qldm-host.exe")?)
+    let host = register::program()?;
+    if force || register::is_incomplete(&places) {
+        register::install(&places, &host)
     } else {
         Ok(())
     }
 }
 
 pub fn open(name: &str) -> io::Result<()> {
-    let found = PAGES
-        .iter()
-        .find(|(n, ..)| *n == name)
-        .and_then(|(_, exe, _)| program(exe));
-    let program = found.ok_or_else(|| io::Error::other(format!("{name} was not found")))?;
-    crate::shell::open(program.as_os_str())
+    let program = find(name).ok_or_else(|| io::Error::other(format!("{name} was not found")))?;
+    #[cfg(windows)]
+    return crate::shell::open(program.as_os_str());
+    #[cfg(unix)]
+    return crate::shell::run(&program);
 }
 
 pub fn extension() -> Option<PathBuf> {
+    #[cfg(unix)]
+    if crate::image::file().is_some() {
+        return crate::image::extension()
+            .ok()
+            .filter(|p| p.join("manifest.json").is_file());
+    }
     let exe = std::env::current_exe().ok()?;
     let repository = exe.ancestors().nth(3).map(|p| p.join("extension"));
     let candidates = [Some(exe.with_file_name("extension")), repository];

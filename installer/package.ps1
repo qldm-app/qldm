@@ -18,7 +18,8 @@ try {
         cargo build --release --locked
         if ($LASTEXITCODE) { throw "build failed" }
     }
-    & "$root\tools\licenses.ps1"
+    node tools\licenses.mjs
+    if ($LASTEXITCODE) { throw "creating the license files failed" }
 
     $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
     $out = "$root\target\package"

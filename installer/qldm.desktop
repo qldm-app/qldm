@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=QLDM
+GenericName=Download Manager
+Comment=Download files, videos and torrents
+Exec=qldm-desktop %u
+Icon=qldm
+Terminal=false
+Categories=Network;FileTransfer;P2P;
+Keywords=download;torrent;video;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+StartupWMClass=qldm

@@ -2,12 +2,11 @@
 //!
 //! Based on `host.rs` of HyperDownload (MIT, see THIRD-PARTY-NOTICES.md).
 
-#[cfg(windows)]
+#[cfg_attr(windows, path = "links_windows.rs")]
 pub mod links;
-mod look;
+pub mod look;
 #[cfg(windows)]
 pub mod parent;
-#[cfg(windows)]
 pub mod register;
 
 use std::io::{self, Read, Write};
@@ -194,7 +193,7 @@ fn handle(message: Message) -> Result<Answer, Error> {
             let url = offer.url.clone();
             qldm_ipc::started(PROGRAM)?.call(Request::Remember(offer.page()))?;
             let folder = qldm_ipc::data_dir()?;
-            qldm_ipc::start_beside("qldm-desktop.exe", &["--video", &url], &folder)?;
+            qldm_ipc::start_beside("qldm-desktop", &["--video", &url], &folder)?;
             Ok(yes)
         }
         Message::Look(offer) if offer.prepare && qldm_ipc::running(PROGRAM)?.is_none() => Ok(Answer::default()),
@@ -292,7 +291,7 @@ fn show_that_it_runs() {
 
 fn show(args: &[&str]) {
     if let Ok(folder) = qldm_ipc::data_dir() {
-        let _ = qldm_ipc::start_beside("qldm-desktop.exe", args, &folder);
+        let _ = qldm_ipc::start_beside("qldm-desktop", args, &folder);
     }
 }
 
@@ -327,20 +326,18 @@ fn folders(client: &mut Client) -> Result<Vec<Folder>, Error> {
     Ok(all)
 }
 
-#[cfg(windows)]
 fn pick(start: Option<PathBuf>) -> Option<PathBuf> {
-    // SAFETY: asks for a number. Whoever clicked in the browser has it in front, and the dialog must not come up behind it.
-    let browser = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
     let mut dialog = rfd::FileDialog::new().set_title("Select a download folder");
     if let Some(start) = start.filter(|s| s.is_dir()) {
         dialog = dialog.set_directory(start);
     }
-    dialog.set_parent(&parent::Parent(browser as isize)).pick_folder()
-}
-
-#[cfg(not(windows))]
-fn pick(_: Option<PathBuf>) -> Option<PathBuf> {
-    None
+    #[cfg(windows)]
+    {
+        // SAFETY: asks for a number. Whoever clicked in the browser has it in front, and the dialog must not come up behind it.
+        let browser = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        dialog = dialog.set_parent(&parent::Parent(browser as isize));
+    }
+    dialog.pick_folder()
 }
 
 fn now() -> i64 {

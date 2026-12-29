@@ -9,8 +9,41 @@ pub fn data_dir() -> io::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("QLDM_DATA").filter(|d| !d.is_empty()) {
         return std::path::absolute(dir);
     }
-    let local = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::other("LOCALAPPDATA is not set"))?;
-    Ok(PathBuf::from(local).join("QLDM"))
+    #[cfg(windows)]
+    {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::other("LOCALAPPDATA is not set"))?;
+        Ok(PathBuf::from(local).join("QLDM"))
+    }
+    #[cfg(unix)]
+    Ok(xdg("XDG_DATA_HOME", ".local/share")?.join("qldm"))
+}
+
+/// Creates the data folder. On Linux other users must not read it, because it tells what was downloaded.
+pub fn make_data_dir(dir: &std::path::Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let about = std::fs::metadata(dir)?.permissions();
+        if about.mode() & 0o077 != 0 {
+            std::fs::set_permissions(dir, PermissionsExt::from_mode(0o700))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn home() -> io::Result<PathBuf> {
+    std::env::home_dir().ok_or_else(|| io::Error::other("HOME is not set"))
+}
+
+/// A folder of the XDG Base Directory Specification. Relative paths must be ignored.
+#[cfg(unix)]
+pub fn xdg(variable: &str, usual: &str) -> io::Result<PathBuf> {
+    match std::env::var_os(variable).map(PathBuf::from) {
+        Some(folder) if folder.is_absolute() => Ok(folder),
+        _ => Ok(home()?.join(usual)),
+    }
 }
 
 #[cfg(windows)]
@@ -21,6 +54,52 @@ pub fn pipe_name(data_dir: &Path) -> io::Result<String> {
         .map(|b| format!("{b:02x}"))
         .collect();
     Ok(format!(r"\\.\pipe\qldm-{}-{hash}", crate::pipe::user_sid()?))
+}
+
+/// Path of the socket: in the folder of the login session, or in the data folder if there is none.
+#[cfg(unix)]
+pub fn pipe_name(data_dir: &Path) -> io::Result<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let data_dir = data_dir.canonicalize()?;
+    let hash: String = Sha256::digest(data_dir.as_os_str().as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let session = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let path = match session.filter(|d| d.is_absolute() && d.is_dir()) {
+        Some(session) => session.join(format!("qldm-{hash}.sock")),
+        None => data_dir.join("qldmd.sock"),
+    };
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| io::Error::other("the path of the socket is not valid text"))
+}
+
+/// Reads `user-dirs.dirs`, which xdg-user-dirs creates in the language of the user.
+#[cfg(unix)]
+pub fn downloads_folder() -> io::Result<PathBuf> {
+    let home = home()?;
+    let named = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config")?.join("user-dirs.dirs")).unwrap_or_default();
+    Ok(named_folder(&named, "XDG_DOWNLOAD_DIR", &home).unwrap_or_else(|| home.join("Downloads")))
+}
+
+#[cfg(unix)]
+fn named_folder(text: &str, name: &str, home: &Path) -> Option<PathBuf> {
+    let line = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(name)?.strip_prefix('='))?;
+    let quoted = line.trim().strip_prefix('"')?.strip_suffix('"')?;
+    let mut value = String::new();
+    let mut letters = quoted.chars();
+    while let Some(c) = letters.next() {
+        value.push(if c == '\\' { letters.next()? } else { c });
+    }
+    let folder = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(value),
+    };
+    // The home folder itself means that the folder is not used.
+    (folder.is_absolute() && folder != home).then_some(folder)
 }
 
 #[cfg(windows)]
@@ -38,5 +117,28 @@ pub fn downloads_folder() -> io::Result<PathBuf> {
         });
         CoTaskMemFree(path.cast());
         found.ok_or_else(|| io::Error::other("Windows does not say where the Downloads folder is"))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_downloads_folder_is_read_from_the_settings_of_the_desktop() {
+        let home = Path::new("/home/a");
+        let of = |text: &str| named_folder(text, "XDG_DOWNLOAD_DIR", home);
+        let text =
+            "# comment\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\nXDG_DOWNLOAD_DIR=\"$HOME/Meine \\\"Downloads\"\n";
+        assert_eq!(of(text), Some("/home/a/Meine \"Downloads".into()));
+        assert_eq!(of("XDG_DOWNLOAD_DIR=\"/data/in\""), Some("/data/in".into()));
+        for unused in [
+            "",
+            "XDG_DOWNLOAD_DIR=\"$HOME/\"",
+            "XDG_DOWNLOAD_DIR=\"in\"",
+            "XDG_DOWNLOAD_DIR=x",
+        ] {
+            assert_eq!(of(unused), None, "{unused}");
+        }
     }
 }

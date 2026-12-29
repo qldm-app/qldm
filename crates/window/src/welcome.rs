@@ -11,6 +11,7 @@ use crate::kit::{Button, Says, card, check};
 use crate::look::{Type, look};
 use crate::settings::Section;
 use crate::store::Store;
+use crate::text;
 
 pub struct Welcome {
     store: Entity<Store>,
@@ -94,19 +95,16 @@ impl Render for Welcome {
                 });
             },
         );
-        let system = if cfg!(windows) { "Windows" } else { "the system" };
-        let start = check(
-            "autostart",
-            format!("Start with {system} and resume downloads"),
-            self.autostart,
-            cx,
-            move |on, _, cx| {
-                let _ = him.update(cx, |w, cx| {
-                    w.autostart = on;
-                    cx.notify();
-                });
-            },
+        let label = text::by_system(
+            "Start with Windows and resume downloads",
+            "Start at login and resume downloads",
         );
+        let start = check("autostart", label, self.autostart, cx, move |on, _, cx| {
+            let _ = him.update(cx, |w, cx| {
+                w.autostart = on;
+                cx.notify();
+            });
+        });
         let go = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(false, cx));
         let connect = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(true, cx));
         card("Welcome to QaisLaib Download Manager", 560., window, cx)

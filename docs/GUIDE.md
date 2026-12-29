@@ -19,11 +19,40 @@
 |---|---|
 | `QLDM-<version>-setup.exe` | Installs for the current user. No administrator rights required |
 | `QLDM-<version>-portable.zip` | Extract to any folder and run `qldm-desktop.exe` |
+| `QLDM-<version>-x86_64.AppImage` | Linux. A single file that updates itself |
+| `qldm_<version>_amd64.deb` | Debian, Ubuntu, Linux Mint and other distributions based on them |
+| `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
+
+### Windows
 
 Requires Windows 10 or later, 64-bit. The files are not code-signed yet, so Windows SmartScreen shows a warning.
 
 For unattended installation, run the installer with `/S`. The installation folder is set with `/D=C:\Folder`, which must be the last argument. The
 uninstaller accepts `/S`, and `/PURGE` to also delete the download list and settings.
+
+### Linux
+
+Requires a 64-bit x86 system with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), and X11 or Wayland.
+
+**AppImage:** Move the file to its permanent location, then make it executable and start it:
+
+```
+chmod +x QLDM-<version>-x86_64.AppImage
+./QLDM-<version>-x86_64.AppImage
+```
+
+QLDM adds itself to the application menu. The AppImage requires FUSE, which most distributions include (`fuse3`).
+
+**Debian package:**
+
+```
+sudo apt install ./qldm_<version>_amd64.deb
+```
+
+To convert downloads to MP3, install `ffmpeg`. All other features work without it.
+
+To remove QLDM, turn off *Start at login* in the settings and quit the application. Then uninstall the package or delete its files. The download list and
+settings are located in `~/.local/share/qldm`. The AppImage and the archive also create `~/.local/share/applications/qldm.desktop`.
 
 ## Main window
 
@@ -38,7 +67,8 @@ by download.
 
 *Settings → Appearance* sets the theme, the row height and the *Glass effect*, which makes the windows translucent.
 *Transparency* controls how much of the background shows through; above 50 %, text can be hard to read on some backgrounds. Windows turns transparency off in
-battery saver mode or when *Transparency effects* are disabled under *Personalization → Colors*. QLDM then uses its normal colors.
+battery saver mode or when *Transparency effects* are disabled under *Personalization → Colors*. QLDM then uses its normal colors. On Linux, the background is
+visible through the window only if the desktop can blur it, such as KDE Plasma with Wayland. Other desktops show a colored background instead.
 
 ### Adding downloads
 
@@ -64,6 +94,9 @@ Right-click a download to open its menu.
 
 Closing the window keeps QLDM running in the tray. Click the tray icon for the current status, *Pause all* and the speed limit. Select *Quit* in its
 menu to exit. Unfinished downloads resume at the next start.
+
+On Linux, a click opens the main window and a right-click opens the menu. GNOME shows tray icons only with an extension such as *AppIndicator*, which Ubuntu
+includes. Without a tray icon, open QLDM again from the application menu and quit it in the settings.
 
 ## Download confirmation
 
@@ -94,7 +127,8 @@ manually. *Settings → Browsers* shows the steps for each installed browser.
 
 1. Open `chrome://extensions`.
 2. Turn on *Developer mode*.
-3. Click *Load unpacked* and select the `extension` folder in the QLDM installation folder.
+3. Click *Load unpacked* and select the `extension` folder in the QLDM installation folder. On Linux this is `/usr/lib/qldm/extension` for the Debian package
+   and `~/.local/share/qldm/extension` for the AppImage.
 
 **Firefox**
 
@@ -110,13 +144,16 @@ Once connected, browser downloads are sent to QLDM automatically. The browser ke
 
 Downloads in private windows are not captured.
 
+On Linux, browsers installed as a Flatpak, and Chromium installed as a Snap, cannot start other programs and are not supported. Firefox installed
+as a Snap asks for permission to start QLDM; this has not been tested.
+
 ## Videos
 
 A *Download this video* button appears on video players in the browser. It offers quality, audio-only formats, audio language, subtitles, file name and
 folder. The button and its menu use the theme of the application. Alternatively, paste the address of the page into the main window. If no video is detected automatically, select *Find videos on this page*.
 
 - *All formats* lists every format provided by the site.
-- MP3 files are converted from the site's audio at 192 kbit/s. All other formats are saved without re-encoding.
+- MP3 files are converted from the site's audio at 192 kbit/s. On Linux, this requires `ffmpeg`. All other formats are saved without re-encoding.
 - Live streams can be downloaded after they end.
 - DRM-protected videos are not supported.
 
@@ -164,7 +201,7 @@ VPN or a proxy under *Settings → Torrents*:
   turned off, because most proxies do not support them, so fewer peers may be found.
 
 Both settings apply to torrents only, not to other downloads and not to the download of `.torrent` files from websites. With a VPN adapter, the names of trackers are resolved with the DNS server
-configured in Windows.
+configured in the system.
 
 ## Temporary files
 
@@ -183,7 +220,7 @@ Leftover files of downloads that are no longer in the list are deleted after 30 
 QLDM checks for updates once a day and shows a notification when one is available. Updates are installed only after confirmation. Downloads are paused
 during the update and resume afterwards. To check manually or turn off automatic checks, open *Settings → About*.
 
-The portable version does not update itself; it links to the download page. Downgrading is not supported.
+The portable version, the Debian package and the `.tar.gz` archive do not update themselves; they link to the download page. Downgrading is not supported.
 
 ## Keyboard shortcuts
 
@@ -203,7 +240,14 @@ The portable version does not update itself; it links to the download page. Down
 
 ## Command line
 
-`qldm.exe` is located in the installation folder. Run `qldm --help` or `qldm <command> --help` for all options.
+The program `qldm` is located in the installation folder. The Debian package adds it to the path. The AppImage runs it with
+`--cli`, or if it is started through a link with the name `qldm`:
+
+```
+ln -s ~/Applications/QLDM-<version>-x86_64.AppImage ~/.local/bin/qldm
+```
+
+Run `qldm --help` or `qldm <command> --help` for all options.
 
 ```
 qldm get https://example.com/file.zip --dir Downloads --limit 2M --sha256 <hash>
@@ -232,18 +276,30 @@ download list of the application.
 
 ## File locations
 
+**Windows**
+
 | Path | Contents |
 |---|---|
 | `%LOCALAPPDATA%\Programs\QLDM` | Program files |
 | `%LOCALAPPDATA%\QLDM` | Download list (`qldm.db`), log (`qldmd.log`), interface settings (`desktop.json`), temporary files |
 | `<drive>:\.qldm-<number>` | Temporary files on other drives (hidden) |
 
+**Linux**
+
+| Path | Contents |
+|---|---|
+| `/usr/lib/qldm` | Program files of the Debian package |
+| `~/.local/share/qldm` | Download list, logs, interface settings, temporary files, encryption key |
+| `~/.config/autostart/qldm.desktop` | *Start at login* |
+| `NativeMessagingHosts/qldm.host.json` in the browser's configuration folder | Browser integration |
+
 Cookies and passwords are stored encrypted and deleted when the download is completed or removed. Download addresses are stored in plain text.
 
 ## Known limitations
 
-- Windows and English only.
-- Tested on Windows 11 only. Not tested: Windows 10, ARM64, Remote Desktop, several monitors with different scaling, and screen readers.
+- English only.
+- Tested on Windows 11 and Ubuntu 24.04. Not tested: Windows 10, ARM64, Remote Desktop, several monitors with different scaling, and screen readers.
+- On GNOME with Wayland, applications cannot place their windows. Completed downloads are therefore shown as notifications instead of a window in the corner.
 - Files generated by a page (`blob:` URLs) are downloaded by the browser.
 - Downloads restart from the beginning if the server does not support resuming.
 - BitTorrent v2-only torrents are not supported. The file selection cannot be changed after a torrent has started.

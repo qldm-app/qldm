@@ -15,7 +15,7 @@ const CHECK: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Network {
-    /// Name of the connection in the Windows settings. No other adapter is used, even if this one is not connected.
+    /// Name of the connection in the Windows settings, or of the interface on Linux. No other adapter is used, even if this one is not connected.
     pub adapter: Option<String>,
     pub proxy: Option<Proxy>,
 }
@@ -46,7 +46,7 @@ pub struct Adapter {
     pub address: IpAddr,
 }
 
-/// The connected adapters, except for the loopback interface of Windows.
+/// The connected adapters, except for the loopback interface.
 pub fn adapters() -> Vec<Adapter> {
     system::adapters().unwrap_or_default()
 }
@@ -294,10 +294,60 @@ mod system {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 mod system {
-    pub fn adapters() -> std::io::Result<Vec<super::Adapter>> {
-        Ok(Vec::new())
+    use std::ffi::CStr;
+    use std::io;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    use super::Adapter;
+
+    pub fn adapters() -> io::Result<Vec<Adapter>> {
+        let mut first = std::ptr::null_mut();
+        // SAFETY: on success, the list is valid until it is freed below.
+        if unsafe { libc::getifaddrs(&mut first) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut all: Vec<Adapter> = Vec::new();
+        let mut next = first;
+        // SAFETY: the list ends with null, and each address has the type of its family.
+        while let Some(entry) = unsafe { next.as_ref() } {
+            next = entry.ifa_next;
+            let flags = entry.ifa_flags as i32;
+            if flags & libc::IFF_UP == 0 || flags & libc::IFF_RUNNING == 0 || flags & libc::IFF_LOOPBACK != 0 {
+                continue;
+            }
+            let Some(address) = (unsafe { address(entry.ifa_addr) }) else {
+                continue;
+            };
+            let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_string_lossy().into_owned();
+            // IPv4 is preferred because IPv6 addresses change regularly.
+            match all.iter_mut().find(|a| a.name == name) {
+                Some(known) if known.address.is_ipv6() && address.is_ipv4() => known.address = address,
+                Some(_) => {}
+                None => all.push(Adapter { name, address }),
+            }
+        }
+        // SAFETY: allocated by `getifaddrs` and not used any more.
+        unsafe { libc::freeifaddrs(first) };
+        Ok(all)
+    }
+
+    unsafe fn address(raw: *const libc::sockaddr) -> Option<IpAddr> {
+        // SAFETY: see the caller.
+        unsafe {
+            match i32::from(raw.as_ref()?.sa_family) {
+                libc::AF_INET => {
+                    let a = Ipv4Addr::from(u32::from_be((*raw.cast::<libc::sockaddr_in>()).sin_addr.s_addr));
+                    (!a.is_link_local() && !a.is_unspecified()).then_some(a.into())
+                }
+                libc::AF_INET6 => {
+                    let a = Ipv6Addr::from((*raw.cast::<libc::sockaddr_in6>()).sin6_addr.s6_addr);
+                    (!a.is_unicast_link_local()).then_some(a.into())
+                }
+                _ => None,
+            }
+        }
     }
 }
 

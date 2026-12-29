@@ -570,7 +570,11 @@ impl Render for Question {
                     .gap(px(12.))
                     .px(px(24.))
                     .py(px(10.))
-                    .when(crate::desk::is_main(window, cx), |d| d.rounded_b(look(cx).round(14.)))
+                    .map(|d| match crate::desk::is_main(window, cx) {
+                        true => d.rounded_b(look(cx).round(14.)),
+                        false if cfg!(unix) => d.rounded_b(px(11.)),
+                        false => d,
+                    })
                     .bg(l.bg)
                     .text_color(l.dim)
                     .child(div().flex_1().min_w_0().says(meanwhile))

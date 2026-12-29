@@ -1,14 +1,24 @@
 // Starts browsers with the extension and controls them.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 process.stdout.on("error", () => {});
 
 const { ProgramFiles: x64, "ProgramFiles(x86)": x86, LOCALAPPDATA: user } = process.env;
-const PLACES = {
+export const WINDOWS = process.platform === "win32";
+export const EXE = WINDOWS ? ".exe" : "";
+const LINUX_PLACES = {
+  chrome: ["/opt/google/chrome/chrome"],
+  edge: ["/opt/microsoft/msedge/msedge"],
+  brave: ["/opt/brave.com/brave/brave"],
+  firefox: [process.env.FIREFOX, "/usr/lib/firefox/firefox", "/opt/firefox/firefox"],
+};
+/// Folders for the native messaging host in the home folder.
+const HOSTS = { chrome: "google-chrome", msedge: "microsoft-edge", brave: "BraveSoftware/Brave-Browser" };
+const WINDOWS_PLACES = {
   chrome: [x64, x86, user].map((p) => `${p}\\Google\\Chrome\\Application\\chrome.exe`),
   edge: [x86, x64].map((p) => `${p}\\Microsoft\\Edge\\Application\\msedge.exe`),
   brave: [x64, user].map((p) => `${p}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`),
@@ -16,7 +26,7 @@ const PLACES = {
 };
 
 export const installed = () =>
-  Object.entries(PLACES)
+  Object.entries(WINDOWS ? WINDOWS_PLACES : LINUX_PLACES)
     .map(([name, places]) => [name, places.find((p) => p && existsSync(p))])
     .filter(([, path]) => path);
 
@@ -28,8 +38,9 @@ export const alive = (pid) => {
   }
 };
 
-// Restores the registration of an installed application after the tests.
+// Restores the registration of an installed application after the tests. On Linux the tests have a home folder of their own.
 export function keepRegistration() {
+  if (!WINDOWS) return () => {};
   const names = ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Mozilla"];
   const values = names.map((n) => [`HKCU\\Software\\${n}\\NativeMessagingHosts\\qldm.host`, ["/ve"]]);
   values.push(["HKCU\\Software\\Classes\\AppUserModelId\\QLDM.Desktop", ["/v", "IconUri"]]);
@@ -83,6 +94,7 @@ export function talk(send) {
   const waiting = new Map();
   const events = [];
   let last = 0;
+  let over = false;
   return {
     events,
     heard(text) {
@@ -93,14 +105,19 @@ export function talk(send) {
       if (m.error) failed?.(new Error(typeof m.error === "string" ? `${m.error}: ${m.message}` : m.error.message));
       else done?.(m.result);
     },
-    lost() {
-      for (const { failed } of waiting.values()) failed(new Error("the connection was closed"));
+    lost(why = "") {
+      over = `the connection was closed. ${why}`;
+      for (const { failed } of waiting.values()) failed(new Error(over));
       waiting.clear();
     },
     ask(method, params = {}, more = {}) {
+      if (over) return Promise.reject(new Error(over));
       const id = ++last;
       send(JSON.stringify({ id, method, params, ...more }));
-      return new Promise((done, failed) => waiting.set(id, { done, failed }));
+      return new Promise((done, failed) => {
+        waiting.set(id, { done, failed });
+        setTimeout(() => waiting.delete(id) && failed(new Error(`no answer to ${method}`)), 90_000).unref();
+      });
     },
   };
 }
@@ -115,7 +132,10 @@ export async function chromium(path, { dir, extension, env, shown }) {
   mkdirSync(downloads);
   const preferences = { download: { default_directory: downloads, prompt_for_download: false }, safebrowsing: { enabled: false } };
   writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify(preferences));
+  // With another profile folder, the browser looks for the native messaging host there.
+  if (!WINDOWS) symlinkSync(join(env.HOME, ".config", HOSTS[basename(path)], "NativeMessagingHosts"), join(profile, "NativeMessagingHosts"));
   const args = [
+    ...(process.env.CHROMIUM_FLAGS?.split(" ") ?? []),
     `--user-data-dir=${profile}`,
     "--remote-debugging-pipe",
     "--enable-unsafe-extension-debugging",
@@ -123,13 +143,18 @@ export async function chromium(path, { dir, extension, env, shown }) {
     "--no-default-browser-check",
     "--disable-sync",
     "--disable-background-networking",
+    // The password store of the desktop may ask the user for a password.
+    ...(WINDOWS ? [] : ["--password-store=basic"]),
     ...(shown ? [] : ["--headless=new"]),
     "about:blank",
   ];
-  const child = spawn(path, args, { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+  const child = spawn(path, args, { env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   const [, , , commands, answers] = child.stdio;
+  let said = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (said = (said + chunk).slice(-2000)));
   commands.on("error", () => {});
-  const { ask, heard, events } = talk((text) => commands.write(`${text}\0`));
+  const { ask, heard, events, lost } = talk((text) => commands.write(`${text}\0`));
+  answers.on("close", () => lost(said));
   let rest = "";
   answers.setEncoding("utf8");
   answers.on("data", (chunk) => {
@@ -201,7 +226,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     }
   };
   const popup = `chrome-extension://${id}/popup.html`;
-  if (!path.endsWith("msedge.exe")) {
+  if (!/msedge(\.exe)?$/.test(path)) {
     const page = await open("chrome://extensions/");
     await page.run("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
     await page.close();
@@ -231,7 +256,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     },
     async close() {
       ask("Browser.close").catch(() => {});
-      const timer = setTimeout(() => child.kill(), 10_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
       await ended(child);
       clearTimeout(timer);
     },
@@ -265,7 +290,8 @@ export async function firefox(path, { dir, extension, env, shown }) {
   const address = await until("Firefox to start", () => said.match(/WebDriver BiDi listening on (ws:\S+)/)?.[1], 40_000);
   const socket = new WebSocket(`${address}/session`);
   await new Promise((done, failed) => Object.assign(socket, { onopen: done, onerror: failed }));
-  const { ask, heard } = talk((text) => socket.send(text));
+  const { ask, heard, lost } = talk((text) => socket.send(text));
+  socket.onclose = () => lost(said.slice(-2000));
   socket.onmessage = (m) => heard(m.data);
   await ask("session.new", { capabilities: {} });
   await ask("webExtension.install", { extensionData: { type: "path", path: extension } });
@@ -335,7 +361,7 @@ export async function firefox(path, { dir, extension, env, shown }) {
     },
     async close() {
       ask("browser.close").catch(() => {});
-      const timer = setTimeout(() => child.kill(), 10_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
       await ended(child);
       clearTimeout(timer);
     },

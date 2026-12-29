@@ -319,7 +319,13 @@ fn a_series_is_saved_by_season_and_episode() {
         .iter()
         .map(|d| d.file.as_deref().unwrap())
         .inspect(|f| assert!(f.is_file()))
-        .map(|f| f.strip_prefix(&*p.dir).unwrap().display().to_string())
+        .map(|f| {
+            f.strip_prefix(&*p.dir)
+                .unwrap()
+                .display()
+                .to_string()
+                .replace('/', r"\")
+        })
         .collect();
     names.sort();
     assert_eq!(
@@ -519,6 +525,12 @@ fn removed_while_it_runs_and_only_sound() {
         }),
         ..p.video(s.url("/v"))
     });
+    if cfg!(unix) && std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
+        d.until("the failure", |all| all.iter().any(|d| d.error.is_some()));
+        let why = d.get(id).error.unwrap();
+        assert!(why.contains("ffmpeg is required for MP3"), "{why}");
+        return;
+    }
     d.until("the sound", all_done);
     assert_eq!(d.get(id).file, Some(p.dir.join("Film.mp3")));
     assert!(std::fs::read(p.dir.join("Film.mp3")).unwrap().starts_with(b"ID3"));

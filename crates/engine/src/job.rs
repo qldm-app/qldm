@@ -186,7 +186,13 @@ impl Shared {
             const FILE_SHARE_DELETE: u32 = 4;
             options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
         }
-        let file = Arc::new(options.open(&path)?);
+        let file = options.open(&path)?;
+        // Windows denies a second writer when the file is opened. File systems without locks are accepted.
+        #[cfg(unix)]
+        if let Err(std::fs::TryLockError::WouldBlock) = file.try_lock() {
+            return Err(std::io::ErrorKind::ResourceBusy.into());
+        }
+        let file = Arc::new(file);
         *part = Some((path, Arc::downgrade(&file)));
         Ok(file)
     }
@@ -646,6 +652,7 @@ pub(crate) fn write_at(f: &File, mut buf: &[u8], mut at: u64) -> std::io::Result
 #[cfg(unix)]
 pub(crate) fn write_at(f: &File, buf: &[u8], at: u64) -> std::io::Result<()> {
     use std::os::unix::fs::FileExt;
+    crate::faults::wrote(f, at, buf.len());
     f.write_all_at(buf, at)
 }
 
@@ -1361,9 +1368,19 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     (ok != 0).then_some(free)
 }
 
-#[cfg(not(windows))]
-pub fn free_space(_: &Path) -> Option<u64> {
-    None
+#[cfg(unix)]
+pub fn free_space(folder: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+    let mut about = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: the path is zero-terminated; the structure is read only after success.
+    let about = unsafe {
+        if libc::statvfs(path.as_ptr(), about.as_mut_ptr()) != 0 {
+            return None;
+        }
+        about.assume_init()
+    };
+    Some(about.f_bavail as u64 * about.f_frsize as u64)
 }
 
 /// Retries while another program, such as a virus scanner, holds the file open.
@@ -1414,8 +1431,42 @@ fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(unix)]
 fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::hard_link(from, to)?;
-    std::fs::remove_file(from)
+    use std::os::unix::ffi::OsStrExt;
+    let text = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+    let (old, new) = (text(from)?, text(to)?);
+    // SAFETY: both are zero-terminated and outlive the call.
+    let done = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            old.as_ptr(),
+            libc::AT_FDCWD,
+            new.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done != 0 {
+        let e = std::io::Error::last_os_error();
+        if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)) {
+            return Err(e);
+        }
+        // The file system cannot rename without replacing, so the name is reserved first.
+        if from.is_dir() {
+            std::fs::create_dir(to)?;
+        } else {
+            OpenOptions::new().write(true).create_new(true).open(to)?;
+        }
+        std::fs::rename(from, to)?;
+    }
+    // Makes the new name survive a power failure, like MOVEFILE_WRITE_THROUGH.
+    for folder in [to.parent(), from.parent()].into_iter().flatten() {
+        let folder = if folder.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            folder
+        };
+        let _ = File::open(folder).and_then(|f| f.sync_all());
+    }
+    Ok(())
 }
 
 /// Bytes requested again when resuming, to verify that the file on the server is the same.

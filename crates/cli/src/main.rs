@@ -1,14 +1,9 @@
 //! Command-line client.
 
-#[cfg(windows)]
 mod browser;
-#[cfg(windows)]
 mod queue;
-#[cfg(windows)]
 mod torrent;
-#[cfg(windows)]
 mod update;
-#[cfg(windows)]
 mod video;
 
 use std::io::{IsTerminal, Write};
@@ -57,27 +52,21 @@ enum Command {
         transfer: Transfer,
     },
     /// Manage the download queue
-    #[cfg(windows)]
     #[command(subcommand)]
     Queue(queue::Queue),
     /// Download videos from web pages
-    #[cfg(windows)]
     #[command(subcommand)]
     Video(video::Video),
     /// Manage the background service
-    #[cfg(windows)]
     #[command(subcommand)]
     Daemon(queue::Daemon),
     /// Manage browser integration
-    #[cfg(windows)]
     #[command(subcommand)]
     Browser(browser::Browser),
     /// Manage torrents
-    #[cfg(windows)]
     #[command(subcommand)]
     Torrent(torrent::Torrent),
     /// Check for updates
-    #[cfg(windows)]
     Update {
         /// Download and install the update, then restart QLDM
         #[arg(long)]
@@ -167,7 +156,6 @@ fn start(command: Command) -> std::io::Result<(Download, Transfer)> {
             (d, transfer)
         }
         Command::Resume { journal, transfer } => (Download::paused_from(&journal, request(&transfer))?, transfer),
-        #[cfg(windows)]
         Command::Queue(_)
         | Command::Video(_)
         | Command::Daemon(_)
@@ -220,25 +208,18 @@ fn progress(s: &Status) -> String {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
-        #[cfg(windows)]
         Command::Queue(command) => queue::queue(command).map(|()| ExitCode::SUCCESS),
-        #[cfg(windows)]
         Command::Video(command) => video::video(command).map(|()| ExitCode::SUCCESS),
-        #[cfg(windows)]
         Command::Daemon(command) => queue::daemon(command),
-        #[cfg(windows)]
         Command::Browser(command) => browser::browser(command).map_err(Into::into),
-        #[cfg(windows)]
         Command::Torrent(command) => torrent::torrent(command),
-        #[cfg(windows)]
         Command::Update { install } => update::update(install).map(|()| ExitCode::SUCCESS),
         here => return download_here(here),
     };
-    #[cfg(windows)]
-    return result.unwrap_or_else(|e| {
+    result.unwrap_or_else(|e| {
         eprintln!("qldm: {e}");
         ExitCode::FAILURE
-    });
+    })
 }
 
 fn download_here(command: Command) -> ExitCode {

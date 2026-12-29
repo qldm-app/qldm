@@ -1,19 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(windows)]
 mod app;
-#[cfg(windows)]
+mod notes;
+#[cfg_attr(unix, path = "linux/notify.rs")]
 mod notify;
+#[cfg_attr(unix, path = "linux/tray.rs")]
+mod tray;
 
-#[cfg(windows)]
 use qldm_system::{browsers, follow, places, prefs, shell, single};
 
-#[cfg(windows)]
 fn main() -> std::process::ExitCode {
     app::main()
-}
-
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("only for Windows");
 }

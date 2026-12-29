@@ -1,5 +1,3 @@
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -21,7 +19,7 @@ impl Drop for Installed {
 fn daemon() -> PathBuf {
     let path = Path::new(env!("CARGO_BIN_EXE_qldm"))
         .with_file_name("examples")
-        .join("qldmd.exe");
+        .join(exe("qldmd"));
     assert!(
         path.exists(),
         "{} is missing: run all tests of the package, or --examples too",
@@ -33,9 +31,9 @@ fn daemon() -> PathBuf {
 impl Installed {
     fn new(test: &str) -> Installed {
         let dir = folder("cli-queue", test);
-        let program = dir.join("qldm.exe");
+        let program = dir.join(exe("qldm"));
         std::fs::copy(env!("CARGO_BIN_EXE_qldm"), &program).unwrap();
-        std::fs::copy(daemon(), dir.join("qldmd.exe")).unwrap();
+        std::fs::copy(daemon(), dir.join(exe("qldmd"))).unwrap();
         Installed {
             program,
             data: dir.join("data"),
@@ -205,4 +203,8 @@ fn a_torrent_file_is_shown_and_added() {
     assert!(!run(&["torrent", "share", "1"]).status.success(), "it is not finished");
     assert!(!run(&["queue", "add", file]).status.success(), "it is there already");
     assert_eq!(s.list()[0]["title"], "Two files");
+}
+
+fn exe(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }

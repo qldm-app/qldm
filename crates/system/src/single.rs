@@ -40,9 +40,11 @@ fn name(seat: Seat) -> io::Result<String> {
 
 pub fn tell(seat: Seat, order: &Order) -> io::Result<Option<u32>> {
     let mut there = match pipe::connect(&name(seat)?, Duration::from_secs(5)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // Linux keeps the socket of a program that was killed.
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(None),
         there => there?,
     };
+    #[cfg(windows)]
     // SAFETY: allows any process to come to the front once. Without it the window would only blink in the taskbar.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
@@ -69,7 +71,11 @@ pub fn listen(seat: Seat, mut obey: impl FnMut(Order) + Send + 'static) -> io::R
 pub fn show(order: &Order) -> io::Result<()> {
     if tell(Seat::Window, order)?.is_none() {
         let order = serde_json::to_string(order)?;
-        qldm_ipc::start_beside("qldm-window.exe", &["--order", &order], &qldm_ipc::data_dir()?)?;
+        let mut window = qldm_ipc::start_beside("qldm-window", &["--order", &order], &qldm_ipc::data_dir()?)?;
+        // Linux keeps an entry for a program that has ended until its end is noticed.
+        if cfg!(unix) {
+            std::thread::spawn(move || window.wait());
+        }
     }
     Ok(())
 }

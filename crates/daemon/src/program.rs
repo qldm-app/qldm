@@ -12,27 +12,39 @@ use crate::{log::Log, queue::Queue, server};
 
 const EXIT_RUNNING: u8 = 4;
 
-fn lock(data_dir: &Path) -> io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .share_mode(0)
-        .open(data_dir.join("qldmd.lock"))
+/// Held as long as the daemon runs. `None` if another one holds it.
+fn lock(data_dir: &Path) -> io::Result<Option<File>> {
+    let mut options = OpenOptions::new();
+    options.create(true).write(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARING_VIOLATION: i32 = 32;
+        match options.share_mode(0).open(data_dir.join("qldmd.lock")) {
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Ok(None),
+            lock => lock.map(Some),
+        }
+    }
+    #[cfg(unix)]
+    {
+        let file = options.open(data_dir.join("qldmd.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
 }
 
 fn run() -> io::Result<ExitCode> {
     let data_dir = qldm_ipc::data_dir()?;
-    std::fs::create_dir_all(&data_dir)?;
-    const SHARING_VIOLATION: i32 = 32;
-    let _lock = match lock(&data_dir) {
-        Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => {
-            eprintln!("qldmd: already running");
-            return Ok(ExitCode::from(EXIT_RUNNING));
-        }
-        lock => lock?,
+    qldm_ipc::make_data_dir(&data_dir)?;
+    let Some(_lock) = lock(&data_dir)? else {
+        eprintln!("qldmd: already running");
+        return Ok(ExitCode::from(EXIT_RUNNING));
     };
+    #[cfg(unix)]
+    crate::secrets::load_key(&data_dir)?;
     let queue = Arc::new(Queue::open(&data_dir)?);
     let listener = Listener::bind(&qldm_ipc::pipe_name(&data_dir)?)?;
     qldm_ipc::note_end(&data_dir, false);

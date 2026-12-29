@@ -119,7 +119,17 @@ pub fn from_url(url: &str) -> Option<String> {
         .filter(|n| !n.trim().is_empty())
 }
 
-/// Replaces characters and names that Windows does not allow.
+/// Linux limits names to 255 bytes, Windows to 255 UTF-16 units.
+fn length(name: &str) -> usize {
+    if cfg!(windows) {
+        name.chars().count()
+    } else {
+        name.len()
+    }
+}
+
+/// Replaces characters and names that Windows does not allow. Linux uses the same names, because files are often moved
+/// to drives and systems with these limits.
 pub fn safe(name: &str) -> String {
     let mut s: String = name
         .chars()
@@ -134,10 +144,18 @@ pub fn safe(name: &str) -> String {
         .collect();
     let trimmed = s.trim().trim_end_matches(['.', ' ']).to_string();
     s = trimmed;
-    if s.chars().count() > 200 {
+    if length(&s) > 200 {
         let (stem, ext) = split_ext(&s);
-        let keep = 200usize.saturating_sub(ext.chars().count());
-        s = stem.chars().take(keep).collect::<String>() + ext;
+        let (mut kept, mut room) = (String::new(), 200usize.saturating_sub(length(ext)));
+        for c in stem.chars() {
+            let size = length(c.encode_utf8(&mut [0; 4]));
+            if size > room {
+                break;
+            }
+            room -= size;
+            kept.push(c);
+        }
+        s = kept + ext;
     }
     let stem = s.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")

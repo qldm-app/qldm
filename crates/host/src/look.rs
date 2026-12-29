@@ -60,9 +60,36 @@ fn system(name: &str) -> Option<bool> {
     Some(key.ok()?.get_value::<u32, _>(name).ok()? != 0)
 }
 
-#[cfg(not(windows))]
-fn system(_: &str) -> Option<bool> {
-    None
+/// Linux has no setting for transparency.
+#[cfg(unix)]
+fn system(name: &str) -> Option<bool> {
+    (name == "AppsUseLightTheme").then_some(())?;
+    let scheme = setting("org.freedesktop.appearance", "color-scheme")?;
+    Some(u32::try_from(scheme).ok()? != 1)
+}
+
+/// A setting of the desktop, from the settings portal.
+#[cfg(unix)]
+pub fn setting(group: &'static str, name: &'static str) -> Option<zbus::OwnedVariant> {
+    use zbus::{OwnedVariant, Variant};
+    let ask = async move {
+        let bus = zbus::Connection::session().await.ok()?;
+        let portal = "org.freedesktop.portal.Desktop";
+        let path = "/org/freedesktop/portal/desktop";
+        let interface = "org.freedesktop.portal.Settings";
+        // "ReadOne" is missing in older versions. "Read" puts the variant into another one.
+        let which = (group, name);
+        let answer = bus.call_method(Some(portal), path, Some(interface), "Read", &which);
+        let mut value: Variant = answer.await.ok()?.body().deserialize::<OwnedVariant>().ok()?.into();
+        while let Variant::Variant(inner) = value {
+            value = *inner;
+        }
+        OwnedVariant::try_from(value).ok()
+    };
+    // The first request may start the portal.
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(pollster::block_on(ask)));
+    told.recv_timeout(std::time::Duration::from_secs(2)).ok()?
 }
 
 #[cfg(test)]

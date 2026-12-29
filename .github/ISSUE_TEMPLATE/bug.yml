@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: QLDM version and Windows version
+      label: QLDM version, and Windows version or Linux distribution and desktop
     validations:
       required: true
   - type: input
@@ -35,5 +35,5 @@ body:
     id: log
     attributes:
       label: Log output
-      description: "Last lines of %LOCALAPPDATA%\\QLDM\\qldmd.log. The log contains host names but no full addresses."
+      description: "Last lines of %LOCALAPPDATA%\\QLDM\\qldmd.log, or ~/.local/share/qldm/qldmd.log on Linux. The log contains host names but no full addresses."
       render: text

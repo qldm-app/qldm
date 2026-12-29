@@ -6,9 +6,9 @@
 //
 // For development builds: node tools/components.mjs fetch target/debug/video
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSigned } from "./openpgp.mjs";
@@ -17,6 +17,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LIST = join(root, "installer", "components.json");
 /// Download cache, by hash.
 const CACHE = join(root, "target", "components");
+const READLINE = "79a696070a058c233c72dd6ac697021cc64abd5ed51e59db867d66d196a89381";
+const WINDOWS = process.platform === "win32";
+const SYSTEMS = {
+  windows: { video: "yt-dlp_win.zip", program: "yt-dlp.exe", scripts: "qjs-windows-x86_64.exe", python: /^python3\d+\.dll$/ },
+  linux: { video: "yt-dlp_linux.zip", program: "yt-dlp_linux", scripts: "qjs-linux-x86_64", python: /^libpython3\.\d+\.so/ },
+};
+const SYSTEM = WINDOWS ? "windows" : "linux";
 /// Minimum age of QuickJS releases in days, since they are not signed.
 const DAYS = 7;
 
@@ -60,33 +67,52 @@ async function release(repository, which = "latest") {
 
 const run = (program, ...args) => execFileSync(program, args, { encoding: "utf8", timeout: 120_000 });
 
+/// Unpacks yt-dlp for a system to a new folder.
+async function unpack(system, folder) {
+  const { url, sha256 } = part("yt-dlp")[system];
+  mkdirSync(folder, { recursive: true });
+  const zip = `${folder}.zip`;
+  writeFileSync(zip, await checked(url, [sha256]));
+  if (WINDOWS) run(join(process.env.SystemRoot, "System32", "tar.exe"), "-xf", zip, "-C", folder);
+  else run("unzip", "-q", zip, "-d", folder);
+  rmSync(zip);
+}
+
 async function fetchAll(to) {
   const [video, scripts] = [part("yt-dlp"), part("QuickJS")];
-  const [archive, program] = await Promise.all([checked(video.url, [video.sha256]), checked(scripts.url, [scripts.sha256])]);
   rmSync(to, { recursive: true, force: true });
-  const folder = join(to, "yt-dlp");
-  mkdirSync(folder, { recursive: true });
-  const zip = join(to, "yt-dlp.zip");
-  writeFileSync(zip, archive);
-  run(join(process.env.SystemRoot, "System32", "tar.exe"), "-xf", zip, "-C", folder);
-  rmSync(zip);
-  writeFileSync(join(to, "qjs.exe"), program);
+  const suffix = WINDOWS ? ".exe" : "";
+  const programs = [join(to, "yt-dlp", `yt-dlp${suffix}`), join(to, `qjs${suffix}`)];
+  await unpack(SYSTEM, dirname(programs[0]));
+  renameSync(join(to, "yt-dlp", SYSTEMS[SYSTEM].program), programs[0]);
+  writeFileSync(programs[1], await checked(scripts[SYSTEM].url, [scripts[SYSTEM].sha256]));
   cpSync(LIST, join(to, "components.json"));
   // verify the version
-  const says = [run(join(folder, "yt-dlp.exe"), "--version"), run(join(to, "qjs.exe"), "--version")].map((s) => s.trim().replace(/^v/, ""));
   for (const [i, c] of [video, scripts].entries()) {
-    if (says[i] !== c.version) throw new Error(`${c.name} reports version ${says[i]}, expected ${c.version}`);
+    chmodSync(programs[i], 0o755);
+    const says = run(programs[i], "--version").trim().replace(/^v/, "");
+    if (says !== c.version) throw new Error(`${c.name} reports version ${says}, expected ${c.version}`);
     console.log(`${c.name} ${c.version}`);
   }
 }
 
-/// The packages pinned in `requirements` that apply to Windows.
+/// The version of the Python library in a build of yt-dlp.
+async function pythonOf(system, folder) {
+  await unpack(system, folder);
+  const files = join(folder, "_internal");
+  const name = readdirSync(files).find((f) => SYSTEMS[system].python.test(f));
+  const version = /\0(3\.\d+\.\d+)\0/.exec(readFileSync(join(files, name)).toString("latin1"))?.[1];
+  if (!version) throw new Error(`the Python version of yt-dlp for ${system} is unknown`);
+  return version;
+}
+
+/// The packages pinned in `requirements` that apply to Windows or Linux.
 function packages(requirements) {
   const entries = requirements.replaceAll("\\\n", " ").split("\n").filter((l) => /^[a-z0-9]/i.test(l));
   return entries.flatMap((line) => {
     const [, name, version, marker] = /^([\w.-]+)==([\w.]+)\s*(?:;(.*?))?(?:\s--hash|$)/.exec(line) ?? [];
     if (!name) return [];
-    const other = /implementation_name != 'cpython'|sys_platform == '(?!win32)/.test(marker ?? "");
+    const other = /implementation_name != 'cpython'|sys_platform == '(?!win32|linux)/.test(marker ?? "");
     return other ? [] : [{ name, version, hashes: [...line.matchAll(/sha256:([0-9a-f]{64})/g)].map((m) => m[1]) }];
   });
 }
@@ -105,13 +131,16 @@ async function sources(to) {
   const read = (name) =>
     execFileSync("tar", ["-xzO", "-f", "-", `yt-dlp-${version}/bundle/requirements/${name}`], { input: repository, encoding: "utf8", maxBuffer: 1 << 26 });
   const build = read("win-x64-pyinstaller.txt");
-  const wanted = packages(read("curl-cffi.txt"));
+  const wanted = ["curl-cffi.txt", "linux.txt"].flatMap((f) => packages(read(f)));
   if (!wanted.some((p) => p.name === "mutagen")) throw new Error("unknown format of the requirements");
   // its bootloader is part of the executable
   const installer = /pyinstaller-([\d.]+)-py3/.exec(build)?.[1];
   wanted.push({ name: "pyinstaller", version: installer });
+  const linux = /^pyinstaller==([\d.]+)/m.exec(read("pyinstaller.txt"))?.[1];
+  wanted.push({ name: "pyinstaller", version: linux });
+  const each = new Map(wanted.map((p) => [`${p.name} ${p.version}`, p]));
   await Promise.all(
-    wanted.map(async ({ name, version, hashes }) => {
+    [...each.values()].map(async ({ name, version, hashes }) => {
       const about = JSON.parse(await get(`https://pypi.org/pypi/${name}/${version}/json`));
       const source = about.urls.find((u) => u.packagetype === "sdist");
       if (!source) throw new Error(`${name} ${version} has no source package`);
@@ -120,13 +149,14 @@ async function sources(to) {
       write(source.filename, await checked(source.url, [hash]));
     }),
   );
-  const program = join(to, "..", `components-${process.pid}`);
-  await fetchAll(program);
-  // exits with an error after printing the versions
-  const { stderr } = spawnSync(join(program, "yt-dlp", "yt-dlp.exe"), ["-v", "--ignore-config"], { encoding: "utf8", timeout: 120_000 });
-  const python = /Python (\d+\.\d+\.\d+)/.exec(stderr)?.[1];
-  rmSync(program, { recursive: true, force: true });
-  write(`Python-${python}.tar.xz`, await get(`https://www.python.org/ftp/python/${python}/Python-${python}.tar.xz`));
+  const scratch = join(to, "..", `components-${process.pid}`);
+  const pythons = new Set(await Promise.all(Object.keys(SYSTEMS).map((system) => pythonOf(system, join(scratch, system)))));
+  rmSync(scratch, { recursive: true, force: true });
+  for (const python of pythons) {
+    write(`Python-${python}.tar.xz`, await get(`https://www.python.org/ftp/python/${python}/Python-${python}.tar.xz`));
+  }
+  // The Linux build contains the library of CentOS 7, which its build image is based on.
+  write("readline-6.2.tar.gz", await checked("https://ftp.gnu.org/gnu/readline/readline-6.2.tar.gz", [READLINE]));
 }
 
 const numbers = (version) => version.split(".").map(Number);
@@ -150,16 +180,20 @@ async function update() {
       if (!line) throw new Error(`yt-dlp ${found}: ${file} not found`);
       return line.slice(0, 64);
     };
-    Object.assign(video, { version: found, url: `${from}/yt-dlp_win.zip`, sha256: hash("yt-dlp_win.zip"), sourceSha256: hash("yt-dlp.tar.gz") });
+    Object.assign(video, { version: found, sourceSha256: hash("yt-dlp.tar.gz") });
+    for (const [system, { video: file }] of Object.entries(SYSTEMS)) video[system] = { url: `${from}/${file}`, sha256: hash(file) };
     console.log(`yt-dlp ${found}`);
   }
   const version = other.tag_name.replace(/^v/, "");
   const days = (Date.now() - Date.parse(other.published_at)) / 86_400_000;
   if (isNewer(version, scripts.version) && days >= DAYS) {
-    const file = other.assets.find((a) => a.name === "qjs-windows-x86_64.exe");
-    const hash = /^sha256:([0-9a-f]{64})$/.exec(file?.digest)?.[1];
-    if (!hash) throw new Error(`QuickJS ${version}: executable or hash not found`);
-    Object.assign(scripts, { version, url: file.browser_download_url, sha256: hash });
+    for (const [system, { scripts: name }] of Object.entries(SYSTEMS)) {
+      const file = other.assets.find((a) => a.name === name);
+      const hash = /^sha256:([0-9a-f]{64})$/.exec(file?.digest)?.[1];
+      if (!hash) throw new Error(`QuickJS ${version}: executable or hash not found`);
+      scripts[system] = { url: file.browser_download_url, sha256: hash };
+    }
+    scripts.version = version;
     console.log(`QuickJS ${version}`);
   }
   writeFileSync(LIST, `${JSON.stringify(list, null, 2)}\n`);

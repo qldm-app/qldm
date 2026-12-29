@@ -2,7 +2,6 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -854,7 +853,6 @@ impl Shared {
         qldm_mux::join(order, &|| self.stopped())
     }
 
-    #[cfg(windows)]
     fn convert(&self, folder: &Path, order: &qldm_mux::Order) -> Result<PathBuf, Stop> {
         let (from, to) = (folder.join("joined.before.m4a"), folder.join("joined.before.mp3"));
         let before = qldm_mux::Order {
@@ -870,8 +868,7 @@ impl Shared {
             e => fail(format!("the audio could not be read: {e}"), false),
         });
         let result = made.and_then(|_| {
-            let mut command = Command::new(&self.common.converter);
-            command.arg(crate::mp3::FLAG).args([&from, &to]);
+            let mut command = crate::mp3::command(&self.common.converter, &from, &to);
             let output = run(&mut command, b"", Duration::from_secs(4 * 3600), 1 << 20, &|| {
                 self.stopped()
             });
@@ -879,16 +876,12 @@ impl Shared {
                 Ok(o) if o.ok => Ok(to),
                 Ok(o) => Err(fail(format!("MP3 conversion failed: {}", o.err.trim()), false)),
                 Err(Broken::Stopped) => Err(Stop::Stopped),
+                Err(Broken::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Err(fail(crate::mp3::MISSING, false)),
                 Err(e) => Err(fail(format!("MP3 conversion failed: {e:?}"), false)),
             }
         });
         let _ = std::fs::remove_file(&from);
         result
-    }
-
-    #[cfg(not(windows))]
-    fn convert(&self, _: &Path, _: &qldm_mux::Order) -> Result<PathBuf, Stop> {
-        Err(fail("MP3 conversion is only available on Windows", false))
     }
 
     fn finish(&self, target: &Path, mut journal: Journal) -> Result<PathBuf, Stop> {
@@ -974,7 +967,7 @@ mod tests {
     #[test]
     fn small_things() {
         assert!(looks_like_subtitles(b"\xef\xbb\xbfWEBVTT\n") && !looks_like_subtitles(b"<html>"));
-        assert!(free_space(Path::new(r"C:\")).is_some_and(|n| n > 0));
+        assert!(free_space(&std::env::temp_dir()).is_some_and(|n| n > 0));
     }
 
     #[test]

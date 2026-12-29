@@ -5,8 +5,8 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, BoxShadow, Canvas, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable, Hsla,
     InteractiveElement, Interactivity, IntoElement, ParentElement, PathPromptOptions, RenderOnce, Role, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Svg, Toggled, Window,
-    WindowControlArea, canvas, div, hsla, point, prelude::*, px, svg,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Svg, Toggled, Window, canvas, div,
+    hsla, point, prelude::*, px, svg,
 };
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
@@ -92,9 +92,23 @@ pub fn ruler<V: 'static>(tell: fn(&mut V, f32, &mut Context<V>), cx: &Context<V>
     )
 }
 
+/// A surface that moves the window.
+pub fn drags(surface: Stateful<Div>) -> Stateful<Div> {
+    #[cfg(windows)]
+    return surface.window_control_area(gpui::WindowControlArea::Drag);
+    #[cfg(unix)]
+    return surface
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.start_window_move())
+        .on_click(|e: &gpui::ClickEvent, window, _| {
+            if e.click_count() == 2 && window.is_resizable() {
+                window.zoom_window();
+            }
+        });
+}
+
 pub fn grip(height: f32) -> Stateful<Div> {
     let place = div().id("grip").absolute().top_0().left_0().right_0().h(px(height));
-    place.window_control_area(WindowControlArea::Drag)
+    drags(place)
 }
 
 pub fn reveal(scroll: &ScrollHandle, (top, height): (f32, f32)) {

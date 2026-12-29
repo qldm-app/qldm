@@ -10,7 +10,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, firefox, installed, keepRegistration, report, sleep, until } from "./browsers.mjs";
+import { EXE, WINDOWS, chromium, firefox, installed, keepRegistration, report, sleep, until } from "./browsers.mjs";
 import { videoSite, videoTests } from "./video.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -18,7 +18,8 @@ const extension = join(root, "extension");
 const words = process.argv.slice(2);
 const flag = (name) => words.find((w) => w.startsWith(`--${name}`))?.split("=")[1] ?? words.includes(`--${name}`);
 const wanted = words.filter((w) => !w.startsWith("--"));
-const built = join(root, "target", process.env.PROFILE ?? "debug");
+const target = process.env.CARGO_TARGET_DIR ?? join(root, "target");
+const built = join(target, process.env.PROFILE ?? "debug");
 
 const MB = 1024 * 1024;
 const FILES = Object.fromEntries(["ordinary", "once", "signed-in", "form", "form-link", "alt", "saved", "private", "menu", "menu-alone", "off", "slow", "held", "twice", "page-sized", "race", "tie", "expired"].map((n) => [n, randomBytes(3 * MB)]));
@@ -30,7 +31,7 @@ let passed = 0;
 
 const scratch = join(root, "target", "test-files", "extension");
 mkdirSync(scratch, { recursive: true });
-const standIn = [built, join(root, "target", "debug")].map((d) => join(d, "stand-in.exe")).find(existsSync);
+const standIn = [built, join(target, "debug")].map((d) => join(d, `stand-in${EXE}`)).find(existsSync);
 execFileSync(standIn, ["films-for-pages", scratch]);
 const videos = videoSite(root, scratch);
 
@@ -77,11 +78,12 @@ const site = createServer(async (req, res) => {
     ...(range ? { "content-range": `bytes ${from}-${to}/${whole}` } : {}),
   };
   res.writeHead(range ? 206 : 200, headers);
-  const pause = { slow: 60, held: 60, alt: 60, once: 20, ordinary: 25, tie: 25, expired: 60 }[name] ?? 5;
+  const pause = { slow: 60, held: 60, alt: 60, once: 20, ordinary: 40, tie: 25, expired: 60, race: 5 }[name] ?? 30;
   for (let at = 0; at < body.length && !res.destroyed; at += 64 * 1024) {
     if (over()) return res.destroy();
     const part = body.subarray(at, at + 64 * 1024);
-    if (name === "expired") passed += part.length;
+    // The browser's own request runs until the program takes over.
+    if (name === "expired" && !req.headers["sec-fetch-mode"]) passed += part.length;
     res.write(part);
     await sleep(pause);
   }
@@ -95,12 +97,18 @@ async function test(browserName, path) {
   const programs = join(dir, "programs");
   const taken = join(dir, "taken");
   for (const d of [programs, taken]) mkdirSync(d, { recursive: true });
-  for (const p of ["qldm", "qldmd", "qldm-host"]) copyFileSync(join(built, `${p}.exe`), join(programs, `${p}.exe`));
-  copyFileSync(standIn, join(programs, "qldm-desktop.exe"));
+  for (const p of ["qldm", "qldmd", "qldm-host"]) copyFileSync(join(built, p + EXE), join(programs, p + EXE));
+  copyFileSync(standIn, join(programs, `qldm-desktop${EXE}`));
   const manifest = readFileSync(join(extension, "manifest.json"), "utf8");
   const components = join(dir, "components");
   const env = { ...process.env, QLDM_DATA: join(dir, "data"), QLDM_COMPONENTS: components, EXTENSION_MANIFEST: manifest };
-  const qldm = (...args) => execFileSync(join(programs, "qldm.exe"), args, { env, encoding: "utf8" });
+  if (!WINDOWS) {
+    env.HOME = join(dir, "home");
+    for (const v of ["XDG_CONFIG_HOME", "XDG_DATA_HOME"]) delete env[v];
+    // The host is only registered for installed browsers, which are recognized by their folders.
+    for (const f of [".config/google-chrome", ".config/microsoft-edge", ".config/BraveSoftware/Brave-Browser", ".mozilla"]) mkdirSync(join(env.HOME, f), { recursive: true });
+  }
+  const qldm = (...args) => execFileSync(join(programs, `qldm${EXE}`), args, { env, encoding: "utf8" });
   const start = () => (qldm("daemon", "start"), qldm("queue", "settings", "download_dir", taken), qldm("queue", "settings", "categories", "[]"));
   const list = () => JSON.parse(qldm("queue", "list", "--json"));
   execFileSync(standIn, ["install", components]);
@@ -125,7 +133,8 @@ async function test(browserName, path) {
   };
   const onlyBrowser = async (name) => {
     await byBrowser(name);
-    if (list().some((d) => d.url.includes(`/${name}`))) throw new Error("the program has it too");
+    // The program may have tried it, and removes it when it gets something else than the file.
+    await until(`${name} to leave the program`, () => !list().some((d) => d.url.includes(`/${name}`)), 5000);
     if (readdirSync(taken).some((f) => f.startsWith(name))) throw new Error("the program kept a file");
   };
   const origin = `http://localhost:${site.address().port}`;
@@ -297,7 +306,7 @@ async function test(browserName, path) {
       if ((await ask({ take: "http://elsewhere.example/" })).ok) throw new Error("it takes what was not found");
       await page.close();
       const lesson = `${origin}/lesson`;
-      const look = () => new Promise((done) => execFile(join(programs, "qldm.exe"), ["video", "look", lesson], { env }, (_, out, err) => done(out + err)));
+      const look = () => new Promise((done) => execFile(join(programs, `qldm${EXE}`), ["video", "look", lesson], { env }, (_, out, err) => done(out + err)));
       const alone = await look();
       if (!alone.includes("sign-in")) throw new Error(`without the browser: ${alone}`);
       const tab = await browser.open(lesson);
@@ -333,15 +342,15 @@ async function test(browserName, path) {
     },
     async "with the program gone, the browser works as ever"() {
       qldm("daemon", "stop");
-      copyFileSync(join(programs, "qldmd.exe"), join(programs, "away.exe"));
-      rmSync(join(programs, "qldmd.exe"));
+      copyFileSync(join(programs, `qldmd${EXE}`), join(programs, `away${EXE}`));
+      rmSync(join(programs, `qldmd${EXE}`));
       await click("#slow");
       await byBrowser("slow");
       qldm("browser", "uninstall");
       await click("#page-sized");
       await byBrowser("page-sized");
       qldm("browser", "install");
-      copyFileSync(join(programs, "away.exe"), join(programs, "qldmd.exe"));
+      copyFileSync(join(programs, `away${EXE}`), join(programs, `qldmd${EXE}`));
     },
     async "a download starts the program, which outlives the browser"() {
       qldm("daemon", "stop");
@@ -372,13 +381,13 @@ async function test(browserName, path) {
       const more = [`last decisions: ${JSON.stringify(log)}`];
       const daemonLog = join(dir, "data", "qldmd.log");
       if (existsSync(daemonLog)) more.push(...readFileSync(daemonLog, "utf8").trim().split("\n").slice(-6));
-      more.push(`list: ${spawnSync(join(programs, "qldm.exe"), ["queue", "list"], { env, encoding: "utf8" }).stdout}`);
+      more.push(`list: ${spawnSync(join(programs, `qldm${EXE}`), ["queue", "list"], { env, encoding: "utf8" }).stdout}`);
       console.log(more.map((l) => `    ${l}`).join("\n"));
       report(`${browserName}: ${name}`, [e.stack, ...more].join("\n"));
     }
   }
   await browser.close();
-  spawnSync(join(programs, "qldm.exe"), ["daemon", "stop"], { env });
+  spawnSync(join(programs, `qldm${EXE}`), ["daemon", "stop"], { env });
   qldm("browser", "uninstall");
   for (let i = 0; i < 20; i++) {
     try {

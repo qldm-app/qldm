@@ -1,5 +1,3 @@
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -27,9 +25,9 @@ impl Installed {
     fn new(test: &str) -> Installed {
         let dir = folder("host", test);
         let host = Path::new(env!("CARGO_BIN_EXE_qldm-host"));
-        std::fs::copy(host, dir.join("qldm-host.exe")).unwrap();
-        let daemon = host.with_file_name("examples").join("daemon-for-host-tests.exe");
-        std::fs::copy(daemon, dir.join("qldmd.exe")).expect("run all tests of the package, or --examples too");
+        std::fs::copy(host, dir.join(exe("qldm-host"))).unwrap();
+        let daemon = host.with_file_name("examples").join(exe("daemon-for-host-tests"));
+        std::fs::copy(daemon, dir.join(exe("qldmd"))).expect("run all tests of the package, or --examples too");
         Installed { dir }
     }
 
@@ -56,7 +54,7 @@ impl Installed {
     }
 
     fn start(&self) -> Child {
-        let mut c = Command::new(self.dir.join("qldm-host.exe"));
+        let mut c = Command::new(self.dir.join(exe("qldm-host")));
         c.arg(format!("chrome-extension://{}/", qldm_host::CHROMIUM_IDS[0]));
         c.env("QLDM_DATA", self.data());
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap()
@@ -99,10 +97,10 @@ impl Installed {
 
     fn files(&self) -> Vec<String> {
         let names = std::fs::read_dir(&*self.dir).unwrap().map(|e| e.unwrap().file_name());
-        let ours = ["data", "qldm-host.exe", "qldmd.exe"];
+        let ours = ["data".to_string(), exe("qldm-host"), exe("qldmd")];
         names
             .map(|n| n.into_string().unwrap())
-            .filter(|n| !ours.contains(&n.as_str()))
+            .filter(|n| !ours.contains(n))
             .collect()
     }
 }
@@ -286,7 +284,7 @@ fn the_list_has_no_addresses() {
 #[test]
 fn without_a_daemon_there_is_an_answer() {
     let i = Installed::new("no-daemon");
-    std::fs::remove_file(i.dir.join("qldmd.exe")).unwrap();
+    std::fs::remove_file(i.dir.join(exe("qldmd"))).unwrap();
     let answer = i.ask(json!({"type": "add", "held": true, "url": "http://127.0.0.1:9/a"}));
     assert_eq!(answer["ok"], false);
     assert!(answer["error"].as_str().unwrap().contains("missing"), "{answer}");
@@ -410,4 +408,8 @@ fn a_download_that_failed_goes_on_when_the_browser_has_a_new_link() {
     assert!(i.until_done(id) == body);
     assert!(sent.load(SeqCst) > 0);
     assert_eq!(i.list().len(), 2);
+}
+
+fn exe(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }

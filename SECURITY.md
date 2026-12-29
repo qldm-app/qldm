@@ -23,7 +23,7 @@ In scope:
 
 Out of scope:
 
-- Attacks by programs that already run under the same Windows user
+- Attacks by programs that already run under the same user account
 - Download addresses stored in plain text in the download list
 - Servers that deliver incorrect files
 

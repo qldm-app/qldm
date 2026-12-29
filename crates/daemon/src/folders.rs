@@ -395,9 +395,10 @@ mod system {
 #[cfg(unix)]
 mod system {
     use std::io;
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     use std::path::{Path, PathBuf};
 
+    /// Names that begin with a dot are hidden.
     pub fn hide(_: &Path) {}
 
     pub fn is_link(path: &Path) -> bool {
@@ -408,12 +409,64 @@ mod system {
         Some(super::nearest_that_exists(path)?.metadata().ok()?.dev())
     }
 
-    pub fn own_folder_on_drive_of(_: &Path) -> io::Result<PathBuf> {
-        Err(io::ErrorKind::Unsupported.into())
+    fn user() -> u32 {
+        // SAFETY: always succeeds.
+        unsafe { libc::geteuid() }
+    }
+
+    fn own_name() -> String {
+        format!(".qldm-{}", user())
+    }
+
+    /// Mount points of local drives. Network drives are left out, because they may not answer.
+    fn drives() -> Vec<PathBuf> {
+        drives_in(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default())
+    }
+
+    pub(super) fn drives_in(mounts: &str) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = mounts
+            .lines()
+            .filter(|l| l.starts_with("/dev/"))
+            .filter_map(|l| l.split(' ').nth(1))
+            .map(|p| {
+                p.replace(r"\040", " ")
+                    .replace(r"\011", "\t")
+                    .replace(r"\134", r"\")
+                    .into()
+            })
+            .collect();
+        all.sort();
+        all.dedup();
+        all
+    }
+
+    /// A hidden folder in the root of the drive, accessible only to the current user. Works on drives where the user may
+    /// create folders in the root, such as external ones.
+    pub fn own_folder_on_drive_of(path: &Path) -> io::Result<PathBuf> {
+        let path = super::nearest_that_exists(path)
+            .ok_or(io::ErrorKind::NotFound)?
+            .canonicalize()?;
+        let root = drives()
+            .into_iter()
+            .filter(|d| path.starts_with(d))
+            .max_by_key(|d| d.as_os_str().len());
+        let folder = root.ok_or(io::ErrorKind::Unsupported)?.join(own_name());
+        match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        let about = std::fs::symlink_metadata(&folder)?;
+        if !about.is_dir() || about.uid() != user() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(folder)
     }
 
     pub fn own_folders() -> Vec<PathBuf> {
-        Vec::new()
+        let folders = drives().into_iter().map(|d| d.join(own_name()));
+        folders
+            .filter(|f| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_dir() && m.uid() == user()))
+            .collect()
     }
 
     pub fn take_permissions_of_folder(_: &Path) -> io::Result<()> {
@@ -424,6 +477,15 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_local_drives_are_used() {
+        let mounts = "/dev/sda2 / ext4 rw 0 0\nproc /proc proc rw 0 0\n/dev/sdb1 /media/a/My\\040Drive exfat rw 0 0\n\
+                      nas:/x /mnt/nas nfs4 rw 0 0\n";
+        let expected: [PathBuf; 2] = ["/".into(), "/media/a/My Drive".into()];
+        assert_eq!(system::drives_in(mounts), expected);
+    }
 
     #[test]
     fn only_what_was_never_begun_is_swept_away() {

@@ -17,7 +17,8 @@ pub fn running(program: &str) -> Result<Option<Client>, Error> {
     }
     match connect(&data_dir, program) {
         Ok(client) => Ok(Some(client)),
-        Err(Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        // Linux keeps the socket of a daemon that was killed.
+        Err(Error::Io(e)) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -44,13 +45,18 @@ pub fn started(program: &str) -> Result<Client, Error> {
         return Ok(client);
     }
     let data_dir = data_dir()?;
-    std::fs::create_dir_all(&data_dir)?;
+    crate::make_data_dir(&data_dir)?;
     let mut daemon = spawn(&data_dir)?;
     let began = Instant::now();
     loop {
         match connect(&data_dir, program) {
             Err(Error::Io(_)) if began.elapsed() < PATIENCE => {}
-            result => return result,
+            result => {
+                // Linux keeps an entry for a program that has ended until its end is noticed.
+                #[cfg(unix)]
+                std::thread::spawn(move || daemon.wait());
+                return result;
+            }
         }
         if let Some(status) = daemon.try_wait()? {
             if status.code() != Some(4) {
@@ -68,10 +74,54 @@ pub fn started(program: &str) -> Result<Client, Error> {
 }
 
 fn spawn(data_dir: &Path) -> io::Result<std::process::Child> {
-    start_beside("qldmd.exe", &[], data_dir)
+    start_beside("qldmd", &[], data_dir)
+}
+
+/// Path of a program in the application folder.
+pub fn beside(name: &str) -> io::Result<std::path::PathBuf> {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let program = std::env::current_exe()?.with_file_name(name);
+    if program.exists() {
+        return Ok(program);
+    }
+    let missing = format!("{} is missing", program.display());
+    Err(io::Error::new(io::ErrorKind::NotFound, missing))
+}
+
+/// The AppImage that contains this program. Its other files are only there while it runs.
+#[cfg(unix)]
+pub fn app_image() -> Option<std::path::PathBuf> {
+    let (image, folder) = (std::env::var_os("APPIMAGE")?, std::env::var_os("APPDIR")?);
+    // Programs started by another AppImage inherit its variables.
+    let ours = std::env::current_exe().ok()?.starts_with(folder);
+    let image = std::path::PathBuf::from(image);
+    (ours && image.is_file()).then_some(image)
+}
+
+/// Starts a program from the application folder in a session of its own, so that it outlives the calling process.
+#[cfg(unix)]
+pub fn start_beside(name: &str, args: &[&str], folder: &Path) -> io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(beside(name)?);
+    command
+        .args(args)
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: `setsid` may be called between fork and exec.
+    unsafe {
+        command.pre_exec(|| match libc::setsid() {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        })
+    };
+    command.spawn()
 }
 
 /// Starts a program from the application folder, detached from the calling process.
+#[cfg(windows)]
 pub fn start_beside(name: &str, args: &[&str], folder: &Path) -> io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -81,11 +131,7 @@ pub fn start_beside(name: &str, args: &[&str], folder: &Path) -> io::Result<std:
         CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     };
 
-    let program = std::env::current_exe()?.with_file_name(name);
-    if !program.exists() {
-        let missing = format!("{} is missing", program.display());
-        return Err(io::Error::new(io::ErrorKind::NotFound, missing));
-    }
+    let program = beside(name)?;
     for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
         // SAFETY: a handle that is missing or invalid makes the call fail, which does not matter here.
         unsafe { SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0) };

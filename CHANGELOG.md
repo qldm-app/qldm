@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Added support for Linux (64-bit x86): AppImage, `.deb` and `.tar.gz`.
+- *Add download…* in the menu of the tray icon opens the window with the input field.
+- The progress window no longer lists a playlist twice when several of its videos finish at the same time.
+- Firefox: Fixed files sent in response to a form sometimes being requested again without the form.
+
 ## 0.5.0
 
 Initial release.

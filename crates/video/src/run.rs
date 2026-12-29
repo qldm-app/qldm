@@ -34,13 +34,27 @@ pub fn run(
         use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
         command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A process group of its own, so that it can be ended with all it started.
+        command.process_group(0);
+        // SAFETY: both functions may be called between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                libc::setpriority(libc::PRIO_PROCESS, 0, 5);
+                Ok(())
+            })
+        };
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(Broken::Io)?;
-    let group = Group::of(&child)
+    let mut group = Group::of(&child)
         .inspect_err(|_| drop(child.kill()))
         .map_err(Broken::Io)?;
     let (mut stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -84,6 +98,7 @@ pub fn run(
             written = Some(all);
         }
         if let Some(status) = child.try_wait().map_err(Broken::Io)? {
+            group.is_reaped = true;
             break status;
         }
         std::thread::sleep(Duration::from_millis(15));
@@ -106,7 +121,39 @@ pub fn run(
 }
 
 /// A job object that ends the program together with its child processes.
-struct Group(#[cfg(windows)] windows_sys::Win32::Foundation::HANDLE);
+#[cfg(windows)]
+struct Group {
+    job: windows_sys::Win32::Foundation::HANDLE,
+    is_reaped: bool,
+}
+
+/// The process group of the program.
+#[cfg(unix)]
+struct Group {
+    id: libc::pid_t,
+    is_reaped: bool,
+}
+
+#[cfg(unix)]
+impl Group {
+    fn of(child: &Child) -> io::Result<Group> {
+        let id = child.id() as libc::pid_t;
+        Ok(Group { id, is_reaped: false })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Group {
+    fn drop(&mut self) {
+        // SAFETY: plain system calls. The program is waited for only if nobody did.
+        unsafe {
+            libc::killpg(self.id, libc::SIGKILL);
+            if !self.is_reaped {
+                libc::waitpid(self.id, std::ptr::null_mut(), 0);
+            }
+        }
+    }
+}
 
 #[cfg(windows)]
 impl Group {
@@ -122,7 +169,7 @@ impl Group {
             if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            let group = Group(job);
+            let group = Group { job, is_reaped: false };
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             let size = size_of_val(&limits) as u32;
@@ -139,31 +186,42 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         // SAFETY: made in `of` and closed only here.
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.job) };
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     fn shell(line: &str) -> Command {
         let mut c = Command::new("cmd.exe");
         c.args(["/d", "/c", line]);
         c
     }
+    #[cfg(unix)]
+    fn shell(line: &str) -> Command {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", line]);
+        c
+    }
+    const FILTER: &str = if cfg!(windows) {
+        "findstr x & echo bad 1>&2 & exit 3"
+    } else {
+        "grep x; echo bad 1>&2; exit 3"
+    };
+    /// The shell starts a program and waits for it.
+    const WAIT: &str = if cfg!(windows) {
+        "ping -n 20 127.0.0.1"
+    } else {
+        "echo waiting for it; sleep 19; true"
+    };
     const LONG: Duration = Duration::from_secs(20);
 
     #[test]
     fn what_it_says_and_how_it_ends() {
-        let r = run(
-            &mut shell("findstr x & echo bad 1>&2 & exit 3"),
-            b"axb\nc\n",
-            LONG,
-            100,
-            &|| false,
-        )
-        .unwrap();
+        let r = run(&mut shell(FILTER), b"axb\nc\n", LONG, 100, &|| false).unwrap();
         assert_eq!(
             (r.ok, String::from_utf8_lossy(&r.out).trim(), r.err.trim()),
             (false, "axb", "bad")
@@ -177,7 +235,7 @@ mod tests {
 
     #[test]
     fn it_is_ended_with_everything_it_started() {
-        let mut c = shell("ping -n 20 127.0.0.1");
+        let mut c = shell(WAIT);
         let began = Instant::now();
         let r = run(&mut c, b"", Duration::from_millis(300), 1 << 20, &|| false);
         assert!(matches!(r, Err(Broken::TooLong)));

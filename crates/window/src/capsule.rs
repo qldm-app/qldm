@@ -3,7 +3,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AsyncApp, Context, Entity, Role, SharedString, Subscription, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, AsyncApp, Context, Entity, Role, SharedString, Subscription, WeakEntity, Window, div, prelude::*,
+    px,
 };
 use qldm_ipc::State as Doing;
 use qldm_ipc::torrent::Sharing;
@@ -11,8 +12,8 @@ use qldm_ipc::torrent::Sharing;
 use crate::acts::{Act, Wish, can_pause};
 use crate::desk::SMALL;
 use crate::kit::{self, Button, Says, one_line, tile};
-use crate::look::{Look, Type, look};
-use crate::places::{self, Where};
+use crate::look::{self, Look, Type, look};
+use crate::places::{self, Pane, Where};
 use crate::state::{Group, REST};
 use crate::store::{Measured, Store};
 use crate::strip::{bar, strip};
@@ -31,7 +32,7 @@ pub struct Capsule {
     lanes: Vec<Lane>,
     over: bool,
     height: f32,
-    handle: isize,
+    pane: Pane,
     from: Option<(i32, i32)>,
     presented: bool,
     _news: [Subscription; 2],
@@ -63,7 +64,7 @@ impl Capsule {
             lanes: Vec::new(),
             over: false,
             height: 0.,
-            handle: places::handle(window),
+            pane: Pane::of(window),
             from,
             presented: false,
             _news: news,
@@ -126,18 +127,28 @@ impl Capsule {
         }
         let first = !std::mem::replace(&mut self.presented, true);
         self.height = height;
-        let (handle, from) = (self.handle, self.from.take().filter(|_| !cx.reduce_motion()));
-        let app = cx.to_async();
-        places::soon(cx, move || {
+        let (pane, from) = (self.pane, self.from.take().filter(|_| !cx.reduce_motion()));
+        places::soon(cx, move |cx| {
             if !first {
-                return places::set_height(handle, height, true);
+                return pane.set_height(SMALL, height, true, cx);
             }
-            places::present(handle, Where::Corner, (SMALL, height), false);
-            if let (Some(from), Some(to)) = (from, places::corner_of(handle)) {
-                places::move_to(handle, from);
-                app.update(|cx| places::glide(handle, from, to, cx));
+            pane.present(Where::Corner, (SMALL, height), false, cx);
+            if let (Some(from), Some(to)) = (from, pane.corner()) {
+                cx.update(|cx| places::glide(pane, from, to, cx));
             }
         });
+    }
+
+    /// One download of each playlist, and all others.
+    fn shown(&self, cx: &App) -> Vec<i64> {
+        let downloads = &self.store.read(cx).state.downloads;
+        let mut lists = std::collections::HashSet::new();
+        let ids = self.lanes.iter().map(|l| l.id);
+        ids.filter(|id| {
+            let list = downloads.get(id).and_then(|d| d.list.as_ref());
+            list.is_none_or(|l| lists.insert(l.url.as_str()))
+        })
+        .collect()
     }
 
     /// A playlist as a whole.
@@ -310,9 +321,9 @@ impl Capsule {
 }
 
 impl Render for Capsule {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
-        let ids: Vec<i64> = self.lanes.iter().map(|l| l.id).collect();
+        let ids = self.shown(cx);
         let lanes: Vec<_> = ids.iter().take(MOST).filter_map(|id| self.lane(*id, &l, cx)).collect();
         let more = ids.len().saturating_sub(MOST);
         let toast = self.store.read(cx).toast.clone().map(|t| {
@@ -342,7 +353,8 @@ impl Render for Capsule {
             .aria_label("Downloads")
             .size_full()
             .relative()
-            .bg(l.pane)
+            .children(look::ground(window, cx))
+            .child(look::fitted(div().absolute().inset_0().bg(l.pane), window, cx))
             .text_color(l.ink)
             .body()
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
