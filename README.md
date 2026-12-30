@@ -36,6 +36,11 @@
   <a href="#roadmap">Roadmap</a>
 </p>
 
+<p align="center">
+  <a href="https://qldm-app.github.io/#film"><img src="docs/images/film.webp" alt="Play the video about QLDM, 1 minute 29 seconds" width="640"></a><br>
+  <sub>Watch the video (1:29, with sound and English captions)</sub>
+</p>
+
 > [!WARNING]
 > **Windows SmartScreen shows a warning during installation** because the files are not code-signed yet. Download QLDM only from the
 > [releases](../../releases) of this repository and compare the file with `SHA256SUMS.txt`:
