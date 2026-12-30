@@ -6550,7 +6550,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "qldm-cli"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "ctrlc",
@@ -6564,7 +6564,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-daemon"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aws-lc-rs",
  "ctrlc",
@@ -6583,7 +6583,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-desktop"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "ksni",
  "notify-rust",
@@ -6598,7 +6598,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-engine"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aws-lc-rs",
  "libc",
@@ -6614,7 +6614,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-host"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "pollster 0.4.0",
  "qldm-daemon",
@@ -6631,7 +6631,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-ipc"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "libc",
  "serde",
@@ -6642,14 +6642,14 @@ dependencies = [
 
 [[package]]
 name = "qldm-mux"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "testkit",
 ]
 
 [[package]]
 name = "qldm-system"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "image",
  "libc",
@@ -6671,7 +6671,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-torrent"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "getrandom 0.4.4",
@@ -6693,7 +6693,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-video"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "libc",
  "qldm-engine",
@@ -6710,7 +6710,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-window"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -8383,7 +8383,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aws-lc-rs",
  "qldm-ipc",
