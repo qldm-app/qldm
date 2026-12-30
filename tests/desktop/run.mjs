@@ -900,6 +900,22 @@ async function run(group) {
         await w.click("Show as table", { role: "Button" });
         await w.wait("Show as list", "Button");
       },
+      async "the wheel moves the rows or the columns, never both"() {
+        await w.size(760, 520);
+        await sleep(400);
+        const size = /^Size(, (a|de)scending)?$/;
+        const left = async () => (await w.find(size)).x;
+        const before = await left();
+        await w.scroll(/^long\.iso, /, 3);
+        same(await left(), before);
+        await w.scroll(/^long\.iso, /, 3, true);
+        await picture("table-across");
+        const moved = await left();
+        if (moved >= before) throw new Error(`the columns did not move: ${before}, ${moved}`);
+        await w.scroll(size, -30, true);
+        same(await left(), before);
+        await w.size(1200, 760);
+      },
       async "a double click opens the window of a download"() {
         await w.click(/^long\.iso, /, { role: "ListItem", times: 2 });
         const pid = await windowPid();
@@ -1245,6 +1261,28 @@ async function run(group) {
         await small.click("Close the mini window", { role: "Button" });
         await closed("Mini window");
         await until("it to stay closed", () => !prefs().mini);
+        await go("Downloads");
+      },
+      async "another device connects with a PIN"() {
+        await go("Settings");
+        await w.click("Other devices", { role: "TabItem" });
+        await w.click("Control from other devices");
+        await w.click("Connect a device", { role: "Button" });
+        const pin = (await w.wait(/^PIN: \d{6}$/)).name.slice(5);
+        await picture("devices");
+        const shown = (await w.wait(/^http:\/\/[\d.]+:\d+$/)).name;
+        const at = `http://127.0.0.1:${new URL(shown).port}/api`;
+        const connect = (pin) => fetch(`${at}/connect`, { method: "POST", body: JSON.stringify({ pin }), headers: { "user-agent": "Mozilla/5.0 (iPhone) Safari/604.1" } });
+        const list = async (key) => (await fetch(`${at}/list`, { headers: { authorization: `Bearer ${key}` } })).status;
+        same([(await fetch(`${at}/list`)).status, (await connect(pin === "123456" ? "654321" : "123456")).status], [401, 403]);
+        const { key } = await (await connect(pin)).json();
+        same([await list(key), (await connect(pin)).status], [200, 403]);
+        await w.wait("Connect a device", "Button");
+        await w.click(/^Disconnect.*iPhone, Safari/, { role: "Button" });
+        await w.wait("No devices are connected.");
+        same(await list(key), 401);
+        await w.click("Control from other devices");
+        await w.gone("Connect a device", "Button");
         await go("Downloads");
       },
     },

@@ -24,13 +24,16 @@
   "Looking for videos…": "جارٍ البحث عن مقاطع فيديو…",
   "Audio": "صوت",
   "Download added.": "أُضيف التنزيل.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "امسح رمز QR في إعدادات QLDM لتوصيل هذا الجهاز.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "يتعذّر الوصول إلى QLDM. هل الحاسوب قيد التشغيل، وهل هذا الجهاز في الشبكة نفسها؟",
   "Paste a link": "الصق رابطًا",
   "Speed limit": "حد السرعة",
   "Download": "تنزيل",
   "Active": "نشط",
-  "Completed": "مكتمل"
+  "Completed": "مكتمل",
+  "Connect this device": "توصيل هذا الجهاز",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "على الكمبيوتر، افتح الإعدادات ← الأجهزة الأخرى في QLDM واختر توصيل جهاز. أدخل رمز PIN المعروض هناك.",
+  "The PIN is wrong or no longer valid.": "رمز PIN غير صحيح أو لم يعد صالحًا.",
+  "Connect": "توصيل"
  },
  "bn": {
   "Failed": "ব্যর্থ",
@@ -57,13 +60,16 @@
   "Looking for videos…": "ভিডিও খোঁজা হচ্ছে…",
   "Audio": "অডিও",
   "Download added.": "ডাউনলোড যোগ হয়েছে।",
-  "Scan the QR code in the settings of QLDM to connect this device.": "এই ডিভাইস সংযুক্ত করতে QLDM-এর সেটিংসে QR কোডটি স্ক্যান করুন।",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM-এ পৌঁছানো যাচ্ছে না। কম্পিউটার কি চালু আছে, এবং এই ডিভাইস কি একই নেটওয়ার্কে আছে?",
   "Paste a link": "লিংক পেস্ট করুন",
   "Speed limit": "গতিসীমা",
   "Download": "ডাউনলোড করুন",
   "Active": "সক্রিয়",
-  "Completed": "সম্পন্ন"
+  "Completed": "সম্পন্ন",
+  "Connect this device": "এই ডিভাইস সংযুক্ত করুন",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "কম্পিউটারে QLDM-এ সেটিংস → অন্যান্য ডিভাইস খুলুন এবং ডিভাইস সংযুক্ত করুন বেছে নিন। সেখানে দেখানো PIN লিখুন।",
+  "The PIN is wrong or no longer valid.": "PIN ভুল অথবা আর বৈধ নয়।",
+  "Connect": "সংযুক্ত করুন"
  },
  "de": {
   "Failed": "Fehlgeschlagen",
@@ -90,13 +96,16 @@
   "Looking for videos…": "Suche nach Videos…",
   "Audio": "Audio",
   "Download added.": "Download hinzugefügt.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Den QR-Code in den Einstellungen von QLDM scannen, um dieses Gerät zu verbinden.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM ist nicht erreichbar. Ist der Computer eingeschaltet und dieses Gerät im selben Netzwerk?",
   "Paste a link": "Link einfügen",
   "Speed limit": "Geschwindigkeitslimit",
   "Download": "Herunterladen",
   "Active": "Aktiv",
-  "Completed": "Abgeschlossen"
+  "Completed": "Abgeschlossen",
+  "Connect this device": "Dieses Gerät verbinden",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "Auf dem Computer in QLDM „Einstellungen → Andere Geräte“ öffnen und „Gerät verbinden“ wählen. Die dort angezeigte PIN eingeben.",
+  "The PIN is wrong or no longer valid.": "Die PIN ist falsch oder nicht mehr gültig.",
+  "Connect": "Verbinden"
  },
  "es": {
   "Failed": "Error",
@@ -123,13 +132,16 @@
   "Looking for videos…": "Buscando vídeos…",
   "Audio": "Audio",
   "Download added.": "Descarga añadida.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Escanea el código QR de la configuración de QLDM para conectar este dispositivo.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "No se puede acceder a QLDM. ¿Está encendido el equipo y está este dispositivo en la misma red?",
   "Paste a link": "Pega un enlace",
   "Speed limit": "Límite de velocidad",
   "Download": "Descargar",
   "Active": "Activa",
-  "Completed": "Completada"
+  "Completed": "Completada",
+  "Connect this device": "Conectar este dispositivo",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "En el ordenador, abre Configuración → Otros dispositivos en QLDM y selecciona Conectar un dispositivo. Introduce el PIN que se muestra allí.",
+  "The PIN is wrong or no longer valid.": "El PIN es incorrecto o ya no es válido.",
+  "Connect": "Conectar"
  },
  "es-419": {
   "Failed": "Error",
@@ -156,13 +168,16 @@
   "Looking for videos…": "Buscando videos…",
   "Audio": "Audio",
   "Download added.": "Descarga agregada.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Escanea el código QR de la configuración de QLDM para conectar este dispositivo.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "No se puede acceder a QLDM. ¿Está encendida la computadora y está este dispositivo en la misma red?",
   "Paste a link": "Pega un enlace",
   "Speed limit": "Límite de velocidad",
   "Download": "Descargar",
   "Active": "Activa",
-  "Completed": "Completada"
+  "Completed": "Completada",
+  "Connect this device": "Conectar este dispositivo",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "En la computadora, abre Configuración → Otros dispositivos en QLDM y selecciona Conectar un dispositivo. Ingresa el PIN que se muestra allí.",
+  "The PIN is wrong or no longer valid.": "El PIN es incorrecto o ya no es válido.",
+  "Connect": "Conectar"
  },
  "fr": {
   "Failed": "Échoué",
@@ -189,13 +204,16 @@
   "Looking for videos…": "Recherche de vidéos…",
   "Audio": "Audio",
   "Download added.": "Téléchargement ajouté.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Scannez le code QR dans les paramètres de QLDM pour connecter cet appareil.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM est injoignable. L'ordinateur est-il allumé et cet appareil est-il sur le même réseau ?",
   "Paste a link": "Collez un lien",
   "Speed limit": "Limite de vitesse",
   "Download": "Télécharger",
   "Active": "Actif",
-  "Completed": "Terminé"
+  "Completed": "Terminé",
+  "Connect this device": "Connecter cet appareil",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "Sur l’ordinateur, ouvrez Paramètres → Autres appareils dans QLDM et sélectionnez Connecter un appareil. Saisissez le code PIN affiché.",
+  "The PIN is wrong or no longer valid.": "Le code PIN est incorrect ou n’est plus valable.",
+  "Connect": "Connecter"
  },
  "hi": {
   "Failed": "विफल",
@@ -222,13 +240,16 @@
   "Looking for videos…": "वीडियो खोजे जा रहे हैं…",
   "Audio": "ऑडियो",
   "Download added.": "डाउनलोड जोड़ा गया।",
-  "Scan the QR code in the settings of QLDM to connect this device.": "इस डिवाइस को कनेक्ट करने के लिए QLDM की सेटिंग में QR कोड स्कैन करें।",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM तक नहीं पहुँचा जा सका। क्या कंप्यूटर चालू है, और क्या यह डिवाइस उसी नेटवर्क में है?",
   "Paste a link": "लिंक पेस्ट करें",
   "Speed limit": "गति सीमा",
   "Download": "डाउनलोड करें",
   "Active": "सक्रिय",
-  "Completed": "पूरा हुआ"
+  "Completed": "पूरा हुआ",
+  "Connect this device": "यह डिवाइस कनेक्ट करें",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "कंप्यूटर पर QLDM में सेटिंग → अन्य डिवाइस खोलें और डिवाइस कनेक्ट करें चुनें। वहाँ दिखाया गया PIN डालें।",
+  "The PIN is wrong or no longer valid.": "PIN गलत है या अब मान्य नहीं है।",
+  "Connect": "कनेक्ट करें"
  },
  "ja": {
   "Failed": "失敗",
@@ -255,13 +276,16 @@
   "Looking for videos…": "動画を検索しています…",
   "Audio": "音声",
   "Download added.": "ダウンロードを追加しました。",
-  "Scan the QR code in the settings of QLDM to connect this device.": "このデバイスを接続するには、QLDM の設定にある QR コードをスキャンしてください。",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM に接続できません。コンピューターの電源は入っていますか? このデバイスは同じネットワークにありますか?",
   "Paste a link": "リンクを貼り付け",
   "Speed limit": "速度制限",
   "Download": "ダウンロード",
   "Active": "実行中",
-  "Completed": "完了"
+  "Completed": "完了",
+  "Connect this device": "このデバイスを接続",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "コンピューターの QLDM で「設定 → ほかのデバイス」を開き、「デバイスを接続」を選択します。表示された PIN を入力してください。",
+  "The PIN is wrong or no longer valid.": "PIN が間違っているか、有効期限が切れています。",
+  "Connect": "接続"
  },
  "pt-BR": {
   "Failed": "Falhou",
@@ -288,13 +312,16 @@
   "Looking for videos…": "Procurando vídeos…",
   "Audio": "Áudio",
   "Download added.": "Download adicionado.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Escaneie o código QR nas configurações do QLDM para conectar este dispositivo.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "Não é possível acessar o QLDM. O computador está ligado e este dispositivo está na mesma rede?",
   "Paste a link": "Cole um link",
   "Speed limit": "Limite de velocidade",
   "Download": "Baixar",
   "Active": "Ativo",
-  "Completed": "Concluído"
+  "Completed": "Concluído",
+  "Connect this device": "Conectar este dispositivo",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "No computador, abra Configurações → Outros dispositivos no QLDM e selecione Conectar um dispositivo. Digite o PIN mostrado lá.",
+  "The PIN is wrong or no longer valid.": "O PIN está incorreto ou não é mais válido.",
+  "Connect": "Conectar"
  },
  "ru": {
   "Failed": "Ошибка",
@@ -321,13 +348,16 @@
   "Looking for videos…": "Поиск видео…",
   "Audio": "Аудио",
   "Download added.": "Загрузка добавлена.",
-  "Scan the QR code in the settings of QLDM to connect this device.": "Отсканируйте QR-код в настройках QLDM, чтобы подключить это устройство.",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM недоступен. Включён ли компьютер и находится ли это устройство в той же сети?",
   "Paste a link": "Вставьте ссылку",
   "Speed limit": "Ограничение скорости",
   "Download": "Загрузить",
   "Active": "Активно",
-  "Completed": "Завершено"
+  "Completed": "Завершено",
+  "Connect this device": "Подключить это устройство",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "На компьютере откройте в QLDM «Настройки → Другие устройства» и выберите «Подключить устройство». Введите показанный там PIN-код.",
+  "The PIN is wrong or no longer valid.": "PIN-код неверен или больше не действителен.",
+  "Connect": "Подключить"
  },
  "ur": {
   "Failed": "ناکام",
@@ -354,13 +384,16 @@
   "Looking for videos…": "ویڈیوز تلاش کی جا رہی ہیں…",
   "Audio": "آڈیو",
   "Download added.": "ڈاؤن لوڈ شامل ہو گیا۔",
-  "Scan the QR code in the settings of QLDM to connect this device.": "اس آلے کو منسلک کرنے کے لیے QLDM کی سیٹنگز میں موجود QR کوڈ اسکین کریں۔",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "QLDM تک رسائی نہیں ہو سکی۔ کیا کمپیوٹر آن ہے، اور کیا یہ آلہ اسی نیٹ ورک میں ہے؟",
   "Paste a link": "لنک پیسٹ کریں",
   "Speed limit": "رفتار کی حد",
   "Download": "ڈاؤن لوڈ کریں",
   "Active": "فعال",
-  "Completed": "مکمل"
+  "Completed": "مکمل",
+  "Connect this device": "یہ آلہ منسلک کریں",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "کمپیوٹر پر QLDM میں سیٹنگز ← دوسرے آلات کھولیں اور «آلہ منسلک کریں» منتخب کریں۔ وہاں دکھایا گیا PIN درج کریں۔",
+  "The PIN is wrong or no longer valid.": "PIN غلط ہے یا اب کارآمد نہیں رہا۔",
+  "Connect": "منسلک کریں"
  },
  "zh-Hans": {
   "Failed": "失败",
@@ -387,13 +420,16 @@
   "Looking for videos…": "正在查找视频…",
   "Audio": "音频",
   "Download added.": "下载已添加。",
-  "Scan the QR code in the settings of QLDM to connect this device.": "扫描 QLDM 设置中的二维码以连接此设备。",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "无法访问 QLDM。计算机是否已开机，此设备是否在同一网络中？",
   "Paste a link": "粘贴链接",
   "Speed limit": "速度限制",
   "Download": "下载",
   "Active": "活动",
-  "Completed": "已完成"
+  "Completed": "已完成",
+  "Connect this device": "连接此设备",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "在电脑上的 QLDM 中打开“设置 → 其他设备”，然后选择“连接设备”。输入显示的 PIN 码。",
+  "The PIN is wrong or no longer valid.": "PIN 码错误或已失效。",
+  "Connect": "连接"
  },
  "zh-Hant": {
   "Failed": "失敗",
@@ -420,12 +456,15 @@
   "Looking for videos…": "正在尋找影片…",
   "Audio": "音訊",
   "Download added.": "已新增下載。",
-  "Scan the QR code in the settings of QLDM to connect this device.": "掃描 QLDM 設定中的 QR 碼以連接此裝置。",
   "QLDM cannot be reached. Is the computer on, and is this device in the same network?": "無法連線至 QLDM。電腦是否已開啟，且此裝置是否在相同網路中？",
   "Paste a link": "貼上連結",
   "Speed limit": "速度限制",
   "Download": "下載",
   "Active": "進行中",
-  "Completed": "已完成"
+  "Completed": "已完成",
+  "Connect this device": "連接此裝置",
+  "On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.": "在電腦上的 QLDM 中開啟「設定 → 其他裝置」，然後選擇「連接裝置」。輸入顯示的 PIN 碼。",
+  "The PIN is wrong or no longer valid.": "PIN 碼錯誤或已失效。",
+  "Connect": "連接"
  }
 }

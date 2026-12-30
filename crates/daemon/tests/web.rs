@@ -179,7 +179,7 @@ fn a_file_of_a_running_torrent_is_played() {
 }
 
 #[test]
-fn other_devices_control_the_list_with_the_key_only() {
+fn other_devices_control_the_list_after_a_pin() {
     let body = noise(MB, 5);
     let served = body.clone();
     let s = Server::start(move |asked, out| send_file(asked, out, &served, Serve::default()));
@@ -191,8 +191,10 @@ fn other_devices_control_the_list_with_the_key_only() {
         Reply::Settings(s) => *s,
         other => panic!("{other:?}"),
     };
-    let key = settings(&mut d).remote_key;
-    assert_eq!(key.len(), 22);
+    let devices = |d: &mut Daemon, connect: bool| match d.call(Request::Devices { connect }) {
+        Reply::Devices(all) => all,
+        other => panic!("{other:?}"),
+    };
     let base = format!("http://127.0.0.1:{port}");
     let ask = |key: &str, what: &str, order: Option<Value>| {
         let method = if order.is_some() { "POST" } else { "GET" };
@@ -201,6 +203,21 @@ fn other_devices_control_the_list_with_the_key_only() {
         let answer = ask_with(&format!("{base}/api/{what}"), method, &headers, &order, usize::MAX);
         (answer.status, serde_json::from_slice::<Value>(&answer.body).unwrap())
     };
+
+    assert_eq!(devices(&mut d, false), Default::default());
+    assert_eq!(ask("", "connect", Some(json!({ "pin": "" }))).0, 403, "there is no PIN");
+    assert_eq!(ask("", "connect", Some(json!({}))).0, 403);
+    let pin = devices(&mut d, true).pin.unwrap().pin;
+    let wrong = if pin == "000000" { "000001" } else { "000000" };
+    assert_eq!(ask("", "connect", Some(json!({ "pin": wrong }))).0, 403);
+    assert_eq!(ask(&pin, "list", None).0, 401, "a PIN is not a key");
+    let (status, got) = ask("", "connect", Some(json!({ "pin": pin })));
+    assert_eq!(status, 200);
+    let key = got["key"].as_str().unwrap().to_owned();
+    assert_eq!(key.len(), 22);
+    assert_eq!(ask("", "connect", Some(json!({ "pin": pin }))).0, 403, "it works once");
+    let all = devices(&mut d, false);
+    assert!(all.pin.is_none() && all.connected.len() == 1);
 
     let page = ask_with(&format!("{base}/"), "GET", "", "", usize::MAX);
     assert!(page.status == 200 && page.head.contains("default-src 'self'"));
@@ -243,8 +260,28 @@ fn other_devices_control_the_list_with_the_key_only() {
     ask(&key, "limit", Some(json!({ "limit": MB })));
     assert_eq!(settings(&mut d).rate_limit, MB as u32);
 
-    d.settings(json!({ "remote_key": "" }));
-    assert_eq!(ask(&key, "list", None).0, 401, "a new key ends the access");
+    let pin = devices(&mut d, true).pin.unwrap().pin;
+    let second = ask("", "connect", Some(json!({ "pin": pin }))).1["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = &ask(&second, "list", None).1["items"][0]["get"];
+    let (address, other) = (page.as_str().unwrap().to_owned(), html["get"].as_str().unwrap());
+    assert!(address != other, "each device has its own addresses");
+    drop(d);
+    let mut d = start(&data, None);
+    let all = devices(&mut d, false).connected;
+    assert_eq!(all.len(), 2, "they are connected after a restart");
+    let list = ask(&second, "list", None).1;
+    let address = &list["items"][0]["get"];
+    assert_eq!(read(address).status, 200);
+    d.call(Request::Disconnect { id: Some(all[1].id) });
+    assert_eq!(ask(&second, "list", None).0, 401);
+    assert_eq!(read(address).status, 404, "its addresses end, too");
+    assert_eq!(ask(&key, "list", None).0, 200, "others stay connected");
+    d.call(Request::Disconnect { id: None });
+    assert_eq!(ask(&key, "list", None).0, 401);
+    assert!(devices(&mut d, false).connected.is_empty());
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     d.settings(json!({ "remote_port": taken.local_addr().unwrap().port() }));
     let Reply::Status(status) = d.call(Request::Status) else {

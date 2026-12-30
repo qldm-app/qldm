@@ -201,7 +201,7 @@ impl Queue {
             news: Mutex::new(News::new()),
             cut: AtomicI32::new(0),
             data_dir: data_dir.to_path_buf(),
-            web: Web::new()?,
+            web: Web::new(store.devices()?)?,
             feeds: Default::default(),
             store,
         };
@@ -1966,9 +1966,6 @@ impl Queue {
             }
         }
         let mut new: Settings = serde_json::from_value(all).map_err(|e| invalid(e.to_string()))?;
-        if new.remote && new.remote_key.is_empty() {
-            new.remote_key = crate::web::new_key().map_err(internal)?;
-        }
         new.check().map_err(invalid)?;
         if !names_categories {
             move_categories(&mut new, &state.settings).map_err(internal)?;
@@ -2065,6 +2062,45 @@ impl Queue {
 
     pub fn web(&self) -> &Web {
         &self.web
+    }
+
+    /// The devices that use the control page, with a new PIN for another one if `connect` is set.
+    pub fn devices(&self, connect: bool) -> Answer<ipc::Devices> {
+        if connect {
+            if !self.settings().remote {
+                return Err(invalid("the control from other devices is turned off"));
+            }
+            self.web.new_pin().map_err(internal)?;
+        }
+        Ok(self.web.devices())
+    }
+
+    /// Connects a device that sent the PIN, and returns its key.
+    pub fn connect(&self, pin: &str, from: std::net::IpAddr, name: &str) -> io::Result<Option<String>> {
+        if !self.web.takes_pin(pin, from) {
+            return Ok(None);
+        }
+        let key = crate::web::new_key()?;
+        let hash = crate::web::hash(&key);
+        let device = self.store.add_device(name, &hash)?;
+        self.web.add_device(device, hash)?;
+        Ok(Some(key))
+    }
+
+    /// Ends the access of a device, or of all.
+    pub fn disconnect(&self, id: Option<i64>) -> Answer<()> {
+        self.store.forget_devices(id).map_err(internal)?;
+        self.web.forget_devices(id);
+        Ok(())
+    }
+
+    /// The part of the addresses of files for the device with this key.
+    pub fn device(&self, key: &str) -> Option<String> {
+        let (token, saw) = self.web.device(key)?;
+        if let Some((id, at)) = saw {
+            let _ = self.store.saw_device(id, at);
+        }
+        Some(token)
     }
 
     /// All downloads in the list

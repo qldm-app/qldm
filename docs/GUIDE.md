@@ -142,8 +142,11 @@ downloaded. Items that were already in the feed can be downloaded one by one.
 
 ## Control from other devices
 
-Turn on *Settings → Other devices → Control from other devices* and scan the QR code with a phone or tablet in the same network. A page opens in its browser that shows the downloads, adds links, pauses and
-resumes, and saves completed files to the device. The address contains a secret code, without which nothing is accessible. *Disconnect all* creates a new code.
+Turn on *Settings → Other devices → Control from other devices* and select *Connect a device*. Scan the QR code with a phone or tablet in the same network, or open the address in its browser and enter the
+PIN. A page opens that shows the downloads, adds links, pauses and resumes, and saves completed files to the device.
+
+The QR code and the PIN are valid for five minutes and connect one device. Without them, other devices in the network see nothing. The connected devices are listed on the same page, where each of them can be
+disconnected.
 
 The connection is not encrypted, so use it only in networks that you trust. Windows may ask whether QLDM may accept connections from the network.
 

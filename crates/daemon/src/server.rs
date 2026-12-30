@@ -174,6 +174,8 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Swarm { id } => return Ok(Reply::Swarm(Box::new(queue.swarm(id)?))),
         Request::Share { id, on } => queue.share(id, on)?,
         Request::Adapters => return Ok(Reply::Adapters(crate::queue::adapters())),
+        Request::Devices { connect } => return Ok(Reply::Devices(queue.devices(connect)?)),
+        Request::Disconnect { id } => queue.disconnect(id)?,
         Request::Settings => return Ok(Reply::Settings(Box::new(queue.settings()))),
         Request::ChangeSettings(changes) => {
             let settings = queue.change_settings(changes)?;

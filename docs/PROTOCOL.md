@@ -87,6 +87,8 @@ methods return `unknown_method`.
 | `links` | `url`; optional `referer`, `user_agent`, `cookie` | `links`: list of `url`, `text` and `picture` (shown as an image on the page) |
 | `feed` | `id`; optional `again` to read it from the server | `feed`: `title`, `items`, `read_at`, `error` |
 | `take_items` | `id` of the feed, `urls` of the items | `done`. Downloads the items |
+| `devices` | optional `connect` | `devices`: the `connected` devices with `id`, `name`, `added_at` and `seen_at`, and the current `pin` with `until`. `connect` creates a new PIN |
+| `disconnect` | optional `id` | `done`. Ends the access of a device, or of all without `id` |
 | `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |
 | `export` | `path`; optional `prefs` (any JSON) | `count`: number of downloads in the file |
 | `import` | Path | `imported`: `added`, `prefs` |
@@ -365,7 +367,6 @@ progress is available in `status`.
 | `chapters_and_cover` | true | Add chapters, cover and artist to videos and audio files |
 | `remote` | false | Control from other devices with a web page |
 | `remote_port` | 8130 | Port of this page |
-| `remote_key` | Generated | Secret part of its address |
 
 ## Error codes
 

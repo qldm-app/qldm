@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use qldm_ipc::plan::{Then, Traffic};
 use qldm_ipc::torrent;
 use qldm_ipc::video::{InList, Wish};
-use qldm_ipc::{Address, Destination, Event, Happened, NewDownload, Place, Server, Settings};
+use qldm_ipc::{Address, Destination, Device, Event, Happened, NewDownload, Place, Server, Settings};
 use rusqlite::{Connection, OptionalExtension, Row as SqlRow, params};
 
 use crate::secrets::{self, Secrets};
@@ -111,6 +111,17 @@ const STEPS: &[&str] = &[
         at     INTEGER NOT NULL,
         PRIMARY KEY (feed, item)
     ) STRICT, WITHOUT ROWID;
+",
+    "
+    -- devices that can use the control page, with the SHA-256 of their key
+    CREATE TABLE devices (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        name      TEXT NOT NULL,
+        key       TEXT NOT NULL,
+        added_at  INTEGER NOT NULL,
+        seen_at   INTEGER NOT NULL
+    ) STRICT;
+    DELETE FROM settings WHERE name = 'remote_key';
 ",
 ];
 
@@ -655,6 +666,51 @@ impl Store {
             .map(drop)
     }
 
+    /// The devices that can use the control page, with the hashes of their keys.
+    pub fn devices(&self) -> io::Result<Vec<(Device, String)>> {
+        self.with(|db| {
+            db.prepare("SELECT id, name, added_at, seen_at, key FROM devices ORDER BY id")?
+                .query_map([], |r| {
+                    let device = Device {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        added_at: r.get(2)?,
+                        seen_at: r.get(3)?,
+                    };
+                    Ok((device, r.get(4)?))
+                })?
+                .collect()
+        })
+    }
+
+    pub fn add_device(&self, name: &str, key: &str) -> io::Result<Device> {
+        let at = now();
+        let id = self.with(|db| {
+            db.execute(
+                "INSERT INTO devices (name, key, added_at, seen_at) VALUES (?1, ?2, ?3, ?3)",
+                params![name, key, at],
+            )?;
+            Ok(db.last_insert_rowid())
+        })?;
+        Ok(Device {
+            id,
+            name: name.into(),
+            added_at: at,
+            seen_at: at,
+        })
+    }
+
+    pub fn saw_device(&self, id: i64, at: i64) -> io::Result<()> {
+        self.with(|db| db.execute("UPDATE devices SET seen_at = ?2 WHERE id = ?1", [id, at]))
+            .map(drop)
+    }
+
+    /// Forgets a device, or all of them.
+    pub fn forget_devices(&self, id: Option<i64>) -> io::Result<()> {
+        self.with(|db| db.execute("DELETE FROM devices WHERE id = ?1 OR ?1 IS NULL", [id]))
+            .map(drop)
+    }
+
     pub fn places(&self) -> io::Result<Vec<(String, String, PathBuf)>> {
         self.with(|db| {
             db.prepare("SELECT site, extension, dir FROM places ORDER BY at DESC, site")?
@@ -777,7 +833,6 @@ impl Store {
         // Cannot be decrypted by another Windows user
         all.proxy_password = secrets::open_text(&all.proxy_password).unwrap_or_default();
         all.torrent_proxy_password = secrets::open_text(&all.torrent_proxy_password).unwrap_or_default();
-        all.remote_key = secrets::open_text(&all.remote_key).unwrap_or_default();
         if !has_categories {
             all.categories = qldm_ipc::usual_categories(&download_folder(&all)?);
         }
@@ -788,7 +843,6 @@ impl Store {
         let mut settings = settings.clone();
         settings.proxy_password = secrets::seal_text(&settings.proxy_password)?;
         settings.torrent_proxy_password = secrets::seal_text(&settings.torrent_proxy_password)?;
-        settings.remote_key = secrets::seal_text(&settings.remote_key)?;
         let all = serde_json::to_value(settings)?;
         self.with(|db| {
             let tx = db.transaction()?;

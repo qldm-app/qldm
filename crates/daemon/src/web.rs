@@ -1,20 +1,21 @@
 //! A small HTTP server: it sends files to players on this computer, and the control page to other devices.
 //!
-//! The server for players accepts connections from this computer only. The control page needs the key of the
-//! settings, which the browser does not send with requests of other web sites.
+//! The server for players accepts connections from this computer only. The control page needs a key, which a device
+//! receives for the PIN shown on this computer. The browser does not send it with requests of other web sites.
 
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use qldm_ipc::{Code, NewDownload, Problem, State, Which, play, video};
+use qldm_ipc::{Code, Device, Devices, NewDownload, Pin, Problem, State, Which, play, video};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::media::{Got, Media};
 use crate::queue::Queue;
+use crate::store::now;
 
 const MOST_CLIENTS: usize = 64;
 const LONGEST_HEAD: usize = 16 * 1024;
@@ -22,6 +23,12 @@ const LONGEST_BODY: usize = 256 * 1024;
 /// The control page lists only this many completed downloads.
 const MOST_DONE: usize = 100;
 const MOST_OPEN: usize = 300;
+/// How long a PIN is valid, in seconds
+const PIN_TIME: i64 = 300;
+/// After this number of wrong PINs from one address, or from all, the PIN cannot be guessed anymore.
+const MOST_WRONG: (usize, usize) = (5, 20);
+/// How often the last use of a device is saved, in seconds
+const SAVE_SEEN: i64 = 600;
 
 const PAGE: &str = include_str!("web/index.html");
 const SCRIPT: &str = include_str!("web/app.js");
@@ -37,6 +44,53 @@ pub fn new_key() -> io::Result<String> {
     let mut bytes = [0; 22];
     aws_lc_rs::rand::fill(&mut bytes).map_err(|_| io::Error::other("no random numbers"))?;
     Ok(bytes.iter().map(|b| char::from(LETTERS[usize::from(b % 64)])).collect())
+}
+
+/// A random number with six digits
+fn six_digits() -> io::Result<String> {
+    loop {
+        let mut bytes = [0; 4];
+        aws_lc_rs::rand::fill(&mut bytes).map_err(|_| io::Error::other("no random numbers"))?;
+        let number = u32::from_le_bytes(bytes);
+        // The rest above would make some numbers more likely.
+        if number < u32::MAX / 1_000_000 * 1_000_000 {
+            return Ok(format!("{:06}", number % 1_000_000));
+        }
+    }
+}
+
+/// Only the hashes of the keys are saved. The keys are random and long, so that a plain hash is sufficient.
+pub fn hash(key: &str) -> String {
+    let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, key.as_bytes());
+    hash.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// System and browser of a device
+fn device_name(user_agent: &str) -> String {
+    let first = |all: &[(&str, &'static str)]| {
+        let found = all.iter().find(|(part, _)| user_agent.contains(part));
+        found.map(|(_, name)| *name)
+    };
+    let system = first(&[
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("Macintosh", "Mac"),
+        ("CrOS", "ChromeOS"),
+        ("Linux", "Linux"),
+    ]);
+    let browser = first(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("SamsungBrowser/", "Samsung Internet"),
+        ("Firefox/", "Firefox"),
+        ("FxiOS/", "Firefox"),
+        ("Chrome/", "Chrome"),
+        ("CriOS/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]);
+    system.into_iter().chain(browser).collect::<Vec<_>>().join(", ")
 }
 
 fn is_same(a: &str, b: &str) -> bool {
@@ -58,11 +112,28 @@ impl Drop for Server {
     }
 }
 
+struct Pairing {
+    pin: Pin,
+    /// Where wrong PINs came from
+    wrong: Vec<IpAddr>,
+}
+
+struct Connected {
+    device: Device,
+    /// Hash of its key
+    key: String,
+    /// Part of the addresses of files for this device. Valid until the daemon ends.
+    token: String,
+    saved_at: i64,
+}
+
 pub struct Web {
     /// Part of the addresses for players. Valid until the daemon ends.
     token: String,
     player: Mutex<Option<Server>>,
     remote: Mutex<(Option<Server>, Option<String>)>,
+    pairing: Mutex<Option<Pairing>>,
+    connected: Mutex<Vec<Connected>>,
     clients: Arc<AtomicUsize>,
 }
 
@@ -73,19 +144,93 @@ enum For {
 }
 
 impl Web {
-    pub fn new() -> io::Result<Web> {
-        Ok(Web {
+    pub fn new(devices: Vec<(Device, String)>) -> io::Result<Web> {
+        let web = Web {
             token: new_key()?,
             player: Mutex::default(),
             remote: Mutex::default(),
+            pairing: Mutex::default(),
+            connected: Mutex::default(),
             clients: Arc::default(),
-        })
+        };
+        for (device, key) in devices {
+            web.add_device(device, key)?;
+        }
+        Ok(web)
     }
 
-    /// The path of a download for players.
-    fn path(&self, id: i64, file: Option<usize>, name: &str) -> String {
-        let file = file.map(|f| format!("-{f}")).unwrap_or_default();
-        format!("/play/{}/{id}{file}/{}", self.token, crate::queue::escaped(name))
+    /// Creates a PIN, which replaces the previous one.
+    pub fn new_pin(&self) -> io::Result<()> {
+        let pin = Pin {
+            pin: six_digits()?,
+            until: now() + PIN_TIME,
+        };
+        *self.pairing.lock().unwrap() = Some(Pairing { pin, wrong: Vec::new() });
+        Ok(())
+    }
+
+    /// Whether this is the current PIN, which is used up then.
+    pub fn takes_pin(&self, pin: &str, from: IpAddr) -> bool {
+        let mut pairing = self.pairing.lock().unwrap();
+        let Some(now) = pairing.as_mut().filter(|p| p.pin.until > now()) else {
+            return false;
+        };
+        if now.wrong.iter().filter(|ip| **ip == from).count() >= MOST_WRONG.0 {
+            return false;
+        }
+        let is_right = is_same(pin, &now.pin.pin);
+        now.wrong.push(from);
+        if is_right || now.wrong.len() >= MOST_WRONG.1 {
+            *pairing = None;
+        }
+        is_right
+    }
+
+    pub fn devices(&self) -> Devices {
+        let pairing = self.pairing.lock().unwrap();
+        let pin = pairing.as_ref().map(|p| p.pin.clone()).filter(|p| p.until > now());
+        let connected = self.connected.lock().unwrap();
+        Devices {
+            pin,
+            connected: connected.iter().map(|c| c.device.clone()).collect(),
+        }
+    }
+
+    pub fn add_device(&self, device: Device, key: String) -> io::Result<()> {
+        let (token, saved_at) = (new_key()?, device.seen_at);
+        self.connected.lock().unwrap().push(Connected {
+            device,
+            key,
+            token,
+            saved_at,
+        });
+        Ok(())
+    }
+
+    pub fn forget_devices(&self, id: Option<i64>) {
+        let mut all = self.connected.lock().unwrap();
+        all.retain(|c| id.is_some_and(|id| c.device.id != id));
+    }
+
+    /// The token of the device with this key, and when it was used if this should be saved.
+    pub fn device(&self, key: &str) -> Option<(String, Option<(i64, i64)>)> {
+        let (hash, now) = (hash(key), now());
+        let mut all = self.connected.lock().unwrap();
+        let found = all.iter_mut().find(|c| is_same(&hash, &c.key))?;
+        found.device.seen_at = now;
+        let is_old = now - found.saved_at >= SAVE_SEEN;
+        if is_old {
+            found.saved_at = now;
+        }
+        Some((found.token.clone(), is_old.then_some((found.device.id, now))))
+    }
+
+    /// Whether files can be read with this token.
+    fn admits(&self, whom: For, token: &str) -> bool {
+        match whom {
+            For::Player => is_same(token, &self.token),
+            For::Remote => self.connected.lock().unwrap().iter().any(|c| is_same(token, &c.token)),
+        }
     }
 
     /// The address of a download for a player on this computer.
@@ -95,7 +240,10 @@ impl Web {
             *player = Some(self.listen(queue, For::Player, Ipv4Addr::LOCALHOST, 0)?);
         }
         let port = player.as_ref().map_or(0, |p| p.port);
-        Ok(format!("http://127.0.0.1:{port}{}", self.path(id, file, name)))
+        Ok(format!(
+            "http://127.0.0.1:{port}{}",
+            play_path(&self.token, id, file, name)
+        ))
     }
 
     /// Starts or stops the control page.
@@ -105,6 +253,7 @@ impl Web {
             return;
         }
         *remote = (None, None);
+        *self.pairing.lock().unwrap() = None;
         if let Some(port) = port {
             let is_used =
                 |e: &io::Error| matches!(e.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied);
@@ -156,11 +305,18 @@ impl Web {
     }
 }
 
+/// The path of a download for players.
+fn play_path(token: &str, id: i64, file: Option<usize>, name: &str) -> String {
+    let file = file.map(|f| format!("-{f}")).unwrap_or_default();
+    format!("/play/{token}/{id}{file}/{}", crate::queue::escaped(name))
+}
+
 struct Asked {
     method: String,
     path: String,
     range: Option<String>,
     key: String,
+    user_agent: String,
     body: Vec<u8>,
 }
 
@@ -174,6 +330,11 @@ fn range_of(header: &str, size: u64) -> Option<(u64, u64)> {
         (first, last) => (first.parse().ok()?, last.parse::<u64>().ok()?.min(end)),
     };
     (range.0 <= range.1).then_some(range)
+}
+
+#[derive(Deserialize)]
+struct Typed {
+    pin: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -234,6 +395,7 @@ impl Client {
                 .into(),
             range: None,
             key: String::new(),
+            user_agent: String::new(),
             body: got.split_off(end),
         };
         let mut length = 0;
@@ -245,6 +407,7 @@ impl Client {
             match name.to_ascii_lowercase().as_str() {
                 "range" => asked.range = Some(value.into()),
                 "authorization" => asked.key = value.strip_prefix("Bearer ").unwrap_or_default().into(),
+                "user-agent" => asked.user_agent = value.into(),
                 "content-length" => length = value.parse().unwrap_or(usize::MAX),
                 _ => {}
             }
@@ -268,6 +431,7 @@ impl Client {
             206 => "Partial Content",
             400 => "Bad Request",
             401 => "Unauthorized",
+            403 => "Forbidden",
             404 => "Not Found",
             405 => "Method Not Allowed",
             413 => "Content Too Large",
@@ -322,11 +486,14 @@ impl Client {
             return self.say(404, "text/plain", b"");
         }
         if let Some(what) = path.strip_prefix("/api/") {
-            if !is_same(&asked.key, &self.queue.settings().remote_key) {
-                return self.json(401, &json!({ "error": "wrong key" }));
+            if what == "connect" && asked.method == "POST" {
+                return self.connect(&asked);
             }
+            let Some(token) = self.queue.device(&asked.key) else {
+                return self.json(401, &json!({ "error": "wrong key" }));
+            };
             let answer = match (is_get, what) {
-                (true, "list") => Ok(self.list()),
+                (true, "list") => Ok(self.list(&token)),
                 (false, _) if asked.method == "POST" => match serde_json::from_slice(&asked.body) {
                     Ok(order) => self.act(what, order),
                     Err(e) => Err(Problem::new(Code::Invalid, e.to_string())),
@@ -365,7 +532,17 @@ impl Client {
         }
     }
 
-    fn list(&self) -> Value {
+    /// Gives a key to a device that sent the PIN.
+    fn connect(&mut self, asked: &Asked) -> io::Result<()> {
+        let from = self.client.peer_addr()?.ip();
+        let typed = serde_json::from_slice(&asked.body).map_or(String::new(), |t: Typed| t.pin);
+        match self.queue.connect(&typed, from, &device_name(&asked.user_agent))? {
+            Some(key) => self.json(200, &json!({ "key": key })),
+            None => self.json(403, &json!({ "error": "wrong PIN" })),
+        }
+    }
+
+    fn list(&self, token: &str) -> Value {
         let status = self.queue.status();
         let mut all = self.queue.everything();
         all.sort_by_key(|d| {
@@ -390,8 +567,8 @@ impl Client {
                 "id": d.id, "name": name, "state": d.state, "done": d.done, "total": d.total, "speed": d.speed,
                 "error": d.error, "host": crate::queue::site_of(None, &d.url), "folder": is_folder,
                 "at": d.finished_at, "step": d.step,
-                "play": can_play.then(|| self.queue.web().path(d.id, None, &name)),
-                "get": is_file.then(|| self.queue.web().path(d.id, None, &name) + "/save"),
+                "play": can_play.then(|| play_path(token, d.id, None, &name)),
+                "get": is_file.then(|| play_path(token, d.id, None, &name) + "/save"),
             })
         };
         let items: Vec<Value> = open.take(MOST_OPEN).chain(done.take(MOST_DONE)).map(shown).collect();
@@ -463,7 +640,7 @@ impl Client {
         let (Ok(id), Ok(file)) = (id.parse(), file.map(str::parse).transpose()) else {
             return self.say(404, "text/plain", b"");
         };
-        if !is_same(token, &self.queue.web().token) {
+        if !self.queue.web().admits(self.whom, token) {
             return self.say(404, "text/plain", b"");
         }
         let to_save = parts.nth(1) == Some("save");
@@ -512,6 +689,9 @@ impl Client {
         let mut buffer = vec![0; 256 * 1024];
         let mut last = Instant::now();
         while end.is_none_or(|end| at < end) {
+            if !self.queue.web().admits(self.whom, token) {
+                return Ok(());
+            }
             let most = end.map_or(buffer.len(), |end| (end - at).min(buffer.len() as u64) as usize);
             match media.read_at(at, &mut buffer[..most]) {
                 Ok(Got::Data(n)) => {
@@ -559,6 +739,61 @@ mod tests {
             assert_eq!(range_of(bad, 10), None, "{bad}");
         }
         assert_eq!(range_of("bytes=0-", 0), None);
+    }
+
+    #[test]
+    fn a_pin_works_once_and_cannot_be_guessed() {
+        let web = Web::new(Vec::new()).unwrap();
+        let ip = |n| IpAddr::from([192, 168, 1, n]);
+        let pin = || {
+            web.new_pin().unwrap();
+            web.devices().pin.unwrap().pin
+        };
+        assert!(!web.takes_pin("", ip(1)) && web.devices().pin.is_none());
+        let first = pin();
+        assert!(first.len() == 6 && first.bytes().all(|b| b.is_ascii_digit()));
+        assert!(!web.takes_pin("", ip(1)) && web.takes_pin(&first, ip(1)));
+        assert!(!web.takes_pin(&first, ip(1)), "it was used");
+
+        let second = pin();
+        assert!(!web.takes_pin("wrong", ip(1)));
+        let third = pin();
+        assert!(second == third || !web.takes_pin(&second, ip(1)), "it was replaced");
+
+        let pin = pin();
+        (0..MOST_WRONG.0).for_each(|_| assert!(!web.takes_pin("wrong", ip(1))));
+        assert!(!web.takes_pin(&pin, ip(1)), "too many attempts from one address");
+        assert!(web.takes_pin(&pin, ip(2)), "others can still use it");
+
+        web.new_pin().unwrap();
+        for n in 0..MOST_WRONG.1 {
+            assert!(web.devices().pin.is_some());
+            web.takes_pin("wrong", ip(n as u8));
+        }
+        assert!(web.devices().pin.is_none(), "too many attempts from all");
+
+        web.new_pin().unwrap();
+        let pin = {
+            let mut pairing = web.pairing.lock().unwrap();
+            let pin = &mut pairing.as_mut().unwrap().pin;
+            pin.until = now();
+            pin.pin.clone()
+        };
+        assert!(
+            web.devices().pin.is_none() && !web.takes_pin(&pin, ip(1)),
+            "it is too old"
+        );
+    }
+
+    #[test]
+    fn names_of_devices() {
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1";
+        let edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+        let android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+        assert_eq!(device_name(iphone), "iPhone, Safari");
+        assert_eq!(device_name(edge), "Windows, Edge");
+        assert_eq!(device_name(android), "Android, Chrome");
+        assert_eq!(device_name("<b>"), "");
     }
 
     #[test]

@@ -34,11 +34,9 @@ async function loadTexts() {
   }
 }
 
-// The address in the QR code contains the key behind the #, which browsers do not send.
-if (location.hash.length > 1) {
-  localStorage.setItem("key", location.hash.slice(1));
-  history.replaceState(null, "", "/");
-}
+// The address in the QR code contains the PIN behind the #.
+let scanned = /^#\d{6}$/.test(location.hash) ? location.hash.slice(1) : null;
+if (location.hash) history.replaceState(null, "", "/");
 
 async function ask(what, order) {
   const headers = { authorization: `Bearer ${localStorage.getItem("key") ?? ""}` };
@@ -233,6 +231,24 @@ $("open").onclick = () => ((onlyDone = false), draw());
 $("done").onclick = () => ((onlyDone = true), draw());
 $("limit").onchange = () => (send("limit", { limit: Number($("limit").value) }), $("limit").blur());
 
+/** Sends the PIN and keeps the key that this device receives for it. */
+async function connect(pin) {
+  $("wrong").hidden = true;
+  try {
+    localStorage.setItem("key", (await ask("connect", { pin })).key);
+    $("pin").value = "";
+  } catch (e) {
+    if (e.status !== 403) return void say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
+    $("wrong").hidden = false;
+    $("pin").select();
+  }
+  await refresh();
+}
+$("connect").onsubmit = (e) => {
+  e.preventDefault();
+  connect($("pin").value.replace(/\D/g, ""));
+};
+
 let next;
 async function refresh() {
   clearTimeout(next);
@@ -240,14 +256,22 @@ async function refresh() {
   try {
     shown = await ask("list");
     $("main").hidden = $("limit").hidden = false;
+    $("connect").hidden = true;
+    scanned = null;
     draw();
   } catch (e) {
     wait = 4000;
     if (e.status === 401) {
+      const pin = scanned;
+      scanned = null;
+      if (pin) return void connect(pin);
       $("main").hidden = $("limit").hidden = true;
-      $("note").hidden = false;
-      clearTimeout(quiet);
-      $("note").textContent = t("Scan the QR code in the settings of QLDM to connect this device.");
+      $("speed").textContent = "";
+      close();
+      if ($("connect").hidden) {
+        $("connect").hidden = false;
+        $("pin").focus();
+      }
     } else say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
   }
   if (!document.hidden) next = setTimeout(refresh, wait);
@@ -261,5 +285,9 @@ loadTexts().then(() => {
   $("add").querySelector("button").textContent = t("Download");
   $("open").textContent = t("Active");
   $("done").textContent = t("Completed");
+  $("connect").querySelector("h2").textContent = t("Connect this device");
+  $("connect").querySelector("label").textContent = t("On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.");
+  $("wrong").textContent = t("The PIN is wrong or no longer valid.");
+  $("connect").querySelector("button").textContent = t("Connect");
   refresh();
 });

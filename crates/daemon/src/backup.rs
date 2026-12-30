@@ -14,12 +14,11 @@ const VERSION: u32 = 1;
 const LARGEST: u64 = 256 << 20;
 
 /// Secrets, and settings that only apply to this computer
-const LEFT_OUT: [&str; 6] = [
+const LEFT_OUT: [&str; 5] = [
     "proxy_password",
     "torrent_proxy_password",
     "torrent_adapter",
     "remote",
-    "remote_key",
     "work_dir",
 ];
 

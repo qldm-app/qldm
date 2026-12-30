@@ -13,7 +13,8 @@ use gpui_component::input::InputState;
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use qldm_ipc::video::Component;
 use qldm_ipc::{
-    Adapter, Ask, Category, Leftover, ReleaseStep, Reply, Request, WorkPlace, is_host_and_port, usual_categories,
+    Adapter, Ask, Category, Devices, Leftover, ReleaseStep, Reply, Request, WorkPlace, is_host_and_port,
+    usual_categories,
 };
 use qldm_system::browsers::{Browser, Family, family};
 use qldm_system::disks::{Room, root};
@@ -88,6 +89,7 @@ pub struct SettingsPage {
     components: Vec<Component>,
     editing: Option<(usize, Entity<InputState>, Entity<InputState>)>,
     adapters: Vec<Adapter>,
+    devices: Devices,
     /// The address of this computer that was chosen for other devices
     address: Option<String>,
     proxy: Option<ProxyForm>,
@@ -244,6 +246,7 @@ impl SettingsPage {
             components: Vec::new(),
             editing: None,
             adapters: Vec::new(),
+            devices: Devices::default(),
             address: None,
             proxy: None,
             site: None,
@@ -292,6 +295,9 @@ impl SettingsPage {
     }
 
     fn look_around(&mut self, cx: &mut Context<Self>) {
+        if self.section == Section::Devices {
+            self.ask_for_devices(Request::Devices { connect: false }, cx);
+        }
         let store = self.store.read(cx);
         let system = store.system.clone();
         let roots = self.roots(cx);

@@ -64,7 +64,7 @@
 | **Pages and feeds** | Lists all links or images on a page, expands numbered links such as `photo[001-120].jpg`, and downloads new items of podcasts, video channels and torrent feeds |
 | **Archives** | Shows the contents of ZIP archives on a server and downloads single files from them |
 | **Mirrors and FTP** | Downloads a file from several servers at the same time, and from FTP servers |
-| **Control from a phone** | Any browser in the same network can show, add and pause downloads after scanning a QR code |
+| **Control from a phone** | Any browser in the same network can show, add and pause downloads after scanning a QR code or entering a one-time PIN |
 | **Rules and proxy** | Folder, queue, connections and speed limit per site. HTTP or SOCKS5 proxy for all downloads |
 | **Statistics** | Downloaded amounts by day, site and file type. Stored only on the computer |
 | **Backup** | Export and import of settings and list. Links can also be imported from text files and from IDM |

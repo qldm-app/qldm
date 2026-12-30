@@ -33,6 +33,11 @@ select { padding: 0 10px; min-height: 36px; max-width: 45vw; font-size: 14px; }
 :focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
 #add { display: flex; gap: 8px; }
 #link { flex: 1; min-width: 0; padding: 0 14px; background: var(--up); box-shadow: 0 0 0 1px var(--line); }
+#connect { display: grid; gap: 14px; max-width: 420px; margin: 8vh auto 0; padding: 22px 18px; border-radius: 22px; background: var(--up); box-shadow: 0 0 0 1px var(--line); }
+#connect h2 { margin: 0; }
+#connect label { color: var(--dim); }
+#pin { width: 100%; min-height: 56px; text-align: center; direction: ltr; font-size: 26px; font-weight: 600; letter-spacing: .28em; font-variant-numeric: tabular-nums; }
+#wrong { margin: 0; color: var(--bad); }
 nav { display: flex; gap: 8px; margin: 14px 0 10px; }
 nav button { min-height: 38px; font-size: 15px; background: none; color: var(--dim); }
 nav [aria-pressed="true"] { background: var(--up2); color: var(--ink); }

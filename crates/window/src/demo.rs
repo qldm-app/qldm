@@ -203,7 +203,6 @@ impl Demo {
                 },
             ],
             remote: true,
-            remote_key: "SampleKeyOfTheDemo0000".into(),
             ..Settings::default()
         };
         let mut demo = Demo {
@@ -1049,6 +1048,21 @@ impl Demo {
                     adapter("Ethernet", "192.168.1.20"),
                     adapter("My VPN", "10.8.0.6"),
                 ]));
+            }
+            Request::Devices { .. } => {
+                let device = |id: i64, name: &str, ago: i64| qldm_ipc::Device {
+                    id,
+                    name: name.into(),
+                    added_at: text::now() - 9 * 86_400,
+                    seen_at: text::now() - ago,
+                };
+                return Ok(Reply::Devices(qldm_ipc::Devices {
+                    pin: Some(qldm_ipc::Pin {
+                        pin: "482913".into(),
+                        until: text::now() + 300,
+                    }),
+                    connected: vec![device(1, "iPhone, Safari", 2), device(2, "Android, Chrome", 90_000)],
+                }));
             }
             Request::Components => return Ok(Reply::Components(components())),
             Request::LookUp(page) => return Ok(Reply::Found(Box::new(found(page)))),

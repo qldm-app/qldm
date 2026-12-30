@@ -67,7 +67,102 @@ fn code(text: &str, module: f32) -> Option<impl IntoElement + use<>> {
     )
 }
 
+/// `482913` becomes `482 913`.
+fn spaced(pin: &str) -> String {
+    let (first, rest) = pin.split_at_checked(3).unwrap_or((pin, ""));
+    format!("{first} {rest}")
+}
+
 impl SettingsPage {
+    pub(super) fn ask_for_devices(&self, request: Request, cx: &mut Context<Self>) {
+        let answer = self.store.read(cx).call(request, cx);
+        cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this: &mut Self, cx| match answer {
+                Ok(Reply::Devices(all)) if this.devices != all => {
+                    this.devices = all;
+                    cx.notify();
+                }
+                Err(e) => this.store.update(cx, |s, cx| s.say(e, None, cx)),
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
+    fn disconnect(&self, id: Option<i64>, cx: &mut Context<Self>) {
+        let store = self.store.clone();
+        store.update(cx, |s, cx| s.tell(Request::Disconnect { id }, cx));
+        self.ask_for_devices(Request::Devices { connect: false }, cx);
+    }
+
+    /// The QR code and the PIN for a device.
+    fn invitation(&self, pin: &str, address: &str, port: u16, cx: &mut Context<Self>) -> AnyElement {
+        let l = look(cx).clone();
+        let shown = format!("http://{address}:{port}");
+        let link = format!("{shown}/#{pin}");
+        let copy = link.clone();
+        let to = self.store.clone();
+        let copy = Button::new("copy-remote", t!("Copy link")).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+            to.update(cx, |s, cx| s.say(t!("Link copied."), None, cx));
+        });
+        let step = |n: &'static str, text: &'static str| {
+            div()
+                .row()
+                .gap(px(10.))
+                .child(div().flex_none().strong().child(n))
+                .child(div().flex_1().min_w_0().says(text))
+        };
+        let steps = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(step(
+                "1",
+                t!("Connect the device to the same network as this computer."),
+            ))
+            .child(step(
+                "2",
+                t!("Scan the code with its camera, or open the address in its browser and enter the PIN."),
+            ))
+            .when(cfg!(windows), |d| {
+                d.child(step("3", t!("If Windows asks, allow access for private networks.")))
+            })
+            .child(
+                div()
+                    .row()
+                    .items_center()
+                    .gap(px(18.))
+                    .pt(px(4.))
+                    .child(
+                        div()
+                            .read_as(t!("PIN: {pin}"))
+                            .title(28.)
+                            .child(SharedString::from(spaced(pin))),
+                    )
+                    .child(div().min_w_0().text_color(l.dim).says(shown)),
+            )
+            .child(div().text_color(l.dim).says(t!(
+                "The code and the PIN are valid for five minutes and connect one device."
+            )))
+            .child(div().row().child(copy));
+        div()
+            .row()
+            .items_center()
+            .gap(px(24.))
+            .max_w(px(WIDE))
+            .px(px(16.))
+            .py(px(14.))
+            .border_t_1()
+            .border_color(l.line)
+            .children(code(&link, 6.))
+            .child(steps)
+            .into_any_element()
+    }
+
     pub(super) fn devices(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l = look(cx).clone();
         let store = self.store.read(cx);
@@ -96,71 +191,53 @@ impl SettingsPage {
             );
         }
         let addresses = reachable(&self.adapters);
-        let chosen = self.address.as_ref().filter(|a| addresses.iter().any(|(_, b)| b == *a));
-        let chosen = chosen.or(addresses.first().map(|(_, a)| a)).cloned();
-        let Some(address) = chosen.filter(|_| !s.remote_key.is_empty()) else {
-            all.push(words(t!("This computer is not connected to a local network."), cx));
-            return all;
-        };
-        let shown = format!("http://{address}:{}", s.remote_port);
-        let link = format!("{shown}/#{}", s.remote_key);
-        let copy = link.clone();
-        let to = self.store.clone();
-        let copy = Button::new("copy-remote", t!("Copy link")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-            to.update(cx, |s, cx| s.say(t!("Link copied."), None, cx));
-        });
-        let step = |n: &'static str, text: &'static str| {
-            div()
-                .row()
-                .gap(px(10.))
-                .child(div().flex_none().strong().child(n))
-                .child(div().flex_1().min_w_0().says(text))
-        };
-        let steps = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(step(
-                "1",
-                t!("Connect the device to the same network as this computer."),
-            ))
-            .child(step(
-                "2",
-                t!("Scan the code with its camera, or open the link in its browser."),
-            ))
-            .when(cfg!(windows), |d| {
-                d.child(step("3", t!("If Windows asks, allow access for private networks.")))
-            })
-            .child(
-                div()
-                    .row()
-                    .items_center()
-                    .gap(px(12.))
-                    .pt(px(4.))
-                    .child(copy)
-                    .child(div().text_color(l.dim).child(shown)),
-            )
-            .child(div().text_color(l.dim).says(t!(
-                "The connection is not encrypted. Use it only in networks that you trust."
-            )));
-        all.push(
-            div()
-                .row()
-                .items_center()
-                .gap(px(24.))
-                .max_w(px(WIDE))
-                .px(px(16.))
-                .py(px(14.))
-                .border_t_1()
-                .border_color(l.line)
-                .children(code(&link, 5.))
-                .child(steps)
-                .into_any_element(),
-        );
-        if addresses.len() > 1 {
+        match (self.chosen_address(&addresses), self.devices.pin.clone()) {
+            (None, _) => all.push(words(t!("This computer is not connected to a local network."), cx)),
+            (Some(address), Some(pin)) => all.push(self.invitation(&pin.pin, &address, s.remote_port, cx)),
+            (Some(_), None) => {
+                let connect = Button::new("connect", t!("Connect a device")).key().on_click(
+                    cx.listener(|this, _, _, cx| this.ask_for_devices(Request::Devices { connect: true }, cx)),
+                );
+                all.push(line(
+                    t!("New device"),
+                    t!("Shows a QR code and a PIN that connect one device."),
+                    connect,
+                    cx,
+                ));
+            }
+        }
+        all.push(group(t!("Connected devices"), cx));
+        let connected = self.devices.connected.clone();
+        if connected.is_empty() {
+            all.push(words(t!("No devices are connected."), cx));
+        }
+        let now = text::now();
+        for device in &connected {
+            let id = device.id;
+            let name = match device.name.is_empty() {
+                true => t!("Unknown device").to_owned(),
+                false => text::shown(&device.name),
+            };
+            let end = Button::new(("disconnect", id as usize), t!("Disconnect"))
+                .about(&name)
+                .height(30.)
+                .on_click(cx.listener(move |this, _, _, cx| this.disconnect(Some(id), cx)));
+            let used = t!("Last used: {}", text::when(device.seen_at, now));
+            all.push(line(name, used, end, cx));
+        }
+        if connected.len() > 1 {
+            let end = Button::new("disconnect-all", t!("Disconnect all"))
+                .height(30.)
+                .on_click(cx.listener(|this, _, _, cx| this.disconnect(None, cx)));
+            all.push(line(
+                t!("Disconnect all"),
+                t!("Each device needs a new PIN to connect again."),
+                end,
+                cx,
+            ));
+        }
+        all.push(group(t!("Connection"), cx));
+        if let Some(address) = self.chosen_address(&addresses).filter(|_| addresses.len() > 1) {
             let choices = addresses.iter();
             let choices = choices.map(|(name, a)| (format!("{} ({a})", text::shown(name)).into(), *a == address));
             let this = cx.entity();
@@ -192,17 +269,16 @@ impl SettingsPage {
             (|n| n.to_string(), count(1024..=65535, "8130")),
             cx,
         ));
-        let set = self.set("remote_key");
-        let renew = Button::new("remote-key", t!("Disconnect all"))
-            .height(30.)
-            .on_click(move |_, _, cx| set("".into(), cx));
-        all.push(line(
-            t!("Connected devices"),
-            t!("Creates a new code. Every device has to scan it again."),
-            renew,
+        all.push(words(
+            t!("The connection is not encrypted. Use it only in networks that you trust."),
             cx,
         ));
         all
+    }
+
+    fn chosen_address(&self, all: &[(String, String)]) -> Option<String> {
+        let chosen = self.address.as_ref().filter(|a| all.iter().any(|(_, b)| b == *a));
+        chosen.or(all.first().map(|(_, a)| a)).cloned()
     }
 }
 
