@@ -96,7 +96,7 @@ impl Several {
         let mut this = Self::empty(store, window, cx);
         let links = links.into_iter().map(|url| Link {
             url,
-            text: String::new(),
+            ..Default::default()
         });
         this.take(links.collect(), true, cx);
         this
@@ -233,7 +233,7 @@ impl Several {
                 member: None,
             }
         };
-        let is_wanted = |l: &Link| matches!(Kind::of(&text::name_in(&l.url)), Kind::Picture | Kind::Other);
+        let is_wanted = |l: &Link| l.picture || Kind::of(&text::name_in(&l.url)) == Kind::Picture;
         let links = links.into_iter().filter(|l| !self.images || is_wanted(l));
         self.rows = links.map(row).collect();
         let files = self.rows.iter().any(|r| Filter::Files.has(r.kind));

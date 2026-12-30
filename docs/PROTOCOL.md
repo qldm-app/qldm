@@ -84,7 +84,7 @@ methods return `unknown_method`.
 | `mirrors` | `id`; optional `urls` to replace the mirrors | `mirrors` |
 | `play` | `id`; optional `file` (number in a torrent) | `play`: address on this computer that a player can read, also before completion |
 | `archive` | `id` | `archive`: files in the ZIP archive of a download, see [Archives](#archives) |
-| `links` | `url`; optional `referer`, `user_agent`, `cookie` | `links`: list of `url` and `text` |
+| `links` | `url`; optional `referer`, `user_agent`, `cookie` | `links`: list of `url`, `text` and `picture` (shown as an image on the page) |
 | `feed` | `id`; optional `again` to read it from the server | `feed`: `title`, `items`, `read_at`, `error` |
 | `take_items` | `id` of the feed, `urls` of the items | `done`. Downloads the items |
 | `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |

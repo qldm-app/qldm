@@ -429,9 +429,6 @@ pub fn tile(name: &'static str, colour: Hsla, size: f32, cx: &App) -> impl IntoE
 pub fn one_line(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .min_w_0()
-        // Marks at the end of a word, as in Bengali, begin at or beyond its end and would be left out.
-        .pr(px(6.))
-        .mr(px(-6.))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis_middle()

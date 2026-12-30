@@ -632,7 +632,8 @@ impl Table {
                             true => colour,
                             false => ink,
                         }))
-                        .child(one_line(value.clone()).text_color(ink)),
+                        // Marks at the end of a word, as in Bengali, begin at or beyond its end and would be left out.
+                        .child(one_line(value.clone()).pr(px(6.)).mr(px(-6.)).text_color(ink)),
                     Column::Server => {
                         let address = d.server.as_ref().and_then(|s| s.address);
                         let country = address.and_then(Country::of);
@@ -747,7 +748,7 @@ impl Table {
             .row()
             .items_center()
             .flex_none()
-            .w(px(170.))
+            .w(px(if details { 82. } else { 170. }))
             .h(px(30.))
             .ps(px(9.))
             .rounded(l.capsule(8.))
@@ -783,7 +784,8 @@ impl Table {
                     .gap(px(6.))
                     .children(parts),
             )
-            .child(by_kind)
+            // The details panel leaves less room.
+            .children((!details || self.kind.is_some()).then_some(by_kind))
             .child(search)
             .child(columns)
             .child(

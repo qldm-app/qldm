@@ -66,9 +66,18 @@ pub fn find(page: &str, address: &Url) -> Vec<Link> {
         if url.scheme() != "magnet" {
             url.set_fragment(None);
         }
+        let picture = name == "img" || attribute(tag, "srcset").is_some();
+        if picture && seen.contains(&url) {
+            let known = found.iter_mut().find(|l| l.url == url.as_str());
+            known.into_iter().for_each(|l| l.picture = true);
+        }
         if url != *address && seen.insert(url.clone()) && found.len() < MOST {
             let text = attribute(tag, "alt").unwrap_or_default();
-            found.push(Link { url: url.into(), text });
+            found.push(Link {
+                url: url.into(),
+                text,
+                picture,
+            });
             open = (name == "a").then(|| found.len() - 1);
         }
     }
@@ -210,6 +219,16 @@ mod tests {
             ("magnet:?xt=urn:btih:abc", "m"),
         ];
         assert_eq!(links(page), expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    }
+
+    #[test]
+    fn images_are_told_from_links() {
+        let page = r#"<a href="about">About us</a><img src="photo?id=1"><a href="photo?id=2">2</a><img src="photo?id=2">
+            <video src="film.mp4"></video><picture><source srcset="wide.avif 2x"></picture><video><source src="b.mp4"></video>"#;
+        let address = Url::parse("https://example.com/").unwrap();
+        let pictures = find(page, &address).into_iter().filter(|l| l.picture);
+        let pictures: Vec<_> = pictures.map(|l| l.url.replace("https://example.com/", "")).collect();
+        assert_eq!(pictures, ["photo?id=1", "photo?id=2", "wide.avif"]);
     }
 
     #[test]

@@ -504,6 +504,9 @@ pub struct Link {
     pub url: String,
     #[serde(default)]
     pub text: String,
+    /// The page shows it as an image.
+    #[serde(default)]
+    pub picture: bool,
 }
 
 /// The bytes `start..end` of the file, of which the first `done` are downloaded.

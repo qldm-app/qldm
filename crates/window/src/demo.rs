@@ -769,6 +769,7 @@ impl Demo {
                 let link = |(url, text): (&str, &str)| Link {
                     url: format!("https://example.org/{url}"),
                     text: text.into(),
+                    picture: false,
                 };
                 let mut all: Vec<Link> = [
                     ("tides/2026-winter.pdf", "Tide tables, winter"),

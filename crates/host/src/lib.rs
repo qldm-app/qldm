@@ -218,7 +218,12 @@ fn handle(message: Message) -> Result<Answer, Error> {
             qldm_ipc::start_beside("qldm-desktop", &["--video", &url], &folder)?;
             Ok(yes)
         }
-        Message::Links { page, links, images } => {
+        Message::Links {
+            page,
+            mut links,
+            images,
+        } => {
+            links.iter_mut().for_each(|l| l.picture |= images);
             let url = page.url.clone();
             let page = Page { links, ..page.page() };
             qldm_ipc::started(PROGRAM)?.call(Request::Remember(page))?;

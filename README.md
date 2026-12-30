@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/cover.jpg" alt="QLDM: Many connections. One file. The headline and the icon beside the main window of the download manager" width="100%">
+  <img src="docs/images/cover.jpg" alt="QLDM: Many connections. One file. The free, open-source download manager for Windows and Linux. Beside it the main window and the window of a download" width="100%">
 </p>
 
 <h1 align="center">QaisLaib Download Manager (QLDM)</h1>
@@ -73,6 +73,7 @@
 | **Security** | SHA-256 checksums, signed updates, cookies and passwords stored encrypted and deleted after the download. Only your user account can access the download service |
 | **Privacy** | No account, ads or tracking |
 | **Written in Rust** | The download engine, background service and interface are native programs, without an embedded browser |
+| **Languages** | Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish and Urdu. More are planned |
 | **Interface** | Table or list, a window for each download, five themes with accent colors, adjustable glass effect, search field with commands, tray window, mini window, keyboard shortcuts and command line |
 
 ## Comparison with Internet Download Manager
@@ -91,27 +92,39 @@
 | Download of several files of a page | Yes | Yes |
 | Control from a phone | Yes | No |
 | RSS and Atom feeds | Yes | No |
-| Languages | 14 | More than 30 |
+| Languages | 14, more planned | More than 30 |
 
 As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
 [FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM. Internet Download Manager is a product of Tonec.
 
 ## Screenshots
 
-![Main window with the details of a download](docs/images/details.webp)
+![Main window with the list of downloads, their progress, speed and server](docs/images/dark.webp)
 
-| Context menu | Tray window |
+| Every connection of a download | Tray window |
 |:---:|:---:|
-| <img src="docs/images/menu.webp" alt="Context menu of a download with Open source page" width="480"> | <img src="docs/images/tray.webp" alt="Tray window with the active downloads and the speed limit" width="310"> |
+| <img src="docs/images/download.webp" alt="Window of a download with a table of its connections to two servers" width="520"> | <img src="docs/images/tray.webp" alt="Tray window with the active downloads and the speed limit" width="340"> |
 
-| Playlists and series | Torrents | Confirmation |
+| Playlists and series | Torrents | Images of a page |
 |:---:|:---:|:---:|
-| <img src="docs/images/series.webp" alt="Playlist window with a selection by season" width="270"> | <img src="docs/images/torrent.webp" alt="Torrent window with file selection" width="270"> | <img src="docs/images/confirmation.webp" alt="Confirmation window with file name and folder" width="270"> |
+| <img src="docs/images/series.webp" alt="Playlist window with a selection by season" width="270"> | <img src="docs/images/torrent.webp" alt="Torrent window with file selection" width="270"> | <img src="docs/images/images.webp" alt="List of the images on a web page" width="270"> |
+
+| Schedule | Statistics |
+|:---:|:---:|
+| <img src="docs/images/schedule.webp" alt="Times of the week for queues and speed limits" width="430"> | <img src="docs/images/statistics.webp" alt="Downloaded amounts by day, site and file type" width="430"> |
+
+| Control from a phone | Right-to-left languages |
+|:---:|:---:|
+| <img src="docs/images/devices.webp" alt="Settings with the QR code for other devices" width="430"> | <img src="docs/images/urdu.webp" alt="Mirrored main window in Urdu" width="430"> |
 
 <details>
-<summary>Light theme</summary>
+<summary>More themes and the confirmation window</summary>
 
 ![Main window in the light theme](docs/images/light.webp)
+
+![Main window in the theme Midnight with teal as accent color](docs/images/midnight.webp)
+
+<p align="center"><img src="docs/images/confirmation.webp" alt="Confirmation window with file name and folder" width="450"></p>
 
 </details>
 
@@ -155,7 +168,7 @@ All commands are described in the [user guide](docs/GUIDE.md#command-line).
 - On GNOME, the tray icon requires an extension, which Ubuntu includes.
 - DRM-protected videos are not supported.
 - Torrent downloads have been tested only between local peers, not with public swarms.
-- The interface is available in 14 languages, translated by machine. More are planned.
+- The translations were made by machine and have not been reviewed by native speakers.
 
 > [!IMPORTANT]
 > Download only content that you are authorized to download. As with every torrent client, other peers can see your IP address unless you [use a VPN or proxy](docs/GUIDE.md#vpn-and-proxy).
