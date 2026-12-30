@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use qldm_engine::{Download, Phase, Segment};
+use qldm_engine::{Download, Phase, Segment, Server};
 use qldm_ipc::video::Step;
 use qldm_video::Job;
 
@@ -26,6 +26,7 @@ pub struct Status {
     pub segments: Vec<Segment>,
     pub step: Option<Step>,
     pub note: Option<String>,
+    pub server: Option<Server>,
 }
 
 impl Work {
@@ -46,6 +47,7 @@ impl Work {
                     segments: s.segments,
                     step: None,
                     note: None,
+                    server: Some(s.server).filter(|s| !s.host.is_empty()),
                 }
             }
             Work::Video(j) => {
@@ -67,6 +69,7 @@ impl Work {
                     segments: s.segments,
                     step: s.step,
                     note: s.note,
+                    server: s.server,
                 }
             }
             Work::Torrent(t) => {
@@ -84,6 +87,7 @@ impl Work {
                     segments: s.segments,
                     step: (s.step == Some(qldm_torrent::Step::Looking)).then_some(Step::Looking),
                     note: None,
+                    server: None,
                 }
             }
         }

@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, Weak, mpsc};
@@ -12,6 +13,7 @@ use crate::hosts::{Hosts, Owner, Slot};
 use crate::net::{self, Fail, Identity};
 use crate::pace::{self, Grower, MOST_CONNECTIONS, Moment, Pace, START_CONNECTIONS};
 use crate::pieces::{self, Piece, Saved};
+use crate::server::{self, Server};
 use crate::{PART_EXT, Request, Unfound, names};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +38,7 @@ pub struct Status {
     pub connections: usize,
     pub resumable: bool,
     pub segments: Vec<Segment>,
+    pub server: Server,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +48,10 @@ pub struct Segment {
     pub done: u64,
     pub active: bool,
     pub speed: u64,
+    /// The address of the server that sends or sent this part.
+    pub server: Option<IpAddr>,
+    /// The request is sent, but there is no data yet.
+    pub waiting: bool,
 }
 
 fn segments_of(b: &Book) -> Vec<Segment> {
@@ -59,6 +66,8 @@ fn segments_of(b: &Book) -> Vec<Segment> {
                 done: b.streamed,
                 active: b.phase == Phase::Running,
                 speed: b.speed,
+                server: b.server.address,
+                waiting: b.streamed == 0,
             }]
         };
     }
@@ -76,6 +85,8 @@ fn segments_of(b: &Book) -> Vec<Segment> {
                 Some(Some(pace)) if b.busy.get(i) == Some(&true) => pace.speed(now, p.done).unwrap_or(0.0) as u64,
                 _ => 0,
             },
+            server: b.servers.get(i).copied().flatten(),
+            waiting: b.busy.get(i) == Some(&true) && b.paces.get(i).is_none_or(Option::is_none),
         })
         .collect();
     out.sort_by_key(|s| s.start);
@@ -101,6 +112,8 @@ struct Book {
     pieces: Vec<Piece>,
     busy: Vec<bool>,
     paces: Vec<Option<Pace>>,
+    servers: Vec<Option<IpAddr>>,
+    server: Server,
     /// Time until the server answers a request.
     setup: Duration,
     /// Bytes received beyond the end of a segment. Compared with the next segment to detect a changed file.
@@ -326,6 +339,7 @@ impl Download {
             b.content_type = saved.content_type;
             b.busy = vec![false; saved.pieces.len()];
             b.paces = vec![None; saved.pieces.len()];
+            b.servers = vec![None; saved.pieces.len()];
             b.pieces = saved.pieces;
         }
         Ok(d)
@@ -401,6 +415,7 @@ impl Download {
             connections: b.workers,
             resumable: b.ranges && b.total.is_some(),
             segments: segments_of(&b),
+            server: b.server.clone(),
         }
     }
 
@@ -482,6 +497,8 @@ impl Book {
             pieces: Vec::new(),
             busy: Vec::new(),
             paces: Vec::new(),
+            servers: Vec::new(),
+            server: Server::default(),
             setup: Duration::from_millis(100),
             tails: Vec::new(),
             best: 0.0,
@@ -1010,6 +1027,8 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
         b.yielded = 0;
         b.busy = vec![false; pieces.len()];
         b.paces = vec![None; pieces.len()];
+        b.servers = vec![None; pieces.len()];
+        b.server = probe.server.clone();
         if fresh {
             b.tails.clear();
         }
@@ -1591,6 +1610,7 @@ fn work(
                             Some(i) => {
                                 b.busy.push(true);
                                 b.paces.push(None);
+                                b.servers.push(None);
                                 i
                             }
                             None => {
@@ -1723,6 +1743,7 @@ fn work(
         let mut cut = false;
         if let Some(mut b) = shared.book_of(run) {
             b.paces[ix] = Some(Pace::new(Instant::now(), b.pieces[ix].done));
+            b.servers[ix] = if use_initial { b.server.address } else { server::asked() };
         }
         loop {
             if stopped() {

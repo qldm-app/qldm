@@ -14,6 +14,8 @@ mod net;
 mod pace;
 mod parts;
 pub mod pieces;
+mod proxy;
+mod server;
 
 pub use hosts::Hosts;
 pub use job::{
@@ -23,6 +25,8 @@ pub use limit::Limit;
 pub use net::{Glance, Identity, fetch_small, glance, refuses, sizes};
 pub use parts::{Parts, PartsEnd, Progress, fetch_parts, write_whole};
 pub use pieces::Saved;
+pub use proxy::{Access, Proxy, proxy_address, set_proxy};
+pub use server::Server;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

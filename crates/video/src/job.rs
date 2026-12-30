@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use qldm_engine::check::mark_of_the_web;
 use qldm_engine::{
-    Download, Hosts, Ledger, Limit, Locate, Parts, PartsEnd, Phase, Progress, Request, Saved, Segment, Source, Unfound,
-    faults, fetch_parts, fetch_small, free_space, names, part_of, rename_patiently, state_of, write_whole,
+    Download, Hosts, Ledger, Limit, Locate, Parts, PartsEnd, Phase, Progress, Request, Saved, Segment, Server, Source,
+    Unfound, faults, fetch_parts, fetch_small, free_space, names, part_of, rename_patiently, state_of, write_whole,
 };
 use qldm_ipc::video::{InList, Kind, Page, Step, Wish};
 use qldm_mux::{Container, SubtitleFile};
@@ -50,6 +50,7 @@ pub struct Status {
     pub may_pass: bool,
     pub segments: Vec<Segment>,
     pub note: Option<String>,
+    pub server: Option<Server>,
 }
 
 /// Saved state, used to resume after a restart.
@@ -238,6 +239,7 @@ impl Job {
             may_pass: b.may_pass,
             segments: Vec::new(),
             note: b.journal.as_ref().and_then(|j| j.note.clone()),
+            server: None,
         };
         let Some(journal) = &b.journal else { return status };
         let (mut at, mut all) = (0, Some(0));
@@ -256,6 +258,7 @@ impl Job {
                         ..*s
                     });
                     status.segments.extend(moved);
+                    status.server = Some(s.server).filter(|s| !s.host.is_empty()).or(status.server);
                     (s.done, s.total.or(track.bytes))
                 }
                 Some(Current::Parts(p)) => {
@@ -264,6 +267,7 @@ impl Job {
                     status.connections += p.connections.load(SeqCst);
                     status.done = status.done - there + done;
                     status.about = true;
+                    status.server = p.server.lock().unwrap().clone().or(status.server);
                     (done, Some(total).filter(|t| *t > 0).or(track.bytes))
                 }
                 None => {
@@ -284,6 +288,11 @@ impl Job {
                         Some(Current::Parts(p)) => p.speed.load(SeqCst),
                         _ => 0,
                     },
+                    server: match current {
+                        Some(Current::Parts(p)) => p.server.lock().unwrap().as_ref().and_then(|s| s.address),
+                        _ => None,
+                    },
+                    waiting: false,
                 });
             }
             at += end;

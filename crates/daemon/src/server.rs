@@ -115,6 +115,11 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
             let wait = Duration::from_millis(wait_ms.min(60_000).into());
             return Ok(Reply::Changes(queue.changes(since, wait, progress)));
         }
+        Request::Assign { ids, queue: line, then } => queue.assign(&ids, line, then)?,
+        Request::Speeds { id } => return Ok(Reply::Speeds(Box::new(queue.speeds(id)?))),
+        Request::Traffic { since } => return Ok(Reply::Traffic(queue.traffic(since)?)),
+        Request::Stay => queue.stay()?,
+        Request::Links(page) => return Ok(Reply::Links(queue.links(page)?)),
         Request::Pieces { id } => return Ok(Reply::Pieces(queue.pieces(id)?)),
         Request::Pause(which) => queue.pause(&which)?,
         Request::Resume(which) => queue.resume(&which)?,

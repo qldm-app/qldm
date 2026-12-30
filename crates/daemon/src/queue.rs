@@ -1,6 +1,6 @@
 //! The download queue: scheduling, state changes and client requests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
@@ -8,6 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use qldm_engine::{Download, Hosts, Ledger, Limit, Phase, Request, faults};
+use qldm_ipc::plan::{Ending, ProxyUse, Speeds, Then, Traffic};
 use qldm_ipc::torrent::{self, Contents, Swarm, Torrent};
 use qldm_ipc::video::{InList, Page, Wish};
 use qldm_ipc::{
@@ -23,10 +24,11 @@ use crate::folders;
 use crate::log::Log;
 use crate::moving;
 use crate::news::News;
+use crate::plan::{self, Clock, Counted, NOTICE, Pulse};
 use crate::secrets::Secrets;
 use crate::store::{Row, Sharing, Store, Want, download_folder, now};
 use crate::update::Updates;
-use crate::work::Work;
+use crate::work::{Status, Work};
 
 type Answer<T> = Result<T, Problem>;
 
@@ -48,6 +50,11 @@ struct Job {
     noted: Instant,
     /// A torrent with more than one file.
     folder: bool,
+    /// Started by the user although its queue is closed.
+    forced: bool,
+    pulse: Pulse,
+    /// The part of the progress that is already in the statistics.
+    counted: u64,
 }
 
 const NOTE_EVERY: Duration = Duration::from_secs(30);
@@ -88,6 +95,9 @@ impl Job {
             carry: false,
             noted: Instant::now(),
             folder: false,
+            forced: false,
+            pulse: Pulse::default(),
+            counted: 0,
         }
     }
 }
@@ -99,6 +109,10 @@ struct Inner {
     stopping: bool,
     /// ID of the download whose file is being moved.
     moving: Option<i64>,
+    counted: Counted,
+    ending: Option<(Ending, Instant)>,
+    /// Whether there was a download since `Settings::when_done` last applied.
+    worked: bool,
 }
 
 pub struct Queue {
@@ -150,6 +164,7 @@ impl Queue {
         let store = Arc::new(Store::open(&data_dir.join("qldm.db"))?);
         let settings = store.settings()?;
         let bandwidth = Limit::new(settings.rate_limit);
+        use_proxy(&settings);
         let looker = Looker::new(Programs::new(&programs::folder(), data_dir));
         let queue = Queue {
             log: Log::new(data_dir),
@@ -160,6 +175,9 @@ impl Queue {
             hosts: Hosts::new(settings.connections_per_host as usize),
             state: Mutex::new(Inner {
                 moving: None,
+                counted: Counted::default(),
+                ending: None,
+                worked: false,
                 jobs: BTreeMap::new(),
                 settings,
                 stopping: false,
@@ -341,10 +359,21 @@ impl Queue {
         let mut state = self.lock();
         while !state.stopping {
             let (mut active, mut to_move) = (0, false);
-            let Inner { jobs, settings, .. } = &mut *state;
+            let Inner {
+                jobs,
+                settings,
+                counted,
+                ..
+            } = &mut *state;
+            let clock = Clock::now();
             let before = jobs.values().filter(|j| j.active).count();
             for job in jobs.values_mut().filter(|j| j.active) {
-                self.look_at(job, settings);
+                let is_open = job.forced || job.row.asks || clock.is_open(job.row.queue, settings);
+                if let Some(d) = job.download.clone() {
+                    let status = d.status();
+                    count(job, &d, &status, counted, clock.day);
+                    self.look_at(job, &d, status, settings, is_open);
+                }
                 active += usize::from(job.active);
                 to_move |= job.is_to_move() || (job.carry && !job.active);
             }
@@ -353,7 +382,11 @@ impl Queue {
             }
             let sharing = jobs.values_mut().filter(|j| j.row.sharing.is_active());
             let sharing = sharing.map(|j| self.look_after(j, settings)).filter(|s| *s).count();
-            self.divide(jobs, settings);
+            self.divide(jobs, clock.limit(settings), settings.upload_limit);
+            let mut in_line: HashMap<u32, usize> = HashMap::new();
+            for job in jobs.values().filter(|j| j.active) {
+                *in_line.entry(settings.queue(job.row.queue).id).or_default() += 1;
+            }
             let mut noticed = false;
             let now = Instant::now();
             let mut waiting: Vec<&mut Job> = jobs
@@ -361,12 +394,25 @@ impl Queue {
                 .filter(|j| j.may_start() && j.retry_at.is_none_or(|at| at <= now))
                 .collect();
             waiting.sort_by_key(|j| (!j.at_once, -j.row.priority, j.row.position));
+            let mut left = false;
             for job in waiting {
-                if job.at_once || active < settings.max_active as usize {
-                    active += usize::from(self.start(job, settings));
+                let line = settings.queue(job.row.queue);
+                let in_line = in_line.entry(line.id).or_default();
+                let is_full = line.max_active > 0 && *in_line >= line.max_active as usize;
+                let may = job.forced || job.row.asks || clock.is_open(line.id, settings) && !is_full;
+                if job.at_once || may && active < settings.max_active as usize {
+                    let started = usize::from(self.start(job, settings));
+                    active += started;
+                    *in_line += started;
                     noticed = true;
+                } else {
+                    left |= may;
                 }
             }
+            let retrying = jobs.values().any(|j| j.may_start() && j.retry_at.is_some());
+            let busy = active > 0 || to_move || left || retrying || state.moving.is_some();
+            noticed |= self.look_at_end(&mut state, busy);
+            let Inner { jobs, .. } = &mut *state;
             if noticed || active != before {
                 self.noticed.notify_all();
             }
@@ -380,8 +426,14 @@ impl Queue {
                     at.saturating_duration_since(now) + Duration::from_millis(10)
                 })
             };
+            let nap = match state.ending {
+                Some((_, at)) => nap.min(at.saturating_duration_since(now) + Duration::from_millis(10)),
+                None if !state.settings.schedule.is_empty() => nap.min(Duration::from_secs(15)),
+                None => nap,
+            };
             state = self.changed.wait_timeout(state, nap).unwrap().0;
         }
+        self.save_traffic(&mut state);
         let running: Vec<Work> = state.jobs.values().filter_map(|j| j.download.clone()).collect();
         drop(state);
         running.iter().for_each(Work::pause);
@@ -444,14 +496,134 @@ impl Queue {
         }
     }
 
-    fn divide(&self, jobs: &BTreeMap<i64, Job>, settings: &Settings) {
+    /// Switches the computer off when everything is completed. Returns whether clients have to know something new.
+    fn look_at_end(&self, state: &mut Inner, busy: bool) -> bool {
+        if state.counted.is_due() || !busy {
+            self.save_traffic(state);
+        }
+        state.worked |= busy;
+        let of_one = state.jobs.values_mut().find(|j| {
+            j.row.want == Want::Done
+                && !j.active
+                && !j.is_to_move()
+                && j.row.error.is_none()
+                && j.row.then.is_for_computer()
+        });
+        let mut what = Then::Nothing;
+        if let Some(job) = of_one {
+            what = std::mem::take(&mut job.row.then);
+            if let Err(e) = self.store.assign(job.row.id, job.row.queue, Then::Nothing) {
+                self.log.write(format!("{}: {e}", job.row.id));
+            }
+        } else if !busy && state.worked {
+            state.worked = false;
+            what = state.settings.when_done;
+        }
+        if what != Then::Nothing && state.ending.is_none() {
+            let at = now() + NOTICE.as_secs() as i64;
+            state.ending = Some((Ending { what, at }, Instant::now() + NOTICE));
+            self.log.write(format!("computer: {what:?} in {} s", NOTICE.as_secs()));
+            self.news.lock().unwrap().note();
+            return true;
+        }
+        if let Some((ending, _)) = state.ending.filter(|(_, at)| *at <= Instant::now()) {
+            self.forget_ending(state);
+            let done =
+                plan::switch_off(ending.what).unwrap_or_else(|e| format!("computer: {:?} failed: {e}", ending.what));
+            self.log.write(done);
+            return true;
+        }
+        false
+    }
+
+    fn forget_ending(&self, state: &mut Inner) {
+        state.ending = None;
+        if state.settings.when_done != Then::Nothing {
+            state.settings.when_done = Then::Nothing;
+            if let Err(e) = self.store.save_settings(&state.settings) {
+                self.log.write(format!("settings: {e}"));
+            }
+        }
+        self.news.lock().unwrap().note();
+    }
+
+    pub fn stay(&self) -> Answer<()> {
+        let mut state = self.lock();
+        if state.ending.is_some() {
+            self.forget_ending(&mut state);
+            self.log.write("computer: stays on");
+            drop(state);
+            self.poke();
+        }
+        Ok(())
+    }
+
+    fn save_traffic(&self, state: &mut Inner) {
+        let counted = state.counted.take();
+        if !counted.is_empty()
+            && let Err(e) = self.store.count_traffic(&counted)
+        {
+            self.log.write(format!("statistics: {e}"));
+        }
+    }
+
+    pub fn traffic(&self, since: i32) -> Answer<Vec<Traffic>> {
+        self.save_traffic(&mut self.lock());
+        self.store.traffic(since).map_err(internal)
+    }
+
+    pub fn speeds(&self, id: i64) -> Answer<Speeds> {
+        let state = self.lock();
+        let job = state.jobs.get(&id).ok_or_else(|| missing(id))?;
+        Ok(job.pulse.show())
+    }
+
+    pub fn assign(&self, ids: &[i64], queue: Option<u32>, then: Option<Then>) -> Answer<()> {
+        let mut state = self.lock();
+        if let Some(id) = ids.iter().find(|id| !state.jobs.contains_key(id)) {
+            return Err(missing(*id));
+        }
+        if queue.is_some_and(|q| q != ipc::plan::MAIN && state.settings.queue(q).id != q) {
+            return Err(invalid("this queue does not exist"));
+        }
+        for id in ids {
+            let Some(job) = state.jobs.get_mut(id) else { continue };
+            let (queue, then) = (queue.unwrap_or(job.row.queue), then.unwrap_or(job.row.then));
+            self.store.assign(*id, queue, then).map_err(internal)?;
+            job.forced &= queue == job.row.queue;
+            (job.row.queue, job.row.then) = (queue, then);
+        }
+        self.poke();
+        Ok(())
+    }
+
+    pub fn links(&self, page: Page) -> Answer<Vec<ipc::Link>> {
+        const LARGEST: usize = 16 << 20;
+        let host = check_page(&page)?;
+        let page = self.looker.completed(page);
+        let source = qldm_engine::Source {
+            url: page.url,
+            referer: page.referer,
+            cookie: page.cookie,
+            user_agent: page.user_agent,
+            ..Default::default()
+        };
+        let read = qldm_engine::fetch_small(source, LARGEST);
+        let (address, bytes) = read.map_err(|e| Problem::new(Code::Failed, e.why))?;
+        let address = url::Url::parse(&address).map_err(|e| invalid(e.to_string()))?;
+        let links = crate::links::find(&String::from_utf8_lossy(&bytes), &address);
+        self.log.write(format!("{} links on a page of {host}", links.len()));
+        Ok(links)
+    }
+
+    fn divide(&self, jobs: &BTreeMap<i64, Job>, limit: u32, upload_limit: u32) {
         let active = |torrents: bool| jobs.values().any(|j| j.active && j.row.torrent.is_some() == torrents);
         let rate = match active(true) && active(false) {
-            true => settings.rate_limit.div_ceil(2),
-            false => settings.rate_limit,
+            true => limit.div_ceil(2),
+            false => limit,
         };
         self.bandwidth.set(rate);
-        self.torrents.set_limits(rate, settings.upload_limit);
+        self.torrents.set_limits(rate, upload_limit);
     }
 
     /// Moves finished files, separately from downloading because copying can take long.
@@ -669,8 +841,10 @@ impl Queue {
             return false;
         }
         if let Some(d) = &job.download {
+            job.counted = d.status().done;
             d.resume();
         }
+        job.pulse.begin();
         job.active = true;
         self.happened(job.row.id, Happened::Started, Some(&host_of(&job.row.url)));
         self.log.write(format!(
@@ -682,9 +856,14 @@ impl Queue {
     }
 
     /// Processes the state of an active download: completion, failure, retry or pause.
-    fn look_at(&self, job: &mut Job, settings: &Settings) {
-        let Some(d) = job.download.clone() else { return };
-        let status = d.status();
+    fn look_at(&self, job: &mut Job, d: &Work, status: Status, settings: &Settings, is_open: bool) {
+        if !matches!(status.phase, Phase::Starting | Phase::Running)
+            && let Some(server) = status.server.as_ref().map(server_of)
+            && job.row.server.as_ref() != Some(&server)
+            && self.store.served(job.row.id, &server).is_ok()
+        {
+            job.row.server = Some(server);
+        }
         match status.phase {
             Phase::Starting | Phase::Running => {
                 if job.row.asks && !job.held && d.target().is_some() {
@@ -692,6 +871,7 @@ impl Queue {
                         || (status.resumable && status.done >= settings.fetch_while_asking);
                 }
                 if job.row.want != Want::Queued
+                    || !is_open
                     || job.carry
                     || job.row.dropped_at.is_some()
                     || (job.row.asks && job.held)
@@ -841,6 +1021,21 @@ impl Queue {
             return Err(invalid("connections must be 0 to 32"));
         }
         let mut state = self.lock();
+        let host = url.host_str().unwrap_or_default();
+        let rules = state.settings.sites.iter().filter(|s| s.covers(host));
+        if let Some(rule) = rules.max_by_key(|s| s.site.len()) {
+            new.queue = new.queue.or(rule.queue);
+            new.user_agent = rule.user_agent.clone().or(new.user_agent);
+            if new.connections == 0 {
+                new.connections = rule.connections;
+            }
+            if new.rate_limit == 0 {
+                new.rate_limit = rule.rate_limit;
+            }
+            if new.dir.is_none() && new.category.is_none() {
+                new.dir = rule.dir.clone();
+            }
+        }
         let asks = new.ask && new.video.is_none() && self.has_to_ask(&mut new, &url, &state.settings);
         let mut dir = folder(&mut new, Some(&url), &state.settings)?;
         if let Some(list) = new.list.as_ref().filter(|l| l.folder) {
@@ -861,6 +1056,7 @@ impl Queue {
     fn enter(&self, state: &mut Inner, row: Row, at_once: bool) -> ipc::Download {
         let mut job = Job::new(row);
         job.at_once = at_once || job.row.asks;
+        job.forced = at_once;
         let shown = show(&job);
         state.jobs.insert(job.row.id, job);
         self.poke();
@@ -881,6 +1077,8 @@ impl Queue {
             at_once: new.at_once,
             ask: new.ask,
             torrent: Some(new.torrent.unwrap_or_default()),
+            queue: new.queue,
+            then: new.then,
             ..Default::default()
         };
         let mut state = self.lock();
@@ -1029,7 +1227,7 @@ impl Queue {
         let mut state = self.lock();
         loop {
             let shown = visible(&state);
-            let status = self.summary(&shown);
+            let status = self.summary(&shown, &state);
             let (found, last) = {
                 let mut news = self.news.lock().unwrap();
                 news.update(shown);
@@ -1071,16 +1269,18 @@ impl Queue {
             done: s.done,
             active: s.active,
             speed: s.speed,
+            server: s.server,
+            waiting: s.waiting,
         };
         Ok(segments.unwrap_or_default().into_iter().map(piece).collect())
     }
 
     pub fn status(&self) -> ipc::Status {
-        let shown = visible(&self.lock());
-        self.summary(&shown)
+        let state = self.lock();
+        self.summary(&visible(&state), &state)
     }
 
-    fn summary(&self, all: &[ipc::Download]) -> ipc::Status {
+    fn summary(&self, all: &[ipc::Download], state: &Inner) -> ipc::Status {
         let shown: Vec<_> = all
             .iter()
             .filter(|d| matches!(d.state, State::Running | State::Queued))
@@ -1094,6 +1294,7 @@ impl Queue {
             speed: shown.iter().map(|d| d.speed).sum(),
             data_dir: self.data_dir.clone(),
             release: Box::new(self.updates.show()),
+            ending: state.ending.map(|(e, _)| e),
         }
     }
 
@@ -1139,6 +1340,7 @@ impl Queue {
             }
             job.failures = 0;
             job.retry_at = None;
+            job.forced = want == Want::Queued && matches!(which, Which::Ids(_));
             if job.row.want != want {
                 self.store.want(id, want, None).map_err(internal)?;
                 job.row.want = want;
@@ -1588,6 +1790,9 @@ impl Queue {
                     state.settings.torrent_proxy_password.clone().into(),
                 );
             }
+            if all.get("proxy_password").and_then(|p| p.as_str()) == Some(ipc::HIDDEN) {
+                all.insert("proxy_password".into(), state.settings.proxy_password.clone().into());
+            }
         }
         let mut new: Settings = serde_json::from_value(all).map_err(|e| invalid(e.to_string()))?;
         new.check().map_err(invalid)?;
@@ -1596,6 +1801,7 @@ impl Queue {
         }
         self.store.save_settings(&new).map_err(internal)?;
         self.hosts.set_limit(new.connections_per_host as usize);
+        use_proxy(&new);
         self.torrents.set_options(torrent_options(&new));
         for job in state.jobs.values() {
             if let Some(torrent) = job.download.as_ref().and_then(Work::torrent) {
@@ -1727,6 +1933,40 @@ fn hash_of(row: &Row) -> Option<String> {
     Magnet::read(&row.url).ok().map(|m| m.hash)
 }
 
+fn use_proxy(settings: &Settings) {
+    use qldm_engine::{Access, Proxy};
+    let access = || Access {
+        address: settings.proxy_address.clone(),
+        user: settings.proxy_user.clone(),
+        password: settings.proxy_password.clone(),
+    };
+    qldm_engine::set_proxy(match settings.proxy {
+        ProxyUse::System => Proxy::System,
+        ProxyUse::None => Proxy::None,
+        ProxyUse::Http => Proxy::Http(access()),
+        ProxyUse::Socks => Proxy::Socks(access()),
+    });
+}
+
+/// Adds the new progress of a download to the statistics.
+fn count(job: &mut Job, d: &Work, status: &Status, counted: &mut Counted, day: i32) {
+    let is_checked = d
+        .torrent()
+        .is_some_and(|t| t.status().step == Some(qldm_torrent::Step::Checking));
+    let new = match is_checked {
+        true => 0,
+        false => status.done.saturating_sub(job.counted),
+    };
+    job.counted = status.done;
+    job.pulse.note(status.speed, new);
+    let extension = d
+        .target()
+        .and_then(|t| Some(t.extension()?.to_str()?.to_ascii_lowercase()));
+    let extension = extension.filter(|e| e.len() <= 10).unwrap_or_default();
+    let is_done = matches!(status.phase, Phase::Done(_));
+    counted.add(day, &job.row.site(), &extension, new, is_done.into());
+}
+
 fn torrent_options(settings: &Settings) -> Options {
     let network = Network {
         adapter: settings.torrent_adapter.clone(),
@@ -1743,6 +1983,9 @@ fn torrent_options(settings: &Settings) -> Options {
 fn shown(mut settings: Settings) -> Settings {
     if !settings.torrent_proxy_password.is_empty() {
         settings.torrent_proxy_password = ipc::HIDDEN.into();
+    }
+    if !settings.proxy_password.is_empty() {
+        settings.proxy_password = ipc::HIDDEN.into();
     }
     settings
 }
@@ -2047,5 +2290,20 @@ fn show(job: &Job) -> ipc::Download {
         note: row.note.clone(),
         to: row.to.clone().filter(|_| !ours),
         torrent: details,
+        queue: row.queue,
+        then: row.then,
+        server: status
+            .as_ref()
+            .and_then(|s| s.server.as_ref().map(server_of))
+            .or_else(|| row.server.clone()),
+    }
+}
+
+fn server_of(s: &qldm_engine::Server) -> ipc::Server {
+    ipc::Server {
+        host: s.host.clone(),
+        encrypted: s.encrypted,
+        address: s.address,
+        software: s.software.clone(),
     }
 }

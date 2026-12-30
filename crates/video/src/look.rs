@@ -606,7 +606,10 @@ fn output(
         .arg(&programs.cache)
         .args(["--config-locations", "-", "--"])
         .args(addresses);
-    let mut options = String::new();
+    let mut options = match qldm_engine::proxy_address().as_deref() {
+        None => String::new(),
+        Some(address) => format!("--proxy \"{address}\"\n"),
+    };
     let mut option = |name: &str, value: &Option<String>| {
         if let Some(v) = value
             .as_ref()

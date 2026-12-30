@@ -1,0 +1,12 @@
+[package]
+name = "qldm-countries"
+description = "The country of an IP address, with name and flag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2 = "1.1"
+qldm-language.workspace = true

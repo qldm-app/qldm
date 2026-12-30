@@ -522,6 +522,9 @@ fn a_client_is_told_what_changes() {
         panic!()
     };
     assert!(pieces.is_empty(), "a finished one has none");
+    let by = d.get(id).server.expect("the server stays known");
+    assert_eq!((by.host.as_str(), by.encrypted), ("127.0.0.1", false));
+    assert_eq!(by.address, Some(std::net::Ipv4Addr::LOCALHOST.into()));
 
     d.call(Request::Remove {
         ids: vec![id],

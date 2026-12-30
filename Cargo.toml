@@ -17,12 +17,13 @@ qldm-system = { path = "crates/system" }
 qldm-host = { path = "crates/host" }
 qldm-mux = { path = "crates/mux" }
 qldm-video = { path = "crates/video" }
+qldm-countries = { path = "crates/countries" }
 qldm-language = { path = "crates/language" }
 qldm-language-macro = { path = "crates/language-macro" }
 qldm-torrent = { path = "crates/torrent" }
 testkit = { path = "crates/testkit" }
 # gzip is disabled because it is incompatible with range requests.
-ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "socks-proxy", "win-system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 serde = { version = "1", features = ["derive"] }

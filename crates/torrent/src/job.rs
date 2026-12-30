@@ -472,6 +472,8 @@ impl Info {
                     done: 0,
                     active,
                     speed: 0,
+                    server: None,
+                    waiting: false,
                 });
             }
             let last = out.last_mut().expect("there is one");

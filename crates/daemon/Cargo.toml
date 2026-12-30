@@ -21,6 +21,7 @@ qldm-engine.workspace = true
 qldm-ipc.workspace = true
 qldm-torrent.workspace = true
 qldm-video.workspace = true
+jiff = "1"
 url.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -32,6 +33,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
+    "Win32_System_Power",
     "Win32_System_Threading",
 ] }
 

@@ -6563,11 +6563,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qldm-countries"
+version = "0.6.1"
+dependencies = [
+ "flate2",
+ "qldm-language",
+]
+
+[[package]]
 name = "qldm-daemon"
 version = "0.6.1"
 dependencies = [
  "aws-lc-rs",
  "ctrlc",
+ "jiff 1.1.1",
  "libc",
  "qldm-engine",
  "qldm-ipc",

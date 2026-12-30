@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::hls::{self, Part, Playlist};
 use crate::job::{Meter, on_a_thread, part_of, read_at, rename_patiently, state_of, write_at};
 use crate::net::{self, Fail};
+use crate::server::{self, Server};
 use crate::{Hosts, Limit, Locate, Request, Source, Unfound};
 
 #[derive(Clone)]
@@ -33,6 +34,7 @@ pub struct Progress {
     pub total: AtomicU64,
     pub speed: AtomicU64,
     pub connections: AtomicUsize,
+    pub server: Mutex<Option<Server>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -479,7 +481,13 @@ fn work(shared: &Shared, first: bool) {
 fn fetch(shared: &Shared, list: &List, at: usize, counted: &mut u64) -> Result<Vec<u8>, Fail> {
     let part = &list.parts[at];
     let request = towards(&list.request, &part.url);
-    let (_, len, mut body) = net::whole(&shared.agent, &part.url, &request, part.range)?;
+    let (url, len, mut body) = net::whole(&shared.agent, &part.url, &request, part.range)?;
+    *shared.progress.server.lock().unwrap() = Some(Server {
+        host: net::host_of(&url),
+        encrypted: url.starts_with("https:"),
+        address: server::asked(),
+        software: None,
+    });
     let len = part.range.map(|(_, len)| len).or(len);
     if len.is_some_and(|l| l > LONGEST_PART) {
         return Err(Fail::Invalid("a video segment is too large".into()));

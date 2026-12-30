@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use qldm_ipc::plan::{Then, Traffic};
 use qldm_ipc::torrent;
 use qldm_ipc::video::{InList, Wish};
-use qldm_ipc::{Address, Destination, Event, Happened, NewDownload, Place, Settings};
+use qldm_ipc::{Address, Destination, Event, Happened, NewDownload, Place, Server, Settings};
 use rusqlite::{Connection, OptionalExtension, Row as SqlRow, params};
 
 use crate::secrets::{self, Secrets};
@@ -82,6 +83,22 @@ const STEPS: &[&str] = &[
     "
     -- the playlist or series a video belongs to, as JSON
     ALTER TABLE downloads ADD COLUMN list TEXT;
+",
+    "
+    -- the server that sent the file, as JSON
+    ALTER TABLE downloads ADD COLUMN server TEXT;
+    ALTER TABLE downloads ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;
+    -- what happens when it is completed, as JSON
+    ALTER TABLE downloads ADD COLUMN after TEXT;
+    -- the bytes downloaded per day, site and extension, and the completed files
+    CREATE TABLE traffic (
+        day        INTEGER NOT NULL,
+        site       TEXT NOT NULL,
+        extension  TEXT NOT NULL,
+        bytes      INTEGER NOT NULL,
+        files      INTEGER NOT NULL,
+        PRIMARY KEY (day, site, extension)
+    ) STRICT, WITHOUT ROWID;
 ",
 ];
 
@@ -176,6 +193,9 @@ pub struct Row {
     pub torrent: Option<torrent::Wish>,
     pub sharing: Sharing,
     pub given: u64,
+    pub server: Option<Server>,
+    pub queue: u32,
+    pub then: Then,
 }
 
 impl Row {
@@ -233,12 +253,14 @@ impl Store {
         let video = new.video.as_ref().map(serde_json::to_string).transpose()?;
         let torrent = new.torrent.as_ref().map(serde_json::to_string).transpose()?;
         let list = new.list.as_ref().map(serde_json::to_string).transpose()?;
+        let after = Some(new.then).filter(|t| *t != Then::Nothing);
+        let after = after.as_ref().map(serde_json::to_string).transpose()?;
         let want = if new.paused { Want::Paused } else { Want::Queued };
         self.with(|db| {
             db.query_row(
                 "INSERT INTO downloads (url, dir, name, category, referer, user_agent, fallback_url, sha256, connections,
-                     rate_limit, priority, state, secrets, added_at, video, asks, torrent, list, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                     rate_limit, priority, state, secrets, added_at, video, asks, torrent, list, queue, after, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
                      (SELECT coalesce(max(position), 0) + 1 FROM downloads))
                  RETURNING *",
                 params![
@@ -259,7 +281,9 @@ impl Store {
                     video,
                     asks,
                     torrent,
-                    list
+                    list,
+                    new.queue.unwrap_or_default(),
+                    after
                 ],
                 read,
             )
@@ -325,6 +349,53 @@ impl Store {
             )
         })
         .map(drop)
+    }
+
+    pub fn assign(&self, id: i64, queue: u32, then: Then) -> io::Result<()> {
+        let then = serde_json::to_string(&then)?;
+        self.with(|db| {
+            db.execute(
+                "UPDATE downloads SET queue = ?2, after = ?3 WHERE id = ?1",
+                params![id, queue, then],
+            )
+        })
+        .map(drop)
+    }
+
+    pub fn count_traffic(&self, all: &[Traffic]) -> io::Result<()> {
+        self.with(|db| {
+            let tx = db.transaction()?;
+            for t in all {
+                tx.execute(
+                    "INSERT INTO traffic VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE
+                         SET bytes = bytes + excluded.bytes, files = files + excluded.files",
+                    params![t.day, t.site, t.extension, t.bytes as i64, t.files],
+                )?;
+            }
+            tx.commit()
+        })
+    }
+
+    pub fn traffic(&self, since: i32) -> io::Result<Vec<Traffic>> {
+        self.with(|db| {
+            db.prepare("SELECT day, site, extension, bytes, files FROM traffic WHERE day >= ?1 ORDER BY day")?
+                .query_map([since], |r| {
+                    Ok(Traffic {
+                        day: r.get(0)?,
+                        site: r.get(1)?,
+                        extension: r.get(2)?,
+                        bytes: r.get::<_, i64>(3)? as u64,
+                        files: r.get(4)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    pub fn served(&self, id: i64, by: &Server) -> io::Result<()> {
+        let by = serde_json::to_string(by)?;
+        self.with(|db| db.execute("UPDATE downloads SET server = ?2 WHERE id = ?1", params![id, by]))
+            .map(drop)
     }
 
     pub fn describe(&self, id: i64, content_type: Option<&str>, note: Option<&str>) -> io::Result<()> {
@@ -638,6 +709,7 @@ impl Store {
         }
         let mut all: Settings = serde_json::from_value(all)?;
         // Cannot be decrypted by another Windows user
+        all.proxy_password = secrets::open_text(&all.proxy_password).unwrap_or_default();
         all.torrent_proxy_password = secrets::open_text(&all.torrent_proxy_password).unwrap_or_default();
         if !has_categories {
             all.categories = qldm_ipc::usual_categories(&download_folder(&all)?);
@@ -647,6 +719,7 @@ impl Store {
 
     pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
         let mut settings = settings.clone();
+        settings.proxy_password = secrets::seal_text(&settings.proxy_password)?;
         settings.torrent_proxy_password = secrets::seal_text(&settings.torrent_proxy_password)?;
         let all = serde_json::to_value(settings)?;
         self.with(|db| {
@@ -719,6 +792,14 @@ fn read(r: &SqlRow<'_>) -> rusqlite::Result<Row> {
             .map(|t| serde_json::from_str(&t).unwrap_or_default()),
         sharing: Sharing::of(r.get("sharing")?),
         given: r.get::<_, i64>("given")? as u64,
+        server: r
+            .get::<_, Option<String>>("server")?
+            .and_then(|s| serde_json::from_str(&s).ok()),
+        queue: r.get("queue")?,
+        then: r
+            .get::<_, Option<String>>("after")?
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default(),
     })
 }
 

@@ -5,11 +5,13 @@ mod frame;
 #[cfg_attr(unix, path = "socket.rs")]
 pub mod pipe;
 mod place;
+pub mod plan;
 mod start;
 pub mod torrent;
 pub mod video;
 
 use std::fmt;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -106,6 +108,26 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         place: Option<Box<Destination>>,
     },
+    /// Changes the queue of downloads and what happens after each of them.
+    Assign {
+        ids: Vec<i64>,
+        #[serde(default)]
+        queue: Option<u32>,
+        #[serde(default)]
+        then: Option<plan::Then>,
+    },
+    /// Speed of a download over time.
+    Speeds {
+        id: i64,
+    },
+    /// Downloaded amounts since a day.
+    Traffic {
+        since: i32,
+    },
+    /// Keeps the computer on, see `Status::ending`.
+    Stay,
+    /// The links on a web page.
+    Links(video::Page),
     /// Answers the download confirmation.
     Decide {
         id: i64,
@@ -223,6 +245,9 @@ pub struct NewDownload {
     pub ask: bool,
     pub size: Option<u64>,
     pub torrent: Option<torrent::Wish>,
+    /// Default: the queue of the rule for the site, or the main queue.
+    pub queue: Option<u32>,
+    pub then: plan::Then,
 }
 
 impl fmt::Debug for NewDownload {
@@ -327,6 +352,24 @@ pub struct Download {
     pub page: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent: Option<torrent::Torrent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<Server>,
+    #[serde(default)]
+    pub queue: u32,
+    #[serde(default)]
+    pub then: plan::Then,
+}
+
+/// The server that sends a file, after all redirects.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Server {
+    pub host: String,
+    pub encrypted: bool,
+    /// Unknown behind a proxy.
+    pub address: Option<IpAddr>,
+    /// The name the server gives itself.
+    pub software: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -390,6 +433,13 @@ pub struct Leftover {
     pub since: i64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub url: String,
+    #[serde(default)]
+    pub text: String,
+}
+
 /// The bytes `start..end` of the file, of which the first `done` are downloaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Piece {
@@ -399,6 +449,11 @@ pub struct Piece {
     pub active: bool,
     #[serde(default)]
     pub speed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<IpAddr>,
+    /// The request is sent, but there is no data yet.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub waiting: bool,
 }
 
 /// Answer to `Request::Changes`.
@@ -457,6 +512,18 @@ pub struct Settings {
     pub torrent_proxy_user: String,
     /// Answers contain `HIDDEN` instead of the password.
     pub torrent_proxy_password: String,
+    pub queues: Vec<plan::Line>,
+    pub schedule: Vec<plan::Rule>,
+    /// When all downloads are completed. Applies once.
+    pub when_done: plan::Then,
+    pub sites: Vec<plan::Site>,
+    /// Proxy for everything except torrents.
+    pub proxy: plan::ProxyUse,
+    /// `host:port`
+    pub proxy_address: String,
+    pub proxy_user: String,
+    /// Answers contain `HIDDEN` instead of the password.
+    pub proxy_password: String,
 }
 
 pub const HIDDEN: &str = "********";
@@ -554,11 +621,25 @@ impl Default for Settings {
             torrent_proxy: None,
             torrent_proxy_user: String::new(),
             torrent_proxy_password: String::new(),
+            queues: Vec::new(),
+            schedule: Vec::new(),
+            when_done: plan::Then::Nothing,
+            sites: Vec::new(),
+            proxy: plan::ProxyUse::System,
+            proxy_address: String::new(),
+            proxy_user: String::new(),
+            proxy_password: String::new(),
         }
     }
 }
 
 impl Settings {
+    /// The queue with this id. A queue that no longer exists is the main queue.
+    pub fn queue(&self, id: u32) -> plan::Line {
+        let known = |id: u32| self.queues.iter().find(|q| q.id == id).cloned();
+        known(id).or_else(|| known(plan::MAIN)).unwrap_or_default()
+    }
+
     /// The category that videos belong to.
     pub fn video_category(&self) -> Option<&Category> {
         let is_mp4 = |e: &String| e.trim_start_matches('.').eq_ignore_ascii_case("mp4");
@@ -593,8 +674,43 @@ impl Settings {
         if self.torrent_proxy_user.len() > 255 || self.torrent_proxy_password.len() > 255 {
             return Err("the user name and password of the proxy can have up to 255 bytes".into());
         }
+        if self.proxy_user.len() > 255 || self.proxy_password.len() > 255 {
+            return Err("the user name and password of the proxy can have up to 255 bytes".into());
+        }
+        let own_proxy = matches!(self.proxy, plan::ProxyUse::Http | plan::ProxyUse::Socks);
+        if own_proxy && !is_host_and_port(&self.proxy_address) {
+            return Err("proxy_address must be a host and port, such as 127.0.0.1:8080".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        if !self.queues.iter().all(|q| ids.insert(q.id)) {
+            return Err("two queues have the same id".into());
+        }
+        if self
+            .queues
+            .iter()
+            .any(|q| q.id != plan::MAIN && q.name.trim().is_empty())
+        {
+            return Err("a queue needs a name".into());
+        }
+        if self.queues.iter().any(|q| q.max_active > 50) {
+            return Err("max_active of a queue must be 0 to 50".into());
+        }
+        if self.schedule.iter().any(|r| r.from >= plan::DAY || r.to >= plan::DAY) {
+            return Err("times of the schedule must be 0 to 1439".into());
+        }
+        if self.when_done == plan::Then::Open {
+            return Err("when_done can only be about the computer".into());
+        }
+        if self
+            .sites
+            .iter()
+            .any(|s| s.site.trim().is_empty() || s.connections > 32)
+        {
+            return Err("a rule needs a site and 0 to 32 connections".into());
+        }
         let dirs = [&self.download_dir, &self.work_dir].into_iter().flatten();
         let dirs = dirs.chain(self.categories.iter().map(|c| &c.dir));
+        let dirs = dirs.chain(self.sites.iter().filter_map(|s| s.dir.as_ref()));
         let dirs = dirs.chain(self.ask_except.iter().filter_map(|e| e.dir.as_ref()));
         if let Some(d) = { dirs }.find(|d| !d.is_absolute()) {
             return Err(format!("{} is not an absolute path", d.display()));
@@ -628,6 +744,8 @@ pub struct Status {
     pub data_dir: PathBuf,
     #[serde(default)]
     pub release: Box<Release>,
+    #[serde(default)]
+    pub ending: Option<plan::Ending>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -676,6 +794,9 @@ pub enum Reply {
     Found(Box<video::Found>),
     Contents(Box<torrent::Contents>),
     Swarm(Box<torrent::Swarm>),
+    Speeds(Box<plan::Speeds>),
+    Traffic(Vec<plan::Traffic>),
+    Links(Vec<Link>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

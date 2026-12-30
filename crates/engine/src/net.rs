@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use ureq::unversioned::transport::DefaultConnector;
 use url::Url;
 
 use crate::addresses::Addresses;
+use crate::server::{self, Server};
 use crate::{Request, Source, Unfound};
 
 pub(crate) fn read_size(room: usize, global: &crate::Limit, job: &crate::Limit) -> usize {
@@ -18,7 +18,7 @@ pub(crate) fn read_size(room: usize, global: &crate::Limit, job: &crate::Limit) 
 }
 
 pub(crate) fn agent() -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
+    let config = crate::proxy::configured(ureq::Agent::config_builder())
         .http_status_as_error(false)
         .user_agent(concat!("QLDM/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -34,7 +34,7 @@ pub(crate) fn agent() -> ureq::Agent {
                 .build(),
         )
         .build();
-    ureq::Agent::with_parts(config, DefaultConnector::default(), Addresses::default())
+    ureq::Agent::with_parts(config, server::connector(), Addresses::default())
 }
 
 /// Identifies the version of a file by size, ETag and modification date.
@@ -87,6 +87,7 @@ pub(crate) struct Probe {
     pub name: Option<String>,
     pub identity: Identity,
     pub content_type: Option<String>,
+    pub server: Server,
     pub body: Option<ureq::BodyReader<'static>>,
 }
 
@@ -172,6 +173,13 @@ fn get(
             r = r.header("User-Agent", v);
         }
         let resp = r.call().map_err(|e| Fail::Again(e.to_string()))?;
+        let by_proxy = agent.config().proxy().is_some_and(|p| {
+            let uri = at.as_str().parse::<ureq::http::Uri>();
+            !uri.is_ok_and(|uri| p.is_no_proxy(&uri))
+        });
+        if by_proxy {
+            server::hidden();
+        }
         if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Ok((at.to_string(), resp));
         }
@@ -259,6 +267,12 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
         .and_then(|d| crate::names::from_disposition(&d))
         .or_else(|| crate::names::from_url(&url));
     let content_type = header(&resp, "content-type");
+    let server = Server {
+        host: host_of(&url),
+        encrypted: url.starts_with("https:"),
+        address: server::asked(),
+        software: header(&resp, "server"),
+    };
     if status == 206 {
         let Some((from, _, Some(total))) = header(&resp, "content-range").as_deref().and_then(content_range) else {
             return Err(Fail::Again("the server sent a partial response without a range".into()));
@@ -271,6 +285,7 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
             name,
             identity,
             content_type,
+            server,
             body,
         });
     }
@@ -282,6 +297,7 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
         name,
         identity,
         content_type,
+        server,
         body: Some(resp.into_body().into_reader()),
     })
 }

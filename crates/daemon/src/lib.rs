@@ -1,9 +1,11 @@
 //! The daemon: download queue, database and IPC server.
 
 mod folders;
+mod links;
 pub mod log;
 mod moving;
 mod news;
+mod plan;
 pub mod program;
 pub mod queue;
 pub mod secrets;
