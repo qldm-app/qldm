@@ -606,10 +606,19 @@ chrome.runtime.onConnect.addListener((port) => {
     tell(shownFolders());
   }
 
-  async function take({ height, codec, name, folder: chosen, ...wish }) {
+  // The page names a chapter by its number.
+  function partOf(part) {
+    const chapters = looked.chapters ?? [];
+    if (part?.each) return { chapters };
+    const { start, end } = chapters[part?.chapter] ?? part ?? {};
+    return Number.isFinite(start) && Number.isFinite(end) ? { part: [start, end] } : {};
+  }
+
+  async function take({ height, codec, name, folder: chosen, part: wanted, ...wish }) {
+    const { part, chapters } = partOf(wanted);
     const dir = chosen > 0 ? folders[chosen]?.dir : undefined;
     const place = { dir, name: name && name !== looked.title ? String(name) : undefined };
-    const reply = await ask({ type: "take", page: await offerOf(sender, { ...sources[source], kind: undefined, url: looked.url }), wish: { ...wish, title: looked.title }, place });
+    const reply = await ask({ type: "take", page: await offerOf(sender, { ...sources[source], kind: undefined, url: looked.url }), wish: { ...wish, part, title: looked.title }, place, chapters: chapters?.map((c, i) => ({ ...c, title: c.title || t("Chapter {}").replace("{}", i + 1) })) });
     if (!reply.ok) return tell(reply);
     if (site && !sender.tab.incognito) {
       const { places } = await chrome.storage.session.get({ places: {} });

@@ -208,8 +208,8 @@ as a Snap asks for permission to start QLDM; this has not been tested.
 
 ## Videos
 
-A *Download this video* button appears on video players in the browser. It offers quality, audio-only formats, audio language, subtitles, file name and
-folder. The button and its menu use the theme of the application. Alternatively, paste the address of the page into the main window. If no video is detected automatically, select *Find videos on this page*.
+A *Download this video* button appears on video players in the browser. It offers quality, audio-only formats, a part of the video, audio language,
+subtitles, file name and folder. The button and its menu use the theme of the application. Alternatively, paste the address of the page into the main window. If no video is detected automatically, select *Find videos on this page*.
 
 - *All formats* lists every format provided by the site.
 - *Part* downloads only the part between two times, one of the chapters, or each chapter as a file. Videos are cut at the nearest key frame before the start.

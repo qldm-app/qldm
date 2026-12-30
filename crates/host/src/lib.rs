@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use qldm_ipc::video::{Found, Known, Page, Wish};
+use qldm_ipc::video::{Chapter, Found, Known, Page, Wish, each_chapter};
 use qldm_ipc::{
     Address, Category, Client, Destination, Download, Error, Link, NewDownload, Reply, Request, State, Which,
 };
@@ -67,6 +67,9 @@ enum Message {
         wish: Box<Wish>,
         #[serde(default)]
         place: Destination,
+        /// Each of them becomes a file, in a folder with the name of the video.
+        #[serde(default)]
+        chapters: Vec<Chapter>,
     },
     Folder {
         start: Option<PathBuf>,
@@ -252,7 +255,12 @@ fn handle(message: Message) -> Result<Answer, Error> {
                 Err(e) => Err(e),
             }
         }
-        Message::Take { page, wish, place } => {
+        Message::Take {
+            page,
+            wish,
+            place,
+            chapters,
+        } => {
             let mut client = qldm_ipc::started(PROGRAM)?;
             let page = page.page();
             let new = NewDownload {
@@ -260,16 +268,37 @@ fn handle(message: Message) -> Result<Answer, Error> {
                 referer: page.referer,
                 cookie: page.cookie,
                 user_agent: page.user_agent,
-                video: Some(*wish),
                 dir: place.dir,
-                name: text(place.name),
                 ..Default::default()
             };
-            let Reply::Download(d) = client.call(Request::Add(Box::new(new)))? else {
-                return Err(unexpected());
+            let name = text(place.name);
+            let all = if chapters.is_empty() {
+                vec![NewDownload {
+                    video: Some(*wish),
+                    name,
+                    ..new
+                }]
+            } else {
+                let folder = name.or_else(|| wish.title.clone()).unwrap_or_default();
+                let one = |(wish, list)| NewDownload {
+                    video: Some(wish),
+                    list: Some(list),
+                    ..new.clone()
+                };
+                each_chapter(&new.url, &folder, &chapters, &wish)
+                    .into_iter()
+                    .map(one)
+                    .collect()
             };
+            let mut first = None;
+            for new in all {
+                let Reply::Download(d) = client.call(Request::Add(Box::new(new)))? else {
+                    return Err(unexpected());
+                };
+                first.get_or_insert(d.id);
+            }
             show_that_it_runs();
-            Ok(Answer { id: Some(d.id), ..yes })
+            Ok(Answer { id: first, ..yes })
         }
         Message::Folder { start } => Ok(Answer {
             folders: pick(start).map(|dir| Folder { name: None, dir }).into_iter().collect(),

@@ -387,7 +387,7 @@ requests and 1 MB for responses. The browser starts the host for each message. E
 | `video` | `url`; optional `referrer`, `cookie`, `userAgent` | –. Opens the video window |
 | `links` | `page` as in `video`, `links` (list of `url` and `text`); optional `images` | –. Opens the window with the links or images |
 | `look` | As `video`, and `title`, `known`, `prepare` (only if the service is running) | `found`: title, duration, choices, languages, subtitles; `folders`: list of `dir` and `name` |
-| `take` | `page` as in `look`, `wish` (selected format), `place` (optional `dir`, `name`) | `id` |
+| `take` | `page` as in `look`, `wish` (selected format), `place` (optional `dir`, `name`), `chapters` (optional; each becomes a file) | `id` (the first one) |
 | `folder` | – | `folder` selected in the folder dialog, empty if canceled |
 | `list` | – | `downloads`: name, state and progress of unfinished downloads |
 

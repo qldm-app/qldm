@@ -106,7 +106,7 @@
 
 ### Browser integration
 
-![Button "Download this video" on a video in the browser, with a choice of quality, audio, name and folder](docs/images/browser.webp)
+![Button "Download this video" on a video in the browser, with a choice of quality, part of the video, audio, name and folder](docs/images/browser.webp)
 
 - **Takes over downloads** from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in.
 - **Button on videos** in the web page, in the theme and accent color of the application. It can be turned off for single sites.
@@ -127,7 +127,7 @@
 
 <img align="right" src="docs/images/parts.webp" alt="Video window with the choice between the whole video, a selected time, each chapter as a file, and single chapters" width="330">
 
-Instead of the whole video, you can download:
+Instead of the whole video, you can download a part of it, with the button in the browser or in the window of QLDM:
 
 - **Selected time:** only the part between two times, such as `1:20` and `3:45`.
 - **One chapter** from the list of chapters.

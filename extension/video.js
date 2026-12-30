@@ -259,6 +259,8 @@
     const two = (n) => String(n).padStart(2, "0");
     return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
   };
+  // Reads a time such as 1:02:03, 2:30.5 or 90.
+  const secondsOf = (time) => (/^(\d+:){0,2}\d+(\.\d*)?$/.test(time) ? time.split(":").reduce((all, n) => all * 60 + Number(n), 0) : NaN);
   const languageName = (code, name) => {
     let known = "";
     try {
@@ -449,6 +451,42 @@
     }
     list.addEventListener("change", changed);
 
+    const chapters = found.chapters ?? [];
+    const [WHOLE, TIME, EACH] = ["whole", "time", "each"];
+    const part = make("select", "", "", { ariaLabel: t("Part") });
+    part.append(
+      make("option", "", t("Whole video"), { value: WHOLE }),
+      make("option", "", t("Selected time"), { value: TIME }),
+      ...(chapters.length ? [make("option", "", t("Each chapter as a file"), { value: EACH })] : []),
+      ...chapters.map((c, i) => make("option", "", `${clock(c.start)}  ${c.title || t("Chapter {}").replace("{}", i + 1)}`, { value: i }))
+    );
+    const parted = make("label", "row", `${t("Part")} `);
+    parted.append(part);
+    const times = make("div", "row times", "", { hidden: true });
+    const [from, to] = [[t("From"), "0:00"], [t("To"), found.seconds ? clock(found.seconds) : ""]].map(([name, placeholder]) => {
+      const time = make("input", "text", "", { type: "text", maxLength: 12, spellcheck: false, placeholder, ariaLabel: name });
+      const label = make("label", "", `${name} `);
+      label.append(time);
+      times.append(label);
+      return time;
+    });
+    const mistake = make("p", "bad", t("Enter times such as 1:20 and 3:45"), { role: "alert", hidden: true });
+    times.addEventListener("input", () => ((mistake.hidden = true), place()));
+    part.addEventListener("change", () => {
+      times.hidden = part.value !== TIME;
+      mistake.hidden = true;
+      if (!times.hidden) from.focus();
+      place();
+    });
+    // Nothing for the whole video, and undefined for times that are not valid
+    const wanted = () => {
+      if (part.value === WHOLE) return null;
+      if (part.value === EACH) return { each: true };
+      if (part.value !== TIME) return { chapter: Number(part.value) };
+      const [start, end] = [from.value.trim() ? secondsOf(from.value.trim()) : 0, to.value.trim() ? secondsOf(to.value.trim()) : 1e6];
+      return start < end && !(start >= found.seconds) ? { start, end } : undefined;
+    };
+
     const name = make("input", "text", "", { type: "text", value: found.title || document.title, maxLength: 200, spellcheck: false, ariaLabel: t("File name") });
     const named = make("label", "row", `${t("Name")} `);
     named.append(name);
@@ -472,11 +510,15 @@
 
     const go = button("primary", t("Download"), () => {
       const { kind, ext, formats, height, codec } = now();
+      const part = wanted();
+      mistake.hidden = part !== undefined;
+      place();
+      if (part === undefined) return from.focus();
       go.disabled = true;
       go.textContent = t("Starting…");
-      say({ take: { kind, ext, formats, height, codec, subtitles: kind === "audio" ? [] : ticked(), audio: audio.value || null, name: name.value.trim(), folder: chosenFolder } });
+      say({ take: { kind, ext, formats, height, codec, subtitles: kind === "audio" ? [] : ticked(), audio: audio.value || null, name: name.value.trim(), folder: chosenFolder, part } });
     });
-    fill(head, list, more, makeup, smaller, found.audio?.length > 1 && spoken, texts, named, folders?.length > 0 && saved, others({ sources, source }), go, inList() && button("", t("Entire playlist…"), async () => {
+    fill(head, list, more, makeup, smaller, parted, times, mistake, found.audio?.length > 1 && spoken, texts, named, folders?.length > 0 && saved, others({ sources, source }), go, inList() && button("", t("Entire playlist…"), async () => {
       const reply = await openList();
       if (reply?.ok) closePanel();
       else problem(reply ?? {});
@@ -541,6 +583,8 @@
     .text { flex: 0 1 272px; width: 272px; min-width: 0; padding: 4px 13px; user-select: text; cursor: text; }
     .text:focus { border-color: var(--key); outline: none; }
     .row > select { flex: 0 1 272px; }
+    .times { justify-content: end; gap: 14px; }
+    .times .text { width: 84px; margin-inline-start: 4px; }
     .makeup { margin-top: -4px; }
     .check { display: flex; align-items: center; gap: 8px; padding: 3px 2px; }
     .texts[open] { max-height: 150px; overflow-y: auto; flex: none; }

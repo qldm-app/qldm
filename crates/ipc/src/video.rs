@@ -217,6 +217,28 @@ pub struct Component {
     pub site: String,
 }
 
+/// The downloads for a file from each chapter, which are shown together and saved in `folder`.
+pub fn each_chapter(url: &str, folder: &str, chapters: &[Chapter], wish: &Wish) -> Vec<(Wish, InList)> {
+    let one = |(i, c): (usize, &Chapter)| {
+        let wish = Wish {
+            title: Some(c.title.clone()),
+            part: Some((c.start, c.end)),
+            ..wish.clone()
+        };
+        let list = InList {
+            url: url.into(),
+            title: folder.into(),
+            number: i as u32 + 1,
+            count: chapters.len() as u32,
+            folder: true,
+            numbered: true,
+            ..Default::default()
+        };
+        (wish, list)
+    };
+    chapters.iter().enumerate().map(one).collect()
+}
+
 /// The end of a part that goes to the end of the video, in seconds
 pub const END: f64 = 1e6;
 

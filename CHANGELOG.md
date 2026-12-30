@@ -12,7 +12,7 @@
 - *List the links on this page* and *List the images on this page* download several files of a web page. Links with numbers such as `photo[001-120].jpg` are expanded.
 - Files can be downloaded from several servers at the same time (mirrors), and from FTP servers.
 - Videos, music and pictures can be played while they are downloaded.
-- Videos: a part between two times, or single chapters as files. Chapters, cover and artist are added to video and audio files.
+- Videos: a part between two times, or single chapters as files, also with the video button in the browser. Chapters, cover and artist are added to video and audio files.
 - ZIP archives on a server can be opened to download single files from them.
 - Feeds: downloads new items of RSS and Atom feeds, such as podcasts, video channels and torrents.
 - Control from other devices: a phone or tablet in the same network shows and adds downloads in its browser. Each device is connected with a one-time PIN, which the computer shows when the device asks, and can be disconnected.

@@ -66,6 +66,7 @@ export function videoSite(root, films) {
     </script>`,
     quiet: `<video src="/v/media/long.mp4" ${player} autoplay loop></video><video src="/v/media/long.mp4" width="160" height="90" muted autoplay controls></video>`,
     drawn,
+    concert: drawn,
     slow: drawn,
     turns: `${drawn}<script>
       window.next = (n) => {
@@ -124,7 +125,8 @@ export function videoSite(root, films) {
       if (req.headers["x-command-line"]) {
         if (first === "slow") await sleep(35_000);
         const title = first === "turns" ? `Number ${url.searchParams.get("n")}` : "After a long look";
-        const body = JSON.stringify({ title, duration: 120, formats: [{ format_id: "1", url: "http://localhost/x", ext: "mp4", protocol: "http", height: 480 }] });
+        const concert = { title: "The concert", duration: 60, chapters: [{ start_time: 0, end_time: 20, title: "Overture" }, { start_time: 20, end_time: 60 }] };
+        const body = JSON.stringify({ title, duration: 120, formats: [{ format_id: "1", url: `http://localhost:${req.socket.localPort}/v/media/long.mp4`, ext: "mp4", protocol: "http", height: 480 }], ...(first === "concert" && concert) });
         res.writeHead(200, { "content-length": body.length, connection: "close" }).end(body);
         return true;
       }
@@ -275,6 +277,49 @@ export function videoTests({ browser, origin, qldm, list, standIn, components, p
       const second = await until("the next film's download", () => list().find((d) => d.url.includes("/live/second/")));
       expect(second.dir === lessons, `the site's next film goes elsewhere: ${second.dir}`);
       qldm("queue", "remove", String(second.id));
+      await page.close();
+    },
+    async "only a part of a video, or a file from each chapter"() {
+      const page = await open("concert");
+      const choose = async (part) => {
+        await page.moveTo([300, 200]);
+        await button(page);
+        await press(page, "Download this video");
+        await says(page, "The concert");
+        await asked(page, "pick", ["Part", part]);
+      };
+      const added = async (what, number) => {
+        await press(page, "Download");
+        await says(page, "Added to");
+        const all = await until(what, () => {
+          const all = list().filter((d) => d.url.includes("/v/concert"));
+          return all.length === number && all;
+        });
+        await until("the panel to close", async () => (await asked(page))?.text === null);
+        for (const d of all) qldm("queue", "remove", String(d.id));
+        return all.sort((a, b) => (a.list?.number ?? 0) - (b.list?.number ?? 0)).map((d) => [d.video.part ?? null, d.video.title, d.list?.title ?? null]);
+      };
+      const same = (is, wanted) => expect(JSON.stringify(is) === JSON.stringify(wanted), JSON.stringify(is));
+
+      await choose("Selected time");
+      const options = (await asked(page)).options.join("|");
+      expect(options.includes("Whole video|Selected time|Each chapter as a file|0:00  Overture|0:20  Chapter 2"), options);
+      for (const [from, to] of [["0:50", "0:10"], ["1:30", ""], ["soon", "0:10"]]) {
+        await asked(page, "pick", ["From", from]);
+        await asked(page, "pick", ["To", to]);
+        await press(page, "Download");
+        await says(page, "Enter times such as");
+      }
+      await asked(page, "pick", ["From", "0:05"]);
+      await asked(page, "pick", ["To", "0:12.5"]);
+      await picture("part", page);
+      same(await added("the part", 1), [[[5, 12.5], "The concert", null]]);
+      await choose("Chapter 2");
+      same(await added("the chapter", 1), [[[20, 60], "The concert", null]]);
+      await choose("Each chapter");
+      same(await added("the chapters", 2), [[[0, 20], "Overture", "The concert"], [[20, 60], "Chapter 2", "The concert"]]);
+      await choose("Whole video");
+      same(await added("the whole video", 1), [[null, "The concert", null]]);
       await page.close();
     },
     async "the button, the panel and the popup have the look of the application"() {

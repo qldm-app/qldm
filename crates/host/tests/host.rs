@@ -343,6 +343,19 @@ fn a_video_is_looked_at_and_taken() {
     i.until_done(id);
     media::check(&i.dir.join("Lessons").join("First_ 1.mp4"));
 
+    let chapters = json!([{"start": 0, "end": 1, "title": "One"}, {"start": 1, "end": 2, "title": "Two"}]);
+    let answer = i.ask(json!({"type": "take", "page": page("/live/list.m3u8"), "wish": wish, "chapters": chapters}));
+    let first = answer["id"].as_i64().unwrap_or_else(|| panic!("{answer}"));
+    let all = i.list();
+    let all = all.iter().filter(|d| d.id >= first);
+    let mut parts: Vec<_> = all
+        .map(|d| (d.list.clone().unwrap(), d.video.clone().unwrap()))
+        .map(|(list, wish)| (list.number, list.title, wish.title.unwrap(), wish.part.unwrap()))
+        .collect();
+    parts.sort_by_key(|p| p.0);
+    let part = |n, title: &str, from, to| (n, "A lesson".to_owned(), title.to_owned(), (from, to));
+    assert_eq!(parts, [part(1, "One", 0.0, 1.0), part(2, "Two", 1.0, 2.0)]);
+
     let mut look = page("/other");
     look["type"] = "look".into();
     let answer = i.ask(look);

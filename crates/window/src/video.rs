@@ -748,29 +748,13 @@ impl Video {
 }
 
 fn each_chapter(found: &Found, folder: &str, wish: &Wish) -> Vec<Wanted> {
-    let one = |(i, c): (usize, &Chapter)| {
-        let title = if c.title.is_empty() {
-            t!("Chapter {}", i + 1)
-        } else {
-            c.title.clone()
-        };
-        let wish = Wish {
-            title: Some(title),
-            part: Some((c.start, c.end)),
-            ..wish.clone()
-        };
-        let list = InList {
-            url: found.url.clone(),
-            title: folder.into(),
-            number: i as u32 + 1,
-            count: found.chapters.len() as u32,
-            folder: true,
-            numbered: true,
-            ..Default::default()
-        };
-        (found.url.clone(), None, wish, Some(list))
-    };
-    found.chapters.iter().enumerate().map(one).collect()
+    let mut chapters = found.chapters.clone();
+    for (i, c) in chapters.iter_mut().enumerate().filter(|(_, c)| c.title.is_empty()) {
+        c.title = t!("Chapter {}", i + 1);
+    }
+    let all = qldm_ipc::video::each_chapter(&found.url, folder, &chapters, wish);
+    let wanted = |(wish, list)| (found.url.clone(), None, wish, Some(list));
+    all.into_iter().map(wanted).collect()
 }
 
 fn sentence(text: &str) -> String {
