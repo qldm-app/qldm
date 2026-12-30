@@ -25,6 +25,8 @@ pub enum Order {
     Finished(Vec<i64>),
     /// The computer is about to be switched off.
     Ending,
+    /// A device wants to connect.
+    Visitor,
     Panel(i32, i32),
     /// The small window that stays in front of others
     Mini,

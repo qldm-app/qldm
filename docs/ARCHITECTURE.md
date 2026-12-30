@@ -86,7 +86,7 @@ moved to the destination until they are confirmed.
 
 **Archives:** `zip.rs` in `crates/video` reads the directory at the end of a ZIP file and then only the range of the selected file. The size and the CRC-32 of the result are verified.
 
-**Control page:** `web.rs` is a small HTTP server without further dependencies. It sends files to media players, waiting where data is missing, and the control page to other devices. A device sends the PIN shown on this computer and receives its own random key.
+**Control page:** `web.rs` is a small HTTP server without further dependencies. It sends files to media players, waiting where data is missing, and the control page to other devices. A device asks to connect, and `qldm-desktop` opens a window with a PIN. The device sends this PIN together with the secret of its request and receives its own random key.
 The database contains only the SHA-256 of the key.
 
 ## Storage
@@ -301,7 +301,7 @@ Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEA
 | Malicious media files | Bounds-checked parser without `unsafe`; MP3 conversion in a separate process with a time limit |
 | Credential leaks | Cookies are sent only to their origin, encrypted at rest (see below), deleted after completion, and never logged |
 | Access by other users or web pages | Named pipe with an access list for the current user, or a Unix socket with mode 0600 and a check of the user; data folder with mode 0700. A server for media players listens on the loopback address only, with a random key in the address |
-| Access through the control page for other devices | Turned off by default; every request needs the random key of a device, which is compared in constant time; a device receives it for a PIN that is created by the user, works once, expires after five minutes and allows five attempts per address; devices can be disconnected; the page cannot read files or folders other than completed downloads |
+| Access through the control page for other devices | Turned off by default; every request needs the random key of a device, which is compared in constant time; a device receives it for a PIN that only this computer shows, for each request a new one, which works once, only for the device that asked, and for five minutes; five wrong PINs or a rejection exclude the address for ten minutes; requests of other web sites are refused; devices can be disconnected; the page cannot read files or folders other than completed downloads |
 | Access by other extensions | Allow list in the native messaging manifest, verified by the host |
 | Misuse of the video button | Closed shadow root, trusted events only, URLs determined outside the page |
 | Command injection | No shell; arguments are passed as a list |

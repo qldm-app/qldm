@@ -1,7 +1,8 @@
 //! A small HTTP server: it sends files to players on this computer, and the control page to other devices.
 //!
-//! The server for players accepts connections from this computer only. The control page needs a key, which a device
-//! receives for the PIN shown on this computer. The browser does not send it with requests of other web sites.
+//! The server for players accepts connections from this computer only. The control page needs a key. To receive it, a
+//! device asks to connect and sends the PIN that is then shown on this computer. The browser does not send the key with
+//! requests of other web sites.
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use qldm_ipc::{Code, Device, Devices, NewDownload, Pin, Problem, State, Which, play, video};
+use qldm_ipc::{Code, Device, NewDownload, Problem, State, Visitor, Which, play, video};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -25,8 +26,12 @@ const MOST_DONE: usize = 100;
 const MOST_OPEN: usize = 300;
 /// How long a PIN is valid, in seconds
 const PIN_TIME: i64 = 300;
-/// After this number of wrong PINs from one address, or from all, the PIN cannot be guessed anymore.
+/// How long wrong PINs, requests and rejections count, in seconds
+const MEMORY: i64 = 600;
+/// The possible number of wrong PINs in this time, from one address and from all
 const MOST_WRONG: (usize, usize) = (5, 20);
+/// The possible number of requests in this time, from one address and from all
+const MOST_ASKED: (usize, usize) = (10, 40);
 /// How often the last use of a device is saved, in seconds
 const SAVE_SEEN: i64 = 600;
 
@@ -112,10 +117,35 @@ impl Drop for Server {
     }
 }
 
-struct Pairing {
-    pin: Pin,
-    /// Where wrong PINs came from
-    wrong: Vec<IpAddr>,
+#[derive(Clone, Copy, PartialEq)]
+enum Did {
+    Ask,
+    Fail,
+    /// The user rejected it.
+    Leave,
+}
+
+struct Guest {
+    shown: Visitor,
+    from: IpAddr,
+    /// Only the device that asked knows it. The PIN is useless for others.
+    secret: String,
+}
+
+/// Decides which device may enter a PIN.
+#[derive(Default)]
+struct Door {
+    guest: Option<Guest>,
+    last_id: i64,
+    did: Vec<(IpAddr, Did, i64)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Attempt {
+    Right,
+    Wrong,
+    /// There is no PIN for this device anymore.
+    Over,
 }
 
 struct Connected {
@@ -132,7 +162,7 @@ pub struct Web {
     token: String,
     player: Mutex<Option<Server>>,
     remote: Mutex<(Option<Server>, Option<String>)>,
-    pairing: Mutex<Option<Pairing>>,
+    door: Mutex<Door>,
     connected: Mutex<Vec<Connected>>,
     clients: Arc<AtomicUsize>,
 }
@@ -149,7 +179,7 @@ impl Web {
             token: new_key()?,
             player: Mutex::default(),
             remote: Mutex::default(),
-            pairing: Mutex::default(),
+            door: Mutex::default(),
             connected: Mutex::default(),
             clients: Arc::default(),
         };
@@ -159,41 +189,88 @@ impl Web {
         Ok(web)
     }
 
-    /// Creates a PIN, which replaces the previous one.
-    pub fn new_pin(&self) -> io::Result<()> {
-        let pin = Pin {
-            pin: six_digits()?,
-            until: now() + PIN_TIME,
+    /// Creates a PIN for a device that wants to connect, and returns the secret of its request.
+    pub fn ask(&self, from: IpAddr, name: &str) -> io::Result<Option<String>> {
+        let (pin, secret, now) = (six_digits()?, new_key()?, now());
+        let mut door = self.door.lock().unwrap();
+        door.did.retain(|(_, _, at)| now - at < MEMORY);
+        let is_too_much = |what: Did, most: (usize, usize)| {
+            let all = || door.did.iter().filter(|d| d.1 == what);
+            all().count() >= most.1 || all().filter(|d| d.0 == from).count() >= most.0
         };
-        *self.pairing.lock().unwrap() = Some(Pairing { pin, wrong: Vec::new() });
-        Ok(())
-    }
-
-    /// Whether this is the current PIN, which is used up then.
-    pub fn takes_pin(&self, pin: &str, from: IpAddr) -> bool {
-        let mut pairing = self.pairing.lock().unwrap();
-        let Some(now) = pairing.as_mut().filter(|p| p.pin.until > now()) else {
-            return false;
-        };
-        if now.wrong.iter().filter(|ip| **ip == from).count() >= MOST_WRONG.0 {
-            return false;
+        // Another device has to wait, so that it cannot replace the PIN that the user is entering.
+        let is_busy = door
+            .guest
+            .as_ref()
+            .is_some_and(|g| g.shown.until > now && g.from != from);
+        if is_busy
+            || is_too_much(Did::Ask, MOST_ASKED)
+            || is_too_much(Did::Fail, MOST_WRONG)
+            || is_too_much(Did::Leave, (1, usize::MAX))
+        {
+            return Ok(None);
         }
-        let is_right = is_same(pin, &now.pin.pin);
-        now.wrong.push(from);
-        if is_right || now.wrong.len() >= MOST_WRONG.1 {
-            *pairing = None;
-        }
-        is_right
-    }
-
-    pub fn devices(&self) -> Devices {
-        let pairing = self.pairing.lock().unwrap();
-        let pin = pairing.as_ref().map(|p| p.pin.clone()).filter(|p| p.until > now());
-        let connected = self.connected.lock().unwrap();
-        Devices {
+        door.did.push((from, Did::Ask, now));
+        door.last_id = now.max(door.last_id + 1);
+        let shown = Visitor {
+            id: door.last_id,
+            name: name.into(),
+            address: from.to_string(),
             pin,
-            connected: connected.iter().map(|c| c.device.clone()).collect(),
+            until: now + PIN_TIME,
+        };
+        door.guest = Some(Guest {
+            shown,
+            from,
+            secret: secret.clone(),
+        });
+        Ok(Some(secret))
+    }
+
+    /// Compares the PIN that the device with this secret sent. The right one is used up then.
+    pub fn enter(&self, secret: &str, pin: &str) -> Attempt {
+        let now = now();
+        let mut door = self.door.lock().unwrap();
+        let guest = door.guest.as_ref();
+        let Some(guest) = guest.filter(|g| g.shown.until > now && is_same(secret, &g.secret)) else {
+            return Attempt::Over;
+        };
+        let from = guest.from;
+        if is_same(pin, &guest.shown.pin) {
+            door.guest = None;
+            return Attempt::Right;
         }
+        door.did.push((from, Did::Fail, now));
+        let wrong = door.did.iter().filter(|d| d.0 == from && d.1 == Did::Fail).count();
+        if wrong < MOST_WRONG.0 {
+            return Attempt::Wrong;
+        }
+        door.guest = None;
+        Attempt::Over
+    }
+
+    /// Ends a request. The device cannot ask again for a while.
+    pub fn reject(&self, id: i64) {
+        let mut door = self.door.lock().unwrap();
+        if let Some(guest) = door.guest.take_if(|g| g.shown.id == id) {
+            door.did.push((guest.from, Did::Leave, now()));
+        }
+    }
+
+    /// The device that wants to connect
+    pub fn visitor(&self) -> Option<Visitor> {
+        let door = self.door.lock().unwrap();
+        let shown = door.guest.as_ref().map(|g| g.shown.clone());
+        shown.filter(|v| v.until > now())
+    }
+
+    pub fn devices(&self) -> Vec<Device> {
+        self.connected
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c.device.clone())
+            .collect()
     }
 
     pub fn add_device(&self, device: Device, key: String) -> io::Result<()> {
@@ -253,7 +330,7 @@ impl Web {
             return;
         }
         *remote = (None, None);
-        *self.pairing.lock().unwrap() = None;
+        self.door.lock().unwrap().guest = None;
         if let Some(port) = port {
             let is_used =
                 |e: &io::Error| matches!(e.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied);
@@ -317,7 +394,18 @@ struct Asked {
     range: Option<String>,
     key: String,
     user_agent: String,
+    host: String,
+    /// The web site that sent the request, if the browser tells it
+    origin: Option<String>,
     body: Vec<u8>,
+}
+
+impl Asked {
+    /// Whether a page of another web site sent it.
+    fn is_foreign(&self) -> bool {
+        let origin = self.origin.as_ref();
+        origin.is_some_and(|o| o.split_once("://").is_none_or(|(_, host)| host != self.host))
+    }
 }
 
 /// The first and last byte of a `Range` header, for a file of a known size.
@@ -332,8 +420,10 @@ fn range_of(header: &str, size: u64) -> Option<(u64, u64)> {
     (range.0 <= range.1).then_some(range)
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Typed {
+    request: String,
     pin: String,
 }
 
@@ -396,6 +486,8 @@ impl Client {
             range: None,
             key: String::new(),
             user_agent: String::new(),
+            host: String::new(),
+            origin: None,
             body: got.split_off(end),
         };
         let mut length = 0;
@@ -407,6 +499,8 @@ impl Client {
             match name.to_ascii_lowercase().as_str() {
                 "range" => asked.range = Some(value.into()),
                 "authorization" => asked.key = value.strip_prefix("Bearer ").unwrap_or_default().into(),
+                "host" => asked.host = value.into(),
+                "origin" => asked.origin = Some(value.into()),
                 "user-agent" => asked.user_agent = value.into(),
                 "content-length" => length = value.parse().unwrap_or(usize::MAX),
                 _ => {}
@@ -434,8 +528,10 @@ impl Client {
             403 => "Forbidden",
             404 => "Not Found",
             405 => "Method Not Allowed",
+            410 => "Gone",
             413 => "Content Too Large",
             416 => "Range Not Satisfiable",
+            429 => "Too Many Requests",
             431 => "Request Header Fields Too Large",
             _ => "Service Unavailable",
         };
@@ -486,8 +582,13 @@ impl Client {
             return self.say(404, "text/plain", b"");
         }
         if let Some(what) = path.strip_prefix("/api/") {
-            if what == "connect" && asked.method == "POST" {
-                return self.connect(&asked);
+            if asked.is_foreign() {
+                return self.json(403, &json!({ "error": "other web sites cannot use this" }));
+            }
+            match what {
+                "ask" if asked.method == "POST" => return self.ask(&asked),
+                "connect" if asked.method == "POST" => return self.connect(&asked),
+                _ => {}
             }
             let Some(token) = self.queue.device(&asked.key) else {
                 return self.json(401, &json!({ "error": "wrong key" }));
@@ -532,13 +633,25 @@ impl Client {
         }
     }
 
+    /// Shows a PIN on this computer for the device that asks.
+    fn ask(&mut self, asked: &Asked) -> io::Result<()> {
+        let from = self.client.peer_addr()?.ip();
+        match self.queue.ask_to_connect(from, &device_name(&asked.user_agent))? {
+            Some(request) => self.json(200, &json!({ "request": request })),
+            None => self.json(429, &json!({ "error": "not at the moment" })),
+        }
+    }
+
     /// Gives a key to a device that sent the PIN.
     fn connect(&mut self, asked: &Asked) -> io::Result<()> {
-        let from = self.client.peer_addr()?.ip();
-        let typed = serde_json::from_slice(&asked.body).map_or(String::new(), |t: Typed| t.pin);
-        match self.queue.connect(&typed, from, &device_name(&asked.user_agent))? {
-            Some(key) => self.json(200, &json!({ "key": key })),
-            None => self.json(403, &json!({ "error": "wrong PIN" })),
+        let typed: Typed = serde_json::from_slice(&asked.body).unwrap_or_default();
+        match self
+            .queue
+            .connect(&typed.request, &typed.pin, &device_name(&asked.user_agent))?
+        {
+            Ok(key) => self.json(200, &json!({ "key": key })),
+            Err(Attempt::Wrong) => self.json(403, &json!({ "error": "wrong PIN" })),
+            Err(_) => self.json(410, &json!({ "error": "the PIN is no longer valid" })),
         }
     }
 
@@ -742,47 +855,92 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_works_once_and_cannot_be_guessed() {
+    fn a_pin_is_for_the_device_that_asked() {
         let web = Web::new(Vec::new()).unwrap();
-        let ip = |n| IpAddr::from([192, 168, 1, n]);
-        let pin = || {
-            web.new_pin().unwrap();
-            web.devices().pin.unwrap().pin
-        };
-        assert!(!web.takes_pin("", ip(1)) && web.devices().pin.is_none());
-        let first = pin();
-        assert!(first.len() == 6 && first.bytes().all(|b| b.is_ascii_digit()));
-        assert!(!web.takes_pin("", ip(1)) && web.takes_pin(&first, ip(1)));
-        assert!(!web.takes_pin(&first, ip(1)), "it was used");
+        let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
+        let ask = |n| web.ask(ip(n), "iPhone, Safari").unwrap();
+        let pin = || web.visitor().unwrap().pin;
+        assert!(web.visitor().is_none());
+        assert_eq!(web.enter("", ""), Attempt::Over);
 
-        let second = pin();
-        assert!(!web.takes_pin("wrong", ip(1)));
-        let third = pin();
-        assert!(second == third || !web.takes_pin(&second, ip(1)), "it was replaced");
+        let phone = ask(1).unwrap();
+        let shown = web.visitor().unwrap();
+        assert!(shown.pin.len() == 6 && shown.pin.bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!((&*shown.name, &*shown.address), ("iPhone, Safari", "192.168.1.1"));
+        assert!(ask(2).is_none(), "one after the other");
+        assert_eq!(web.enter("", &pin()), Attempt::Over, "the PIN alone is useless");
+        assert_eq!(web.enter(&phone, ""), Attempt::Wrong);
+        assert_eq!(web.enter(&phone, &pin()), Attempt::Right);
+        assert_eq!(web.enter(&phone, &shown.pin), Attempt::Over, "it was used");
 
-        let pin = pin();
-        (0..MOST_WRONG.0).for_each(|_| assert!(!web.takes_pin("wrong", ip(1))));
-        assert!(!web.takes_pin(&pin, ip(1)), "too many attempts from one address");
-        assert!(web.takes_pin(&pin, ip(2)), "others can still use it");
+        let old = ask(1).unwrap();
+        let new = ask(1).unwrap();
+        assert_eq!(web.enter(&old, &pin()), Attempt::Over, "it was replaced");
+        assert_eq!(web.enter(&new, &pin()), Attempt::Right);
 
-        web.new_pin().unwrap();
-        for n in 0..MOST_WRONG.1 {
-            assert!(web.devices().pin.is_some());
-            web.takes_pin("wrong", ip(n as u8));
+        let late = ask(2).unwrap();
+        let known = pin();
+        web.door.lock().unwrap().guest.as_mut().unwrap().shown.until = now();
+        assert!(web.visitor().is_none());
+        assert_eq!(web.enter(&late, &known), Attempt::Over, "it is too old");
+    }
+
+    #[test]
+    fn a_pin_cannot_be_guessed() {
+        let web = Web::new(Vec::new()).unwrap();
+        let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
+        let ask = |n| web.ask(ip(n), "").unwrap();
+        // A new PIN does not give new attempts.
+        for n in 1..MOST_WRONG.0 {
+            assert_eq!(web.enter(&ask(1).unwrap(), "x"), Attempt::Wrong, "{n}");
         }
-        assert!(web.devices().pin.is_none(), "too many attempts from all");
+        let last = ask(1).unwrap();
+        assert_eq!(web.enter(&last, "x"), Attempt::Over);
+        assert!(web.visitor().is_none() && ask(1).is_none());
+        for n in 2..=MOST_WRONG.1 / MOST_WRONG.0 {
+            let request = ask(n).unwrap();
+            for _ in 0..MOST_WRONG.0 {
+                web.enter(&request, "x");
+            }
+        }
+        assert!(ask(99).is_none(), "too many attempts from all");
+        web.door.lock().unwrap().did.iter_mut().for_each(|d| d.2 -= MEMORY);
+        assert!(ask(1).is_some(), "after a while");
+    }
 
-        web.new_pin().unwrap();
-        let pin = {
-            let mut pairing = web.pairing.lock().unwrap();
-            let pin = &mut pairing.as_mut().unwrap().pin;
-            pin.until = now();
-            pin.pin.clone()
+    #[test]
+    fn a_rejected_device_has_to_wait() {
+        let web = Web::new(Vec::new()).unwrap();
+        let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
+        let ask = |n| web.ask(ip(n), "").unwrap();
+        let request = ask(1).unwrap();
+        let shown = web.visitor().unwrap();
+        web.reject(shown.id - 1);
+        assert!(web.visitor().is_some(), "this was another one");
+        web.reject(shown.id);
+        assert_eq!(web.enter(&request, &shown.pin), Attempt::Over);
+        assert!(ask(1).is_none() && ask(2).is_some());
+        web.reject(web.visitor().unwrap().id);
+        (0..MOST_ASKED.0).for_each(|_| assert!(ask(3).is_some()));
+        assert!(ask(3).is_none(), "too many requests");
+    }
+
+    #[test]
+    fn requests_of_other_web_sites() {
+        let asked = |origin: Option<&str>| Asked {
+            method: "POST".into(),
+            path: "/api/ask".into(),
+            range: None,
+            key: String::new(),
+            user_agent: String::new(),
+            host: "192.168.1.20:8130".into(),
+            origin: origin.map(Into::into),
+            body: Vec::new(),
         };
-        assert!(
-            web.devices().pin.is_none() && !web.takes_pin(&pin, ip(1)),
-            "it is too old"
-        );
+        assert!(!asked(None).is_foreign() && !asked(Some("http://192.168.1.20:8130")).is_foreign());
+        for other in ["https://example.org", "null", "http://192.168.1.20", ""] {
+            assert!(asked(Some(other)).is_foreign(), "{other}");
+        }
     }
 
     #[test]

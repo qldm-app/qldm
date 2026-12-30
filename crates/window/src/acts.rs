@@ -205,6 +205,7 @@ pub enum Wish {
     Video(String),
     Welcome,
     Ending,
+    Visitor,
     Connect,
 }
 

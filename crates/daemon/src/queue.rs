@@ -30,7 +30,7 @@ use crate::plan::{self, Clock, Counted, NOTICE, Pulse};
 use crate::secrets::Secrets;
 use crate::store::{Row, Sharing, Store, Want, download_folder, now};
 use crate::update::Updates;
-use crate::web::Web;
+use crate::web::{Attempt, Web};
 use crate::work::{Status, Work};
 
 type Answer<T> = Result<T, Problem>;
@@ -1421,6 +1421,7 @@ impl Queue {
             release: Box::new(self.updates.show()),
             ending: state.ending.map(|(e, _)| e),
             remote_error: self.web.remote_error(),
+            visitor: self.web.visitor().map(Box::new),
         }
     }
 
@@ -2057,34 +2058,38 @@ impl Queue {
             self.log.write(format!("no control from other devices: {why}"));
         }
         // The status contains the error.
-        self.tell_about_release();
+        self.tell_about_status();
     }
 
     pub fn web(&self) -> &Web {
         &self.web
     }
 
-    /// The devices that use the control page, with a new PIN for another one if `connect` is set.
-    pub fn devices(&self, connect: bool) -> Answer<ipc::Devices> {
-        if connect {
-            if !self.settings().remote {
-                return Err(invalid("the control from other devices is turned off"));
-            }
-            self.web.new_pin().map_err(internal)?;
-        }
-        Ok(self.web.devices())
+    /// Shows a PIN for a device that wants to connect, and returns the secret of its request.
+    pub fn ask_to_connect(&self, from: std::net::IpAddr, name: &str) -> io::Result<Option<String>> {
+        let request = self.web.ask(from, name)?;
+        self.tell_about_status();
+        Ok(request)
     }
 
     /// Connects a device that sent the PIN, and returns its key.
-    pub fn connect(&self, pin: &str, from: std::net::IpAddr, name: &str) -> io::Result<Option<String>> {
-        if !self.web.takes_pin(pin, from) {
-            return Ok(None);
+    pub fn connect(&self, request: &str, pin: &str, name: &str) -> io::Result<Result<String, Attempt>> {
+        let attempt = self.web.enter(request, pin);
+        self.tell_about_status();
+        if attempt != Attempt::Right {
+            return Ok(Err(attempt));
         }
         let key = crate::web::new_key()?;
         let hash = crate::web::hash(&key);
         let device = self.store.add_device(name, &hash)?;
         self.web.add_device(device, hash)?;
-        Ok(Some(key))
+        Ok(Ok(key))
+    }
+
+    /// Refuses a device that wants to connect.
+    pub fn reject(&self, id: i64) {
+        self.web.reject(id);
+        self.tell_about_status();
     }
 
     /// Ends the access of a device, or of all.
@@ -2170,7 +2175,7 @@ impl Queue {
         }
     }
 
-    fn tell_about_release(&self) {
+    fn tell_about_status(&self) {
         let _state = self.lock();
         self.news.lock().unwrap().note();
         self.noticed.notify_all();
@@ -2192,7 +2197,7 @@ impl Queue {
     }
 
     fn look_for_release(&self, asked: bool) {
-        if let Err(e) = self.updates.look(asked, &|| self.tell_about_release()) {
+        if let Err(e) = self.updates.look(asked, &|| self.tell_about_status()) {
             self.log.write(format!("update check failed: {e}"));
         }
     }
@@ -2210,7 +2215,7 @@ impl Queue {
         }
         let queue = self.clone();
         std::thread::spawn(move || {
-            if let Err(e) = queue.updates.install(&|| queue.tell_about_release()) {
+            if let Err(e) = queue.updates.install(&|| queue.tell_about_status()) {
                 queue.log.write(format!("update failed: {e}"));
             }
         });

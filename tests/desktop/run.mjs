@@ -1286,25 +1286,48 @@ async function run(group) {
         await go("Downloads");
       },
       async "another device connects with a PIN"() {
-        await go("Settings");
-        await w.click("Other devices", { role: "TabItem" });
+        const settings = async () => {
+          await go("Settings");
+          await w.click("Other devices", { role: "TabItem" });
+        };
+        await settings();
         await w.click("Control from other devices");
-        await w.click("Connect a device", { role: "Button" });
-        const pin = (await w.wait(/^PIN: \d{6}$/)).name.slice(5);
-        await picture("devices");
         const shown = (await w.wait(/^http:\/\/[\d.]+:\d+$/)).name;
+        await picture("devices");
         const at = `http://127.0.0.1:${new URL(shown).port}/api`;
-        const connect = (pin) => fetch(`${at}/connect`, { method: "POST", body: JSON.stringify({ pin }), headers: { "user-agent": "Mozilla/5.0 (iPhone) Safari/604.1" } });
+        const send = async (what, order) => {
+          const headers = { "user-agent": "Mozilla/5.0 (iPhone) Safari/604.1" };
+          const answer = await fetch(`${at}/${what}`, { method: "POST", body: JSON.stringify(order), headers });
+          return { status: answer.status, ...(await answer.json()) };
+        };
         const list = async (key) => (await fetch(`${at}/list`, { headers: { authorization: `Bearer ${key}` } })).status;
-        same([(await fetch(`${at}/list`)).status, (await connect(pin === "123456" ? "654321" : "123456")).status], [401, 403]);
-        const { key } = await (await connect(pin)).json();
-        same([await list(key), (await connect(pin)).status], [200, 403]);
-        await w.wait("Connect a device", "Button");
+        same(await list(""), 401);
+        // The PIN is shown without the main window, too.
+        await w.close();
+        await closed();
+        const { request } = await send("ask", {});
+        let v = await opened("Connect a device");
+        await v.wait("iPhone, Safari (127.0.0.1)");
+        const pin = (await v.wait(/^PIN: \d{6}$/)).name.slice(5);
+        await picture("visitor", v);
+        same((await send("connect", { request, pin: pin === "123456" ? "654321" : "123456" })).status, 403);
+        same((await send("connect", { request: "", pin })).status, 410);
+        const { key } = await send("connect", { request, pin });
+        same([await list(key), (await send("connect", { request, pin })).status], [200, 410]);
+        await closed("Connect a device");
+        same(await start(place).ended, 0);
+        await attach();
+        await settings();
         await w.click(/^Disconnect.*iPhone, Safari/, { role: "Button" });
         await w.wait("No devices are connected.");
         same(await list(key), 401);
+        same((await send("ask", {})).status, 200);
+        v = await opened("Connect a device");
+        await v.click("Reject", { role: "Button" });
+        await closed("Connect a device");
+        same((await send("ask", {})).status, 429);
         await w.click("Control from other devices");
-        await w.gone("Connect a device", "Button");
+        await w.gone(shown);
         await go("Downloads");
       },
     },

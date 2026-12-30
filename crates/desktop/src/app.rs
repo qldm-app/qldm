@@ -59,6 +59,10 @@ pub struct App {
     pub ended: bool,
     /// The computer is about to be switched off.
     ending: bool,
+    /// The last device that wanted to connect
+    visitor: i64,
+    /// Whether its PIN has to be shown
+    has_visitor: bool,
     first: Option<Order>,
     tray: Option<Tray>,
     watcher: Watcher,
@@ -185,6 +189,8 @@ impl App {
             again: None,
             ended: false,
             ending: false,
+            visitor: 0,
+            has_visitor: false,
             first: Some(order),
             tray: None,
             watcher: Watcher::default(),
@@ -222,14 +228,18 @@ impl App {
 
     pub fn ask(&mut self, id: Option<i64>) {
         self.questions.extend(id);
-        let wait = self.questions.is_empty()
+        let is_empty = self.questions.is_empty() && !self.has_visitor;
+        let wait = is_empty
             || (self.prefs().quiet_in_full_screen && places::is_screen_taken() && !places::is_browser_in_front());
         if !wait {
+            if std::mem::take(&mut self.has_visitor) {
+                self.show(Order::Visitor);
+            }
             for id in std::mem::take(&mut self.questions) {
                 self.show(Order::Place(id));
             }
         }
-        self.again = (!self.questions.is_empty()).then(|| Instant::now() + Duration::from_secs(3));
+        self.again = (wait && !is_empty).then(|| Instant::now() + Duration::from_secs(3));
     }
 
     fn closed(&mut self) {
@@ -327,6 +337,15 @@ impl App {
                     && ending
                 {
                     self.show(Order::Ending);
+                }
+                let visitor = changes.status.as_ref().map(|s| s.visitor.as_ref().map(|v| v.id));
+                match visitor {
+                    Some(Some(id)) if id != self.visitor => {
+                        (self.visitor, self.has_visitor) = (id, true);
+                        self.ask(None);
+                    }
+                    Some(None) => self.has_visitor = false,
+                    _ => {}
                 }
                 for note in self.watcher.notes(&changes, &prefs, looking) {
                     self.notify(&note, &prefs);

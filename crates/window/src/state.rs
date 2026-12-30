@@ -28,6 +28,7 @@ pub struct State {
     /// The computer is about to be switched off.
     /// Why other devices cannot connect
     pub remote_error: Option<String>,
+    pub visitor: Option<Box<qldm_ipc::Visitor>>,
     pub ending: Option<qldm_ipc::plan::Ending>,
     pub pieces: HashMap<i64, Vec<Piece>>,
     pub missing: HashSet<i64>,
@@ -114,6 +115,7 @@ impl State {
             self.release = *status.release;
             self.ending = status.ending;
             self.remote_error = status.remote_error;
+            self.visitor = status.visitor;
         }
         self.live = Live::Yes;
         self.give_colours();

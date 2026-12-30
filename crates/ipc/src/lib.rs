@@ -140,10 +140,11 @@ pub enum Request {
         #[serde(default)]
         file: Option<usize>,
     },
-    /// The devices that control this computer. `connect` creates a PIN for another one.
-    Devices {
-        #[serde(default)]
-        connect: bool,
+    /// The devices that control this computer.
+    Devices,
+    /// Refuses the device that wants to connect, see `Status::visitor`.
+    Reject {
+        id: i64,
     },
     /// Ends the access of a device, or of all without `id`.
     Disconnect {
@@ -635,17 +636,13 @@ pub struct Exception {
     pub dir: Option<PathBuf>,
 }
 
-/// The devices that control this computer, and the PIN for another one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Devices {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pin: Option<Pin>,
-    pub connected: Vec<Device>,
-}
-
-/// Connects one device.
+/// A device that wants to control this computer. It needs the PIN, which only this computer shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Pin {
+pub struct Visitor {
+    pub id: i64,
+    /// System and browser, empty if they are unknown
+    pub name: String,
+    pub address: String,
     pub pin: String,
     pub until: i64,
 }
@@ -895,6 +892,8 @@ pub struct Status {
     /// Why other devices cannot connect
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visitor: Option<Box<Visitor>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -941,7 +940,7 @@ pub enum Reply {
     History(Vec<Event>),
     Leftovers(Vec<Leftover>),
     Adapters(Vec<Adapter>),
-    Devices(Devices),
+    Devices(Vec<Device>),
     Settings(Box<Settings>),
     Components(Vec<video::Component>),
     Found(Box<video::Found>),

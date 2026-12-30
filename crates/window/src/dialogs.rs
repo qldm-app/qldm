@@ -13,6 +13,7 @@ use crate::several::Several;
 use crate::small::Small;
 use crate::store::Store;
 use crate::video::Video;
+use crate::visitor::Visitor;
 use crate::welcome::Welcome;
 
 pub type Close = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -73,6 +74,7 @@ pub fn open(wish: &Wish, store: Entity<Store>, window: &mut Window, cx: &mut App
         )),
         Wish::Welcome => Some(shown::<Closed, _>(cx.new(|cx| Welcome::new(store, window, cx)))),
         Wish::Ending => Some(shown::<Closed, _>(cx.new(|cx| Ending::new(store, window, cx)))),
+        Wish::Visitor => Some(shown::<Closed, _>(cx.new(|cx| Visitor::new(store, window, cx)))),
         Wish::Connect => Some(shown::<Closed, _>(cx.new(|cx| Connect::new(store, window, cx)))),
         Wish::Video(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Video::new(store, link.clone(), window, cx)),

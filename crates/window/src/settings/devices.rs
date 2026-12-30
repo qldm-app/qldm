@@ -67,15 +67,9 @@ fn code(text: &str, module: f32) -> Option<impl IntoElement + use<>> {
     )
 }
 
-/// `482913` becomes `482 913`.
-fn spaced(pin: &str) -> String {
-    let (first, rest) = pin.split_at_checked(3).unwrap_or((pin, ""));
-    format!("{first} {rest}")
-}
-
 impl SettingsPage {
-    pub(super) fn ask_for_devices(&self, request: Request, cx: &mut Context<Self>) {
-        let answer = self.store.read(cx).call(request, cx);
+    pub(super) fn ask_for_devices(&self, cx: &mut Context<Self>) {
+        let answer = self.store.read(cx).call(Request::Devices, cx);
         cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
             let answer = answer.await;
             let _ = this.update(cx, |this: &mut Self, cx| match answer {
@@ -93,14 +87,13 @@ impl SettingsPage {
     fn disconnect(&self, id: Option<i64>, cx: &mut Context<Self>) {
         let store = self.store.clone();
         store.update(cx, |s, cx| s.tell(Request::Disconnect { id }, cx));
-        self.ask_for_devices(Request::Devices { connect: false }, cx);
+        self.ask_for_devices(cx);
     }
 
-    /// The QR code and the PIN for a device.
-    fn invitation(&self, pin: &str, address: &str, port: u16, cx: &mut Context<Self>) -> AnyElement {
+    /// The QR code with the address. It gives no access.
+    fn invitation(&self, address: &str, port: u16, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx).clone();
-        let shown = format!("http://{address}:{port}");
-        let link = format!("{shown}/#{pin}");
+        let link = format!("http://{address}:{port}");
         let copy = link.clone();
         let to = self.store.clone();
         let copy = Button::new("copy-remote", t!("Copy link")).on_click(move |_, _, cx| {
@@ -126,10 +119,14 @@ impl SettingsPage {
             ))
             .child(step(
                 "2",
-                t!("Scan the code with its camera, or open the address in its browser and enter the PIN."),
+                t!("Scan the code with its camera, or open the address in its browser."),
+            ))
+            .child(step(
+                "3",
+                t!("Select Connect on the device, and enter the PIN that this computer then shows."),
             ))
             .when(cfg!(windows), |d| {
-                d.child(step("3", t!("If Windows asks, allow access for private networks.")))
+                d.child(step("4", t!("If Windows asks, allow access for private networks.")))
             })
             .child(
                 div()
@@ -137,18 +134,12 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(18.))
                     .pt(px(4.))
-                    .child(
-                        div()
-                            .read_as(t!("PIN: {pin}"))
-                            .title(28.)
-                            .child(SharedString::from(spaced(pin))),
-                    )
-                    .child(div().min_w_0().text_color(l.dim).says(shown)),
+                    .child(copy)
+                    .child(div().min_w_0().says(link.clone())),
             )
             .child(div().text_color(l.dim).says(t!(
-                "The code and the PIN are valid for five minutes and connect one device."
-            )))
-            .child(div().row().child(copy));
+                "The code contains only the address. Without a PIN, a device sees nothing."
+            )));
         div()
             .row()
             .items_center()
@@ -191,23 +182,12 @@ impl SettingsPage {
             );
         }
         let addresses = reachable(&self.adapters);
-        match (self.chosen_address(&addresses), self.devices.pin.clone()) {
-            (None, _) => all.push(words(t!("This computer is not connected to a local network."), cx)),
-            (Some(address), Some(pin)) => all.push(self.invitation(&pin.pin, &address, s.remote_port, cx)),
-            (Some(_), None) => {
-                let connect = Button::new("connect", t!("Connect a device")).key().on_click(
-                    cx.listener(|this, _, _, cx| this.ask_for_devices(Request::Devices { connect: true }, cx)),
-                );
-                all.push(line(
-                    t!("New device"),
-                    t!("Shows a QR code and a PIN that connect one device."),
-                    connect,
-                    cx,
-                ));
-            }
-        }
+        all.push(match self.chosen_address(&addresses) {
+            None => words(t!("This computer is not connected to a local network."), cx),
+            Some(address) => self.invitation(&address, s.remote_port, cx),
+        });
         all.push(group(t!("Connected devices"), cx));
-        let connected = self.devices.connected.clone();
+        let connected = self.devices.clone();
         if connected.is_empty() {
             all.push(words(t!("No devices are connected."), cx));
         }

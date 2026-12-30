@@ -46,6 +46,7 @@ mod system;
 mod table;
 mod text;
 mod video;
+mod visitor;
 mod welcome;
 
 use std::process::ExitCode;
@@ -232,6 +233,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--links" => orders.push(Order::Links("https://example.org/coast".into())),
             "--images" => orders.push(Order::Images("https://example.org/coast".into())),
             "--ending" => orders.push(Order::Ending),
+            "--visitor" => orders.push(Order::Visitor),
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),
             "--network" => start.section = Some(settings::Section::Network),

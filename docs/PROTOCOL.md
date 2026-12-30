@@ -71,7 +71,7 @@ methods return `unknown_method`.
 
 | Method | Parameters | Response |
 |---|---|---|
-| `status` | – | `status`. `ending` contains `what` and `at` before the computer is switched off, `remote_error` the reason why other devices cannot connect |
+| `status` | – | `status`. `ending` contains `what` and `at` before the computer is switched off, `remote_error` the reason why other devices cannot connect, `visitor` the device that wants to connect: `id`, `name`, `address`, `pin`, `until` |
 | `shutdown` | – | `done`. Saves all downloads and stops the service |
 | `add` | See [Downloads](#downloads) | `download` |
 | `assign` | `ids`; optional `queue`, `then` (`nothing`, `open`, `sleep`, `hibernate`, `shut_down`) | `done` |
@@ -87,7 +87,8 @@ methods return `unknown_method`.
 | `links` | `url`; optional `referer`, `user_agent`, `cookie` | `links`: list of `url`, `text` and `picture` (shown as an image on the page) |
 | `feed` | `id`; optional `again` to read it from the server | `feed`: `title`, `items`, `read_at`, `error` |
 | `take_items` | `id` of the feed, `urls` of the items | `done`. Downloads the items |
-| `devices` | optional `connect` | `devices`: the `connected` devices with `id`, `name`, `added_at` and `seen_at`, and the current `pin` with `until`. `connect` creates a new PIN |
+| `devices` | – | `devices`: the connected devices with `id`, `name`, `added_at` and `seen_at` |
+| `reject` | `id` of the `visitor` in `status` | `done`. Refuses a device that wants to connect |
 | `disconnect` | optional `id` | `done`. Ends the access of a device, or of all without `id` |
 | `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |
 | `export` | `path`; optional `prefs` (any JSON) | `count`: number of downloads in the file |

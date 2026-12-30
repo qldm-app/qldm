@@ -34,10 +34,6 @@ async function loadTexts() {
   }
 }
 
-// The address in the QR code contains the PIN behind the #.
-let scanned = /^#\d{6}$/.test(location.hash) ? location.hash.slice(1) : null;
-if (location.hash) history.replaceState(null, "", "/");
-
 async function ask(what, order) {
   const headers = { authorization: `Bearer ${localStorage.getItem("key") ?? ""}` };
   const answer = await fetch(`/api/${what}`, order ? { method: "POST", headers, body: JSON.stringify(order) } : { headers });
@@ -231,23 +227,48 @@ $("open").onclick = () => ((onlyDone = false), draw());
 $("done").onclick = () => ((onlyDone = true), draw());
 $("limit").onchange = () => (send("limit", { limit: Number($("limit").value) }), $("limit").blur());
 
-/** Sends the PIN and keeps the key that this device receives for it. */
-async function connect(pin) {
-  $("wrong").hidden = true;
-  try {
-    localStorage.setItem("key", (await ask("connect", { pin })).key);
-    $("pin").value = "";
-  } catch (e) {
-    if (e.status !== 403) return void say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
-    $("wrong").hidden = false;
-    $("pin").select();
-  }
-  await refresh();
+/** The request to connect. The computer shows a PIN for it. */
+let request = null;
+
+/** Shows the form for the PIN of a request, or the button to ask for one. */
+function begin(asked = null, trouble = "") {
+  request = asked;
+  $("pin").hidden = $("back").hidden = !asked;
+  $("pin").value = "";
+  $("connect").querySelector("label").textContent = asked ? t("Enter the PIN that the computer shows.") : t("Select Connect. The computer then shows a PIN for this device.");
+  complain(trouble);
+  if (asked) $("pin").focus();
 }
-$("connect").onsubmit = (e) => {
+
+function complain(text) {
+  $("wrong").textContent = text;
+  $("wrong").hidden = !text;
+}
+
+/** Asks for a PIN, or sends it and keeps the key that this device receives. */
+async function connect() {
+  try {
+    if (!request) return begin((await ask("ask", {})).request);
+    const pin = $("pin").value.replace(/\D/g, "");
+    localStorage.setItem("key", (await ask("connect", { request, pin })).key);
+    begin();
+    await refresh();
+  } catch (e) {
+    if (e.status === 429) begin(null, t("The computer does not accept requests from this device at the moment. Try again later."));
+    else if (e.status === 410) begin(null, t("The PIN is no longer valid. Select Connect to get a new one."));
+    else if (e.status === 403) complain(t("The PIN is wrong.")), $("pin").select();
+    else say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
+  }
+}
+$("connect").onsubmit = async (e) => {
   e.preventDefault();
-  connect($("pin").value.replace(/\D/g, ""));
+  const go = $("connect").querySelector(".key");
+  if (go.disabled) return;
+  go.disabled = true;
+  await connect();
+  go.disabled = false;
 };
+$("back").onclick = () => begin();
 
 let next;
 async function refresh() {
@@ -257,20 +278,16 @@ async function refresh() {
     shown = await ask("list");
     $("main").hidden = $("limit").hidden = false;
     $("connect").hidden = true;
-    scanned = null;
     draw();
   } catch (e) {
     wait = 4000;
     if (e.status === 401) {
-      const pin = scanned;
-      scanned = null;
-      if (pin) return void connect(pin);
       $("main").hidden = $("limit").hidden = true;
       $("speed").textContent = "";
       close();
       if ($("connect").hidden) {
         $("connect").hidden = false;
-        $("pin").focus();
+        begin();
       }
     } else say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
   }
@@ -286,8 +303,7 @@ loadTexts().then(() => {
   $("open").textContent = t("Active");
   $("done").textContent = t("Completed");
   $("connect").querySelector("h2").textContent = t("Connect this device");
-  $("connect").querySelector("label").textContent = t("On the computer, open Settings → Other devices in QLDM and select Connect a device. Enter the PIN shown there.");
-  $("wrong").textContent = t("The PIN is wrong or no longer valid.");
-  $("connect").querySelector("button").textContent = t("Connect");
+  $("back").textContent = t("Cancel");
+  $("connect").querySelector(".key").textContent = t("Connect");
   refresh();
 });

@@ -64,6 +64,8 @@ pub struct Desk {
     away: bool,
     asked: Option<AnyWindowHandle>,
     asking: bool,
+    /// The window with the PIN for another device
+    visitor: Option<AnyWindowHandle>,
     queue: VecDeque<(i64, bool)>,
     from: Option<(i32, i32)>,
     capsule: Option<(AnyWindowHandle, Entity<Capsule>)>,
@@ -122,6 +124,7 @@ impl Desk {
                 away: false,
                 asked: None,
                 asking: false,
+                visitor: None,
                 queue: VecDeque::new(),
                 from: None,
                 capsule: None,
@@ -187,8 +190,13 @@ impl Desk {
                     self.capsule(ids, cx);
                 }
             }
-            Order::Ending if self.store.read(cx).state.ending.is_some() => self.alone(Wish::Ending, cx),
-            Order::Ending => self.ending(cx),
+            Order::Ending => self.announce(Wish::Ending, cx),
+            Order::Visitor => match self.visitor {
+                Some(open) => cx.defer(move |cx| {
+                    let _ = open.update(cx, |_, window, _| window.activate_window());
+                }),
+                None => self.announce(Wish::Visitor, cx),
+            },
             Order::Panel(x, y) => self.panel(x, y, cx),
         }
         self.mini(cx);
@@ -389,19 +397,25 @@ impl Desk {
         .detach();
     }
 
-    /// The order can arrive before the news from the daemon.
-    fn ending(&mut self, cx: &mut Context<Self>) {
+    /// Shows something from the status. The order can arrive before the news from the daemon.
+    fn announce(&mut self, wish: Wish, cx: &mut Context<Self>) {
         self.opening += 1;
         let got = self.store.read(cx).call(Request::Status, cx);
         cx.spawn(async move |desk, cx: &mut AsyncApp| {
             let got = got.await;
             let _ = desk.update(cx, |desk: &mut Desk, cx| {
                 desk.opening -= 1;
-                if let Ok(Reply::Status(status)) = got
-                    && status.ending.is_some()
-                {
-                    desk.store.update(cx, |s, _| s.state.ending = status.ending);
-                    desk.alone(Wish::Ending, cx);
+                if let Ok(Reply::Status(status)) = got {
+                    let is_there = match wish {
+                        Wish::Visitor => status.visitor.is_some() && desk.visitor.is_none(),
+                        _ => status.ending.is_some(),
+                    };
+                    desk.store.update(cx, |s, _| {
+                        (s.state.ending, s.state.visitor) = (status.ending, status.visitor);
+                    });
+                    if is_there {
+                        desk.alone(wish, cx);
+                    }
                 }
                 desk.look_whether_empty(cx);
             });
@@ -512,7 +526,8 @@ impl Desk {
     }
 
     fn alone(&mut self, wish: Wish, cx: &mut Context<Self>) {
-        self.asking = true;
+        let is_visitor = matches!(wish, Wish::Visitor);
+        self.asking |= !is_visitor;
         let store = self.store.clone();
         let (title, height) = match &wish {
             Wish::Video(_) => (t!("Video"), 250.),
@@ -520,6 +535,7 @@ impl Desk {
             Wish::Images(_) => (t!("Images"), 560.),
             Wish::Archive(_) => (t!("Contents"), 560.),
             Wish::Ending => (t!("Shut down"), 250.),
+            Wish::Visitor => (t!("Connect a device"), 300.),
             Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),
             _ => (t!("Download file"), 500.),
         };
@@ -534,8 +550,10 @@ impl Desk {
         cx.spawn(async move |desk, cx: &mut AsyncApp| {
             let opened = opened.await;
             let _ = desk.update(cx, |desk: &mut Desk, cx| {
-                (desk.opening, desk.asking) = (desk.opening - 1, false);
+                desk.opening -= 1;
+                desk.asking &= is_visitor;
                 match opened {
+                    Ok(window) if is_visitor => desk.visitor = Some(window.into()),
                     Ok(window) => desk.asked = Some(window.into()),
                     Err(e) => qldm_system::log::note(&format!("confirmation window error: {e}")),
                 }
@@ -647,6 +665,9 @@ impl Desk {
             self.asked = None;
             self.next(cx);
         }
+        if self.visitor.is_some_and(|w| w.window_id() == id) {
+            self.visitor = None;
+        }
         if self.capsule.as_ref().is_some_and(|(w, _)| w.window_id() == id) {
             self.capsule = None;
         }
@@ -664,7 +685,7 @@ impl Desk {
     fn see(&self, cx: &mut Context<Self>) {
         let small = self.capsule.is_some() || self.panel.is_some() || !self.ones.is_empty();
         let main = matches!(self.main, Place::Open(_));
-        let eyes = match small || self.asked.is_some() || (main && !self.away) {
+        let eyes = match small || self.asked.is_some() || self.visitor.is_some() || (main && !self.away) {
             true => Eyes::Open,
             false if main || self.mini.is_some() => Eyes::Away,
             false => Eyes::None,
@@ -676,7 +697,9 @@ impl Desk {
     }
 
     fn look_whether_empty(&mut self, cx: &mut Context<Self>) {
-        let nothing = |d: &Desk| d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none();
+        let nothing = |d: &Desk| {
+            d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none() && d.visitor.is_none()
+        };
         let empty = move |d: &Desk| {
             nothing(d) && d.panel.is_none() && d.mini.is_none() && d.ones.is_empty() && matches!(d.main, Place::Closed)
         };

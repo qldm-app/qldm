@@ -35,9 +35,10 @@
 <form id="connect" hidden>
   <h2></h2>
   <label for="pin"></label>
-  <input id="pin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+  <input id="pin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" hidden>
   <p id="wrong" role="alert" hidden></p>
   <button class="key"></button>
+  <button id="back" type="button" hidden></button>
 </form>
 
 <p id="note" role="status" hidden></p>
