@@ -5,8 +5,8 @@
 <h1 align="center">QaisLaib Download Manager (QLDM)</h1>
 
 <p align="center">
-  A free and open-source download manager for Windows and Linux, written in Rust.<br>
-  Files, videos, playlists and torrents, with browser integration and resumable downloads.
+  <b>One free and open-source program for files, videos, playlists, torrents and feeds.</b><br>
+  For Windows and Linux, written in Rust. No account, no ads, no tracking.
 </p>
 
 <p align="center">
@@ -26,9 +26,9 @@
 </p>
 
 <p align="center">
+  <a href="#at-a-glance">At a glance</a> ·
   <a href="#features">Features</a> ·
   <a href="#comparison-with-internet-download-manager">Comparison</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#limitations">Limitations</a> ·
@@ -46,35 +46,224 @@
 > [releases](../../releases) of this repository and compare the file with `SHA256SUMS.txt`:
 > `Get-FileHash QLDM-<version>-setup.exe`
 
+## At a glance
+
+![Main window with the list of downloads, their progress, speed and server](docs/images/dark.webp)
+
+<table>
+<tr>
+<td width="33%" valign="top"><b><a href="#fast-and-resumable-downloads">Up to 16 connections per file</a></b><br>Added automatically as long as the speed increases</td>
+<td width="33%" valign="top"><b><a href="#fast-and-resumable-downloads">Resumes after interruptions</a></b><br>Pauses, crashes, restarts and expired links</td>
+<td width="33%" valign="top"><b><a href="#videos-and-music">A button on videos</a></b><br>Quality, audio language and subtitles</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><b><a href="#parts-and-chapters">Parts of videos</a></b><br>From one time to another, or chapter by chapter</td>
+<td width="33%" valign="top"><b><a href="#playlists-and-series">Playlists and seasons</a></b><br>With folders and numbered files</td>
+<td width="33%" valign="top"><b><a href="#torrents">Torrents</a></b><br>Optionally only while a VPN is connected</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><b><a href="#control-from-a-phone">Control from a phone</a></b><br>Connected with a QR code and a one-time PIN</td>
+<td width="33%" valign="top"><b><a href="#queues-schedule-and-automation">Queues and schedule</a></b><br>Shuts the computer down when all is completed</td>
+<td width="33%" valign="top"><b><a href="#whole-pages-and-feeds">Links, images and feeds</a></b><br>Everything on a page, and new podcast episodes</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><b><a href="#fast-and-resumable-downloads">Several servers at once</a></b><br>Mirrors, FTP and single files from ZIP archives</td>
+<td width="33%" valign="top"><b><a href="#appearance">Themes and glass</a></b><br>Five themes, eight accent colors, 14 languages</td>
+<td width="33%" valign="top"><b><a href="#security-and-privacy">Private by design</a></b><br>Signed updates and encrypted sign-ins</td>
+</tr>
+</table>
+
 ## Features
 
-| Feature | Description |
-|---|---|
-| **Multi-connection downloads** | Up to 16 connections per file, added automatically as long as the speed increases (up to 32 if set manually) |
-| **Pause and resume** | Also after a crash, a restart or an expired link. Resumed parts are compared with the server |
-| **Source page** | Right-click a download to open the page it comes from, also after it is completed |
-| **Expired links** | Start the download again in the browser, and QLDM continues it with the new link if the file is the same |
-| **Browser integration** | Takes over downloads from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in |
-| **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
-| **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
-| **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN-only mode and SOCKS5 proxy |
-| **Parts of videos** | Downloads a part between two times or single chapters. Adds chapters, cover and artist to the file |
-| **Queues and schedule** | Several queues, times for each queue and for speed limits, priorities, categories and automatic retries. Sleep, hibernate or shut down when all downloads are completed |
-| **Playback during the download** | Opens videos and music in a player while they are still downloading |
-| **Pages and feeds** | Lists all links or images on a page, expands numbered links such as `photo[001-120].jpg`, and downloads new items of podcasts, video channels and torrent feeds |
-| **Archives** | Shows the contents of ZIP archives on a server and downloads single files from them |
-| **Mirrors and FTP** | Downloads a file from several servers at the same time, and from FTP servers |
-| **Control from a phone** | Any browser in the same network can show, add and pause downloads after it was connected with a one-time PIN that the computer shows |
-| **Rules and proxy** | Folder, queue, connections and speed limit per site. HTTP or SOCKS5 proxy for all downloads |
-| **Statistics** | Downloaded amounts by day, site and file type. Stored only on the computer |
-| **Backup** | Export and import of settings and list. Links can also be imported from text files and from IDM |
-| **Confirmation** | Asks for the file name and folder while the download is already running. Configurable per site and file type. Canceled downloads can be restored for ten minutes |
-| **Notices** | Reports files that were already downloaded, and web pages sent instead of a file. Silent in full-screen mode |
-| **Security** | SHA-256 checksums, signed updates, cookies and passwords stored encrypted and deleted after the download. Only your user account can access the download service |
-| **Privacy** | No account, ads or tracking |
-| **Written in Rust** | The download engine, background service and interface are native programs, without an embedded browser |
-| **Languages** | Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish and Urdu. More are planned |
-| **Interface** | Table or list, a window for each download, five themes with accent colors, adjustable glass effect, search field with commands, tray window, mini window, keyboard shortcuts and command line |
+- [Fast and resumable downloads](#fast-and-resumable-downloads)
+- [Browser integration](#browser-integration)
+- [Videos and music](#videos-and-music): [parts and chapters](#parts-and-chapters), [playlists and series](#playlists-and-series)
+- [Torrents](#torrents)
+- [Control from a phone](#control-from-a-phone)
+- [Whole pages and feeds](#whole-pages-and-feeds)
+- [Queues, schedule and automation](#queues-schedule-and-automation)
+- [Managing downloads](#managing-downloads)
+- [Network and statistics](#network-and-statistics)
+- [Appearance](#appearance)
+- [Security and privacy](#security-and-privacy)
+
+### Fast and resumable downloads
+
+| Every connection, with its server and country | Speed of the last minutes |
+|:---:|:---:|
+| <img src="docs/images/download.webp" alt="Window of a download with a table of its connections to two servers" width="430"> | <img src="docs/images/speed.webp" alt="Window of a download with a graph of its speed" width="430"> |
+
+- **Up to 16 connections per file**, added automatically as long as the speed increases, or up to 32 if set manually. A connection that finishes its part helps with the slowest one.
+- **Pause and resume**, also after a crash or a restart of the computer. The end of each part is compared with the server before it continues.
+- **Expired links:** start the download again in the browser, and QLDM continues it with the new link if the file is the same.
+- **Mirrors:** one file from several servers at the same time. QLDM compares the files before it uses a mirror.
+- **FTP servers**, also with a user name and password.
+- **ZIP archives:** shows the files in an archive on a server and downloads only those you select.
+- **Playback during the download:** opens videos, music and pictures while they are still downloading.
+- **Automatic retries** after connection errors, with an increasing delay.
+- **SHA-256 checksums** to verify a file.
+- **Notices** if a file was already downloaded, or if a server sends a web page instead of the file.
+
+### Browser integration
+
+![Button "Download this video" on a video in the browser, with a choice of quality, audio, name and folder](docs/images/browser.webp)
+
+- **Takes over downloads** from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in.
+- **Button on videos** in the web page, in the theme and accent color of the application. It can be turned off for single sites.
+- **You decide what is taken over:** exclude sites, set a minimum file size, or hold <kbd>Alt</kbd> while clicking to download with the browser.
+- **Menu commands** for a link, selected links, all links, all images and all videos of a page.
+- **Popup** with the videos found on the page, the active downloads and the recent activity.
+- **Falls back to the browser** if QLDM cannot download the same file. Private windows are left alone.
+
+### Videos and music
+
+- **Qualities** as offered by the site, with their format and size. *All formats* lists every single one.
+- **MP4, MKV, WebM, MP3, M4A and Opus**, as video or audio only.
+- **Audio language and subtitles** of your choice.
+- **HLS and DASH streams**, and the sites supported by yt-dlp, which is included.
+- **Chapters, cover and artist** are added to the files.
+
+#### Parts and chapters
+
+<img align="right" src="docs/images/parts.webp" alt="Video window with the choice between the whole video, a selected time, each chapter as a file, and single chapters" width="330">
+
+Instead of the whole video, you can download:
+
+- **Selected time:** only the part between two times, such as `1:20` and `3:45`.
+- **One chapter** from the list of chapters.
+- **Each chapter as a file**, for concerts, lectures and audiobooks.
+
+Only the data of the selected part is downloaded, as far as the site allows it. Videos are cut at the nearest key frame before the start, without re-encoding.
+
+<br clear="right">
+
+#### Playlists and series
+
+<img align="right" src="docs/images/series.webp" alt="Playlist window with a selection by season" width="330">
+
+- **Entire playlists** with up to 1,000 videos.
+- **Select** single videos, a season, a range such as `1-20, 25`, or by search.
+- **Quality and subtitles** for all selected videos at once.
+- **Folders** for the playlist and for each season.
+- **Numbered files** such as `01 - Title.mp4` or `S01E03 - Title.mp4`.
+- **Already downloaded** videos are marked and not selected.
+- **One row** in the list with the total progress, which can be expanded.
+
+<br clear="right">
+
+### Torrents
+
+<img align="right" src="docs/images/torrent.webp" alt="Torrent window with file selection" width="330">
+
+- **Magnet links and `.torrent` files** in the same list as all other downloads.
+- **File selection** before the download starts.
+- **Only with VPN:** torrents wait until your VPN is connected, stop when it is disconnected, and never switch to the normal connection. This is optional.
+- **SOCKS5 proxy**, or a fixed network adapter.
+- **Encrypted connections** where the peers support them.
+- **Details:** seeders, leechers, trackers, and every connected peer with its client and speeds.
+- **Seeding** up to a ratio that you set, with an upload limit.
+- **Default app** for magnet links and `.torrent` files, if you want.
+
+<br clear="right">
+
+### Control from a phone
+
+![The computer shows a PIN for a phone that wants to connect, and the phone shows the downloads](docs/images/phone.webp)
+
+1. Turn on *Control from other devices* and scan the QR code with a phone or tablet in the same network. No app is required, only its browser.
+2. Select *Connect* on the phone. The computer shows which device is asking, and a PIN.
+3. Enter the PIN. The device stays connected until you disconnect it.
+
+From the phone you can **add links and videos, pause, resume and remove downloads, change the speed limit, play files, and save completed files to the phone**.
+
+The QR code contains only the address and gives no access by itself. Each PIN works once, for five minutes, and only for the device that asked. Unknown devices can be rejected, and each connected device can be
+disconnected separately.
+
+<p align="center"><img src="docs/images/devices.webp" alt="Settings with the QR code and the connected devices" width="640"></p>
+
+### Whole pages and feeds
+
+| All links of a page | All images of a page |
+|:---:|:---:|
+| <img src="docs/images/links.webp" alt="List of the links on a web page with filters by type" width="330"> | <img src="docs/images/images.webp" alt="List of the images on a web page" width="330"> |
+
+- **Links and images of a page** in a list with filters by type and name. Images are listed in the largest size that the page offers.
+- **Numbered links:** `photo[001-120].jpg` adds 120 downloads.
+- **RSS and Atom feeds:** podcasts, video channels and torrent feeds are read every 30 minutes, and new items are downloaded automatically if you want. Words in the title include or exclude items.
+
+![Page with two feeds and the episodes of a podcast](docs/images/feeds.webp)
+
+### Queues, schedule and automation
+
+| Queues | Schedule |
+|:---:|:---:|
+| <img src="docs/images/queues.webp" alt="Two queues with their downloads and the number of simultaneous downloads" width="430"> | <img src="docs/images/schedule.webp" alt="Times of the week for queues and speed limits" width="430"> |
+
+- **Several queues**, each with its own number of simultaneous downloads. Change the order by dragging.
+- **Schedule** for the days and times of the week, for queues and for speed limits.
+- **When completed:** open the file, or let the computer sleep, hibernate or shut down, after one download or after all of them. A countdown allows you to cancel.
+- **Categories** save videos, music, images, documents, programs and archives to their own folders. They can be edited and extended.
+- **Start at login** resumes unfinished downloads.
+
+### Managing downloads
+
+| Confirmation while the download already runs | Tray window |
+|:---:|:---:|
+| <img src="docs/images/confirmation.webp" alt="Confirmation window with file name and folder" width="430"> | <img src="docs/images/tray.webp" alt="Tray window with the active downloads and the speed limit" width="360"> |
+
+- **Confirmation** of the name and folder, for all downloads, new sites, large files or none. The download already runs in the background, so that no time is lost and one-time links do not expire.
+- **Undo:** a canceled download can be restored for ten minutes.
+- **Table or list:** select, sort, move and resize the columns, or use the list with a graph for each download.
+- **A window for each download** with its connections, speed graph, server, limits and history.
+- **Source page:** opens the page that a file or video comes from, also after it is completed.
+- **Rename or move** files, also while they are downloading.
+- **Search field with commands:** finds downloads and runs commands such as `pause` or `limit 2`.
+- **Tray window** for the current status and the speed limit, and a **mini window** that stays in front and takes links by drag and drop.
+- **Completed files** by date and type, as a grid or a list.
+- **Notifications and sounds**, which are held back while you play or watch in full-screen mode.
+- **Backup:** export and import of the settings and the list. Links can also be imported from text files and from IDM.
+- **Temporary files** on the same drive, in a custom folder or in the destination. Leftover files are found and can be restored or deleted.
+- **Keyboard shortcuts** for all common actions, and a [command line](#command-line).
+
+![Search field with the commands for the speed limit](docs/images/commands.webp)
+
+### Network and statistics
+
+| Network settings and rules for sites | Statistics |
+|:---:|:---:|
+| <img src="docs/images/network.webp" alt="Settings for connections, retries, proxy and rules for two sites" width="430"> | <img src="docs/images/statistics.webp" alt="Downloaded amounts by day, site and file type" width="430"> |
+
+- **Speed limits** for everything, for a single download, for a site and by schedule.
+- **Rules for sites:** folder, queue, connections, speed limit and user agent.
+- **Proxy:** system settings, HTTP or SOCKS5, with a separate setting for torrents.
+- **Server details:** country with its flag, address, encryption and software of the server.
+- **Statistics** by day, site and file type. They are stored only on your computer.
+
+### Appearance
+
+| Dark with glass effect | Light |
+|:---:|:---:|
+| <img src="docs/images/dark.webp" alt="Main window in the dark theme" width="430"> | <img src="docs/images/light.webp" alt="Main window in the light theme" width="430"> |
+| **Midnight, accent color teal** | **Paper, accent color violet** |
+| <img src="docs/images/midnight.webp" alt="Main window in the theme Midnight with teal as accent color" width="430"> | <img src="docs/images/paper.webp" alt="Main window in the theme Paper with violet as accent color" width="430"> |
+| **Black, accent color green** | **Right-to-left languages** |
+| <img src="docs/images/black.webp" alt="Main window in the theme Black with green as accent color" width="430"> | <img src="docs/images/urdu.webp" alt="Mirrored main window in Urdu" width="430"> |
+
+- **Five themes** (Light, Paper, Dark, Midnight and Black) or that of the system, and **eight accent colors**.
+- **Glass effect** with adjustable transparency.
+- **14 languages:** Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish (Spain and Latin America) and Urdu. More are planned.
+- **Compact rows** and **reduced motion**, if you prefer.
+
+<p align="center"><img src="docs/images/appearance.webp" alt="Settings for theme, accent color, glass effect and transparency" width="640"></p>
+
+### Security and privacy
+
+- **No account, ads or tracking.** Apart from your downloads and feeds, QLDM contacts only GitHub to check for updates, which can be turned off.
+- **Signed updates** are verified before the installation and installed only after you confirm.
+- **Cookies and passwords** are stored encrypted and deleted when the download is completed.
+- **Only your user account** can access the download service.
+- **Written in Rust:** the download engine, the background service and the interface are native programs, without an embedded browser.
+- **Open source** under the MIT License.
 
 ## Comparison with Internet Download Manager
 
@@ -84,7 +273,7 @@
 | Source code | Open, MIT License | Closed |
 | Systems | Windows, Linux | Windows |
 | Torrents and magnet links | Yes | No |
-| Torrents tied to a VPN adapter | Yes | No |
+| Torrents only with a VPN | Yes | No |
 | Several connections per file | Yes | Yes |
 | Resumes after a restart | Yes | Yes |
 | Browser integration | Yes | Yes |
@@ -96,37 +285,6 @@
 
 As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
 [FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM. Internet Download Manager is a product of Tonec.
-
-## Screenshots
-
-![Main window with the list of downloads, their progress, speed and server](docs/images/dark.webp)
-
-| Every connection of a download | Tray window |
-|:---:|:---:|
-| <img src="docs/images/download.webp" alt="Window of a download with a table of its connections to two servers" width="520"> | <img src="docs/images/tray.webp" alt="Tray window with the active downloads and the speed limit" width="340"> |
-
-| Playlists and series | Torrents | Images of a page |
-|:---:|:---:|:---:|
-| <img src="docs/images/series.webp" alt="Playlist window with a selection by season" width="270"> | <img src="docs/images/torrent.webp" alt="Torrent window with file selection" width="270"> | <img src="docs/images/images.webp" alt="List of the images on a web page" width="270"> |
-
-| Schedule | Statistics |
-|:---:|:---:|
-| <img src="docs/images/schedule.webp" alt="Times of the week for queues and speed limits" width="430"> | <img src="docs/images/statistics.webp" alt="Downloaded amounts by day, site and file type" width="430"> |
-
-| Control from a phone | Right-to-left languages |
-|:---:|:---:|
-| <img src="docs/images/devices.webp" alt="Settings with the QR code for other devices" width="430"> | <img src="docs/images/urdu.webp" alt="Mirrored main window in Urdu" width="430"> |
-
-<details>
-<summary>More themes and the confirmation window</summary>
-
-![Main window in the light theme](docs/images/light.webp)
-
-![Main window in the theme Midnight with teal as accent color](docs/images/midnight.webp)
-
-<p align="center"><img src="docs/images/confirmation.webp" alt="Confirmation window with file name and folder" width="450"></p>
-
-</details>
 
 ## Installation
 
@@ -156,6 +314,7 @@ The program `qldm` is located in the installation folder. The AppImage runs it w
 qldm get https://example.com/file.zip --dir Downloads --limit 2M
 qldm queue add https://example.com/file.zip --priority 5
 qldm video add <page> --quality 1080 --subtitles en
+qldm torrent files file.torrent
 qldm queue list
 ```
 
