@@ -26,6 +26,11 @@ env:
   RUST: "1.101.0"
   CARGO_TERM_COLOR: always
 
+# A newer push replaces the run of an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name != 'schedule' }}
+
 jobs:
   check:
     runs-on: windows-2025
