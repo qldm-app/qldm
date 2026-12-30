@@ -44,10 +44,15 @@ export function keepRegistration() {
   const names = ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Mozilla"];
   const values = names.map((n) => [`HKCU\\Software\\${n}\\NativeMessagingHosts\\qldm.host`, ["/ve"]]);
   values.push(["HKCU\\Software\\Classes\\AppUserModelId\\QLDM.Desktop", ["/v", "IconUri"]]);
+  // The offers of the extension in the stores
+  const root = new URL("../../", import.meta.url);
+  const stores = /STORES: Stores = Stores \{([^}]*)\}/.exec(readFileSync(new URL("crates/host/src/stores.rs", root), "utf8"))[1];
+  for (const [, id] of stores.matchAll(/"([a-p]{32})"/g))
+    for (const n of names.slice(0, 2)) values.push([`HKCU\\Software\\${n}\\Extensions\\${id}`, ["/v", "update_url"]]);
   const reg = (...args) => spawnSync("reg", args, { encoding: "utf8" });
   const now = ([key, value]) => /REG_\w+\s+(.*\S)/.exec(reg("query", key, ...value).stdout)?.[1];
   const isTest = (path) => /\\target\\test-files\\/i.test(path ?? "");
-  const note = join(fileURLToPath(new URL("../..", import.meta.url)), "target", "registration.json");
+  const note = join(fileURLToPath(root), "target", "registration.json");
   const { run, before: noted } = existsSync(note) ? JSON.parse(readFileSync(note, "utf8")) : { before: [] };
   if (run && alive(run)) {
     console.error(`Another test run (process ${run}) is still going on. Try again when it has ended.`);
@@ -236,6 +241,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     downloads,
     open,
     openAs,
+    load: async (path) => (await ask("Extensions.loadUnpacked", { path })).id,
     popup,
     openPrivate: async (url) => open(url, await ask("Target.createBrowserContext")),
     async inExtension(code, ms) {

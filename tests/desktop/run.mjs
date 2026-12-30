@@ -29,6 +29,7 @@ const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const GROUPS = {
   first: { fresh: true },
+  offer: { prefs: { offer_browsers: true } },
   downloads: {},
   names: {},
   list: {},
@@ -86,7 +87,7 @@ async function run(group) {
   const prefsFile = join(place.dir, "data", "desktop.json");
   if (!fresh) {
     mkdirSync(join(place.dir, "data"));
-    const quiet = { welcomed: true, told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", quiet_in_full_screen: false };
+    const quiet = { welcomed: true, offer_browsers: false, told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", quiet_in_full_screen: false };
     writeFileSync(prefsFile, JSON.stringify({ ...quiet, ...prefs }));
     qldm("daemon", "start");
     qldm("queue", "settings", "download_dir", place.files);
@@ -293,6 +294,30 @@ async function run(group) {
           await picture(`settings-${page.toLowerCase()}`);
         }
         await go("Downloads");
+      },
+    },
+
+    offer: {
+      async "the extension is offered until a browser has it, or it is declined"() {
+        const title = "Add QLDM to your browser";
+        const there = () => w.wait(title, "Window");
+        if (!(await there().catch(() => null))) return console.log("  (left out: there is no browser here)");
+        await picture("connect");
+        const name = (await w.wait(/^(Set up…|Add extension): /, "Button")).name.split(": ")[1];
+        await w.click("Don't show again", { role: "CheckBox" });
+        await w.click("Later", { role: "Button" });
+        await w.gone(title, "Window");
+        await until("it to be noted", () => JSON.parse(readFileSync(prefsFile)).offer_browsers === false);
+        await start(place, "--quit").ended;
+        writeFileSync(prefsFile, JSON.stringify({ ...JSON.parse(readFileSync(prefsFile)), offer_browsers: true }));
+        app = start(place);
+        await attach();
+        await there();
+        mkdirSync(join(place.dir, "data", "browsers"), { recursive: true });
+        writeFileSync(join(place.dir, "data", "browsers", `${name}.seen`), "");
+        await w.wait("Connected");
+        await w.click("Done", { role: "Button" });
+        await w.gone(title, "Window");
       },
     },
 
@@ -1226,7 +1251,7 @@ async function run(group) {
         await sleep(1500);
         check(!(await windowPid()), "there is a window");
         await start(place, "--quit").ended;
-        writeFileSync(prefsFile, JSON.stringify({ welcomed: true, told_about_tray: true, finished_card: false, quiet_in_full_screen: false, sound: false }));
+        writeFileSync(prefsFile, JSON.stringify({ welcomed: true, offer_browsers: false, told_about_tray: true, finished_card: false, quiet_in_full_screen: false, sound: false }));
         app = start(place, "--tray");
         await sleep(1500);
         qldm("queue", "add", web.url("told.zip"));

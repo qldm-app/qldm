@@ -55,7 +55,7 @@ impl Installed {
 
     fn start(&self) -> Child {
         let mut c = Command::new(self.dir.join(exe("qldm-host")));
-        c.arg(format!("chrome-extension://{}/", qldm_host::CHROMIUM_IDS[0]));
+        c.arg(format!("chrome-extension://{}/", qldm_host::OWN_ID));
         c.env("QLDM_DATA", self.data());
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap()
     }

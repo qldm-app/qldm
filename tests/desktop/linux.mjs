@@ -25,7 +25,7 @@ for (const v of ["QLDM_DATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_D
 mkdirSync(join(home, ".mozilla"));
 mkdirSync(join(home, "Downloads"));
 mkdirSync(data, { recursive: true });
-writeFileSync(join(data, "desktop.json"), '{ "welcomed": true }');
+writeFileSync(join(data, "desktop.json"), '{ "welcomed": true, "offer_browsers": false }');
 
 const run = (file, args, more = {}) => spawnSync(file, args, { env, encoding: "utf8", timeout: 40_000, ...more });
 const start = (...args) => spawn(program, args, { env, stdio: "ignore", detached: true }).unref();

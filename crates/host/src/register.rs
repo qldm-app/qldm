@@ -7,9 +7,23 @@ use serde_json::{Value, json};
 #[cfg(windows)]
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
-use crate::{CHROMIUM_IDS, FIREFOX_ID, HOST_NAME};
+use crate::stores::STORES;
+use crate::{FIREFOX_IDS, HOST_NAME, chromium_ids};
 
-/// Registry keys on Windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Family {
+    Chromium,
+    Firefox,
+}
+
+pub fn family(browser: &str) -> Family {
+    match browser {
+        "Firefox" | "LibreWolf" | "Waterfox" | "Zen" => Family::Firefox,
+        _ => Family::Chromium,
+    }
+}
+
+/// Registry keys on Windows. Browsers without an own key read the one of Chrome or Firefox.
 #[cfg(windows)]
 pub const BROWSERS: [(&str, &str); 5] = [
     ("Chrome", r"Google\Chrome\NativeMessagingHosts"),
@@ -21,13 +35,28 @@ pub const BROWSERS: [(&str, &str); 5] = [
 
 /// Folders in the home folder on Linux.
 #[cfg(unix)]
-pub const BROWSERS: [(&str, &str); 5] = [
+pub const BROWSERS: [(&str, &str); 9] = [
     ("Chrome", ".config/google-chrome/NativeMessagingHosts"),
     ("Edge", ".config/microsoft-edge/NativeMessagingHosts"),
     ("Brave", ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
     ("Chromium", ".config/chromium/NativeMessagingHosts"),
+    ("Opera", ".config/opera/NativeMessagingHosts"),
+    ("Vivaldi", ".config/vivaldi/NativeMessagingHosts"),
     ("Firefox", ".mozilla/native-messaging-hosts"),
+    ("LibreWolf", ".librewolf/native-messaging-hosts"),
+    ("Waterfox", ".waterfox/native-messaging-hosts"),
 ];
+
+/// The browser whose registration another one uses.
+pub fn registers_as(browser: &str) -> &str {
+    if BROWSERS.iter().any(|(b, _)| *b == browser) {
+        return browser;
+    }
+    match family(browser) {
+        Family::Chromium => "Chrome",
+        Family::Firefox => "Firefox",
+    }
+}
 
 /// The programs of a browser on Linux.
 #[cfg(unix)]
@@ -37,6 +66,11 @@ pub fn programs(browser: &str) -> &'static [&'static str] {
         "Edge" => &["microsoft-edge-stable", "microsoft-edge"],
         "Brave" => &["brave-browser-stable", "brave-browser", "brave"],
         "Chromium" => &["chromium", "chromium-browser"],
+        "Opera" => &["opera", "opera-stable"],
+        "Vivaldi" => &["vivaldi-stable", "vivaldi"],
+        "LibreWolf" => &["librewolf"],
+        "Waterfox" => &["waterfox"],
+        "Zen" => &["zen", "zen-browser"],
         _ => &["firefox", "firefox-esr"],
     }
 }
@@ -109,7 +143,7 @@ impl Places {
 
     #[cfg(windows)]
     fn manifest(&self, browser: &str, _: &str) -> PathBuf {
-        let firefox = browser == "Firefox";
+        let firefox = family(browser) == Family::Firefox;
         self.manifests
             .join(if firefox { "firefox.json" } else { "chromium.json" })
     }
@@ -153,17 +187,17 @@ impl Places {
     }
 }
 
-fn manifest(host: &Path, firefox: bool) -> Value {
+fn manifest(host: &Path, family: Family) -> Value {
     let mut m = json!({
         "name": HOST_NAME,
         "description": "Sends browser downloads to QLDM",
         "path": host,
         "type": "stdio",
     });
-    if firefox {
-        m["allowed_extensions"] = json!([FIREFOX_ID]);
+    if family == Family::Firefox {
+        m["allowed_extensions"] = json!(FIREFOX_IDS);
     } else {
-        let origins = CHROMIUM_IDS.iter().map(|id| format!("chrome-extension://{id}/"));
+        let origins = chromium_ids().map(|id| format!("chrome-extension://{id}/"));
         m["allowed_origins"] = origins.collect();
     }
     m
@@ -177,10 +211,10 @@ pub fn install(places: &Places, host: &Path) -> io::Result<()> {
     for (browser, key) in BROWSERS.into_iter().filter(|(b, k)| places.has(b, k)) {
         let file = places.manifest(browser, key);
         std::fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
-        std::fs::write(&file, serde_json::to_vec_pretty(&manifest(host, browser == "Firefox"))?)?;
+        std::fs::write(&file, serde_json::to_vec_pretty(&manifest(host, family(browser)))?)?;
         places.announce(key, &file)?;
     }
-    Ok(())
+    STORES.offer(&places.root)
 }
 
 pub(crate) fn absent_is_fine(result: io::Result<()>) -> io::Result<()> {
@@ -191,23 +225,31 @@ pub(crate) fn absent_is_fine(result: io::Result<()>) -> io::Result<()> {
 }
 
 pub fn uninstall(places: &Places) -> io::Result<()> {
+    STORES.withdraw(&places.root)?;
     for (browser, key) in BROWSERS {
         places.withdraw(key)?;
         absent_is_fine(std::fs::remove_file(places.manifest(browser, key)))?;
     }
-    for (browser, _) in BROWSERS {
-        absent_is_fine(std::fs::remove_file(places.sign(browser)))?;
+    for file in std::fs::read_dir(&places.manifests).into_iter().flatten().flatten() {
+        if file.path().extension().is_some_and(|e| e == "seen") {
+            absent_is_fine(std::fs::remove_file(file.path()))?;
+        }
     }
     #[cfg(unix)]
     absent_is_fine(std::fs::remove_file(places.manifests.join("qldm-host")))?;
     absent_is_fine(std::fs::remove_dir(&places.manifests))
 }
 
-/// Whether a browser on this system is not registered or its host is missing.
+/// Whether a browser on this system is not registered, its host is missing, or the extensions allowed to use the
+/// host have changed since.
 pub fn is_incomplete(places: &Places) -> bool {
-    let all = registered(places);
-    let has = |(browser, key): &(&str, &str)| places.has(browser, key);
-    BROWSERS.iter().zip(&all).any(|(b, (_, host))| has(b) && host.is_none())
+    BROWSERS
+        .into_iter()
+        .filter(|(browser, key)| places.has(browser, key))
+        .any(|(browser, key)| match announcement(places, browser, key) {
+            Some((host, told)) => told != manifest(&host, family(browser)),
+            None => true,
+        })
 }
 
 pub fn note_seen(places: &Places) {
@@ -221,13 +263,16 @@ pub fn seen(places: &Places, browser: &str) -> Option<u64> {
     Some(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
-/// Looks for the browser among the parent processes.
 #[cfg(unix)]
 fn calling_browser() -> Option<&'static str> {
     // Firefox in a sandbox lets the desktop start the host, but names its extension.
-    if std::env::args().any(|a| a == FIREFOX_ID) {
-        return Some("Firefox");
-    }
+    let firefox = || std::env::args().any(|a| FIREFOX_IDS.contains(&a.as_str()));
+    parent_browser().or_else(|| firefox().then_some("Firefox"))
+}
+
+/// Looks for the browser among the parent processes.
+#[cfg(unix)]
+fn parent_browser() -> Option<&'static str> {
     let mut pid = std::process::id();
     for _ in 0..6 {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -252,7 +297,12 @@ pub fn browser_of(program: &Path) -> Option<&'static str> {
         "msedge" => Some("Edge"),
         "brave" => Some("Brave"),
         "chromium" | "chromium-browser" => Some("Chromium"),
+        "opera" => Some("Opera"),
+        "vivaldi" | "vivaldi-bin" => Some("Vivaldi"),
         "firefox" | "firefox-bin" | "firefox-esr" => Some("Firefox"),
+        "librewolf" | "librewolf-bin" => Some("LibreWolf"),
+        "waterfox" | "waterfox-bin" => Some("Waterfox"),
+        "zen" | "zen-bin" => Some("Zen"),
         _ => None,
     }
 }
@@ -289,6 +339,11 @@ fn calling_browser() -> Option<&'static str> {
             "msedge.exe" => Some("Edge"),
             "brave.exe" => Some("Brave"),
             "chromium.exe" => Some("Chromium"),
+            "opera.exe" => Some("Opera"),
+            "vivaldi.exe" => Some("Vivaldi"),
+            "librewolf.exe" => Some("LibreWolf"),
+            "waterfox.exe" => Some("Waterfox"),
+            "zen.exe" => Some("Zen"),
             "firefox.exe" => Some("Firefox"),
             _ => None,
         };
@@ -300,16 +355,18 @@ fn calling_browser() -> Option<&'static str> {
     None
 }
 
+/// The host and manifest that a browser finds, if the host exists.
+fn announcement(places: &Places, browser: &str, key: &str) -> Option<(PathBuf, Value)> {
+    let file = places.announced(browser, key)?;
+    let manifest: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let host = PathBuf::from(manifest["path"].as_str()?);
+    host.is_file().then_some((host, manifest))
+}
+
 pub fn registered(places: &Places) -> Vec<(&'static str, Option<PathBuf>)> {
-    let host = |browser: &str, key: &str| {
-        let file = places.announced(browser, key)?;
-        let manifest: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-        let host = PathBuf::from(manifest["path"].as_str()?);
-        host.is_file().then_some(host)
-    };
     BROWSERS
         .iter()
-        .map(|(browser, key)| (*browser, host(browser, key)))
+        .map(|(browser, key)| (*browser, announcement(places, browser, key).map(|(host, _)| host)))
         .collect()
 }
 
@@ -340,13 +397,19 @@ mod tests {
         install(&places, &host).unwrap();
         install(&places, &host).unwrap();
         assert!(!is_incomplete(&places));
+        let file = places.manifest(BROWSERS[0].0, BROWSERS[0].1);
+        let old = std::fs::read_to_string(&file).unwrap().replace(crate::OWN_ID, "other");
+        std::fs::write(&file, old).unwrap();
+        assert!(is_incomplete(&places), "another extension is allowed");
+        install(&places, &host).unwrap();
         assert!(registered(&places).iter().all(|(_, h)| h.as_deref() == Some(&*host)));
         let read = |i: usize| {
             let (browser, key) = BROWSERS[i];
             std::fs::read_to_string(places.manifest(browser, key)).unwrap()
         };
-        assert!(read(4).contains(FIREFOX_ID) && !read(4).contains("allowed_origins"));
-        assert!(read(0).contains(&format!("chrome-extension://{}/", CHROMIUM_IDS[0])));
+        let firefox = BROWSERS.iter().position(|(b, _)| *b == "Firefox").unwrap();
+        assert!(read(firefox).contains(FIREFOX_IDS[0]) && !read(firefox).contains("allowed_origins"));
+        assert!(read(0).contains(&format!("chrome-extension://{}/", crate::OWN_ID)));
         uninstall(&places).unwrap();
         assert!(registered(&places).iter().all(|(_, h)| h.is_none()));
         assert!(!places.manifests.exists());
@@ -381,6 +444,8 @@ mod tests {
             ("/opt/brave.com/brave/brave", Some("Brave")),
             ("/opt/microsoft/msedge/msedge", Some("Edge")),
             ("/snap/firefox/1/usr/lib/firefox/firefox", Some("Firefox")),
+            ("/opt/vivaldi/vivaldi-bin", Some("Vivaldi")),
+            ("/usr/lib/librewolf/librewolf", Some("LibreWolf")),
             ("/usr/bin/bash", None),
         ];
         for (program, browser) in all {

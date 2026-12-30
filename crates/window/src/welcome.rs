@@ -3,13 +3,13 @@
 use gpui::{Context, Entity, EventEmitter, FocusHandle, Render, Window, canvas, div, prelude::*, px};
 use qldm_ipc::Ask;
 
+use crate::acts::Wish;
 use crate::dialogs::Closed;
 use crate::flow::Flow;
 use crate::folder::FolderField;
 use crate::keys;
 use crate::kit::{Button, Says, card, check};
 use crate::look::{Type, look};
-use crate::settings::Section;
 use crate::store::Store;
 use crate::text;
 
@@ -69,11 +69,11 @@ impl Welcome {
                 system.set_autostart(autostart)
             });
             s.prefer(|p| p.welcomed = true, cx);
-            if connect {
-                s.go_to(Section::Browsers, cx);
-            }
         });
         cx.emit(Closed);
+        if connect {
+            self.store.update(cx, |_, cx| cx.emit(Wish::Connect));
+        }
     }
 }
 

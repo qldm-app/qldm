@@ -3,13 +3,19 @@
 //
 // Based on the extension of HyperDownload (MIT, see THIRD-PARTY-NOTICES.md).
 
+if (globalThis.importScripts) importScripts("sites.js");
+
 const HOST = "qldm.host";
-const NAME = chrome.runtime.getManifest().short_name;
+const MANIFEST = chrome.runtime.getManifest();
+const NAME = MANIFEST.short_name;
+const SITES = globalThis.sites ?? { hasOnlyPage: () => false, addressOf: (url) => url, listOf: () => null, knownOnPage: async () => ({}) };
+// The extension in the installation folder of the application.
+const OWN_ID = "afekmgifefhfmdgnkmflkkccohfiphdm";
 const DEFAULTS = { enabled: true, minMb: 1, excluded: [] };
 const MB = 1024 * 1024;
 
 // Browsers keep running the old script after the files of an unpacked extension were updated.
-const VERSION = chrome.runtime.getManifest().version;
+const VERSION = MANIFEST.version;
 const inFolder = () => fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }).then((r) => r.json());
 
 async function renew() {
@@ -22,11 +28,21 @@ renew();
 
 // Restarts the content scripts in pages that were open during an update.
 async function intoOpenPages() {
-  const [{ js }] = chrome.runtime.getManifest().content_scripts;
-  for (const tab of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }))
-    chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: js }).catch(() => {});
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  for (const { js, exclude_matches } of MANIFEST.content_scripts)
+    for (const tab of tabs) {
+      if (exclude_matches && isLeftOut(tab.url)) continue;
+      chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !exclude_matches }, files: js }).catch(() => {});
+    }
 }
 chrome.runtime.onInstalled.addListener(intoOpenPages);
+
+// Sites on which this version of the extension does not offer videos.
+const LEFT_OUT = MANIFEST.content_scripts.flatMap((c) => c.exclude_matches ?? []).map((pattern) => /^\*:\/\/\*\.([^/]+)\//.exec(pattern)[1]);
+function isLeftOut(url) {
+  const host = parsed(url)?.hostname ?? "";
+  return LEFT_OUT.some((site) => host === site || host.endsWith(`.${site}`));
+}
 
 let notes = [];
 let held = [];
@@ -271,10 +287,37 @@ const install = () =>
     chrome.contextMenus.create({ id: "download", title: `Download with ${NAME}`, contexts: ["link", "image", "video", "audio"] });
     chrome.contextMenus.create({ id: "page", title: `Find videos on this page with ${NAME}`, contexts: ["page", "frame", "video"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   });
-const begin = () => {
+const begin = async () => {
   install();
-  ask({ type: "hello" });
+  const { stores } = await ask({ type: "hello" });
+  if (chrome.runtime.id === OWN_ID) makeWay(stores ?? []);
+  else chrome.runtime.sendMessage(OWN_ID, { arrived: true }).catch(() => {});
 };
+
+// The extension from the installation folder passes its settings on to the one from the store and removes itself,
+// because two of them would take every download twice.
+async function makeWay(stores) {
+  const settings = await chrome.storage.sync.get(null);
+  for (const id of stores) {
+    const reply = await chrome.runtime.sendMessage(id, { settings }).catch(() => null);
+    if (reply?.ok) return chrome.management.uninstallSelf();
+  }
+}
+
+async function adopt(settings) {
+  if (!Object.keys(await chrome.storage.sync.get(null)).length) await chrome.storage.sync.set(settings);
+  return { ok: true };
+}
+
+chrome.runtime.onMessageExternal?.addListener((message, sender, reply) => {
+  if (chrome.runtime.id === OWN_ID) {
+    if (message.arrived) begin();
+    return false;
+  }
+  if (sender.id !== OWN_ID || !message.settings) return false;
+  adopt(message.settings).then(reply);
+  return true;
+});
 chrome.runtime.onInstalled.addListener(begin);
 chrome.runtime.onStartup.addListener(begin);
 
@@ -355,12 +398,12 @@ chrome.tabs.onUpdated.addListener(async (tab, { url }) => {
 chrome.tabs.onRemoved.addListener((tab) => found.delete(tab) && keepFound());
 
 async function showVideo(url, tab, referrer = "") {
-  if (!/^https?:/i.test(url ?? "")) return { ok: false, error: "unsupported address" };
+  if (!/^https?:/i.test(url ?? "") || isLeftOut(url)) return { ok: false, error: "unsupported address" };
   return ask({ type: "video", url, title: tab?.title, referrer, cookie: await cookies(url, await storeOf(tab)), userAgent: navigator.userAgent });
 }
 
 async function openList(sender, at) {
-  const list = parsed(at)?.origin === parsed(sender.url)?.origin && youTubeList(at);
+  const list = parsed(at)?.origin === parsed(sender.url)?.origin && SITES.listOf(at);
   const reply = list ? await showVideo(list, sender.tab) : { ok: false, error: "no playlist" };
   badge(reply.ok);
   return reply;
@@ -375,82 +418,13 @@ async function takeFound(tab, url) {
   return ask({ type: "add", url, referrer, cookie: await cookies(url, await storeOf(tab)), userAgent: navigator.userAgent });
 }
 
-const isYouTube = (url) => /(^|\.)youtube(-nocookie)?\.com$/.test(parsed(url)?.hostname ?? "");
-
-function youTubeId(url) {
-  const { pathname, searchParams } = parsed(url);
-  const id = pathname === "/watch" ? searchParams.get("v") : /^\/(?:shorts|live|embed)\/([^/]+)/.exec(pathname)?.[1];
-  return /^[\w-]{11}$/.test(id ?? "") ? id : null;
-}
-
-// The playlist named by a YouTube URL. Mixes (RD...) are generated for each viewer and have no end.
-function youTubeList(url) {
-  const list = isYouTube(url) && parsed(url).searchParams.get("list");
-  return /^(?!RD(?!CLAK))[\w-]{2,}$/.test(list || "") ? `https://www.youtube.com/playlist?list=${list}` : null;
-}
-
 // Sites change the URL without loading a page. The URL reported by the page is only accepted for the same
 // origin.
 function addressNow(sender, at) {
   const [known, said] = [parsed(sender.url), parsed(at)];
   if (!known || !/^https?:$/.test(known.protocol)) return bare(sender.tab.url);
   const url = bare(said?.origin === known.origin ? said.href : known.href);
-  const id = isYouTube(url) && youTubeId(url);
-  return id ? `https://www.youtube.com/watch?v=${id}` : url;
-}
-
-// Runs in the page and reads the formats known to the YouTube player.
-function readPlayer(id) {
-  const players = ["movie_player", "shorts-player"].map((name) => document.getElementById(name));
-  for (const player of [...players, document.querySelector(".html5-video-player")]) {
-    const r = player?.getPlayerResponse?.();
-    if (r?.videoDetails?.videoId !== id) continue;
-    const formats = r.streamingData?.adaptiveFormats ?? [];
-    if (r.videoDetails.isLive || !formats.length || formats.some((f) => f.drmFamilies)) return { none: true };
-    const number = (n) => Number(n) || undefined;
-    const text = (t) => (t === undefined ? undefined : String(t).slice(0, 200));
-    return {
-      title: text(r.videoDetails.title),
-      known: {
-        seconds: number(r.videoDetails.lengthSeconds),
-        formats: formats.slice(0, 300).map((f) => ({
-          id: text(f.itag),
-          mime: text(f.mimeType),
-          width: number(f.width),
-          height: number(f.height),
-          label: text(f.qualityLabel),
-          fps: number(f.fps),
-          hdr: / HDR/.test(f.qualityLabel ?? ""),
-          bytes: number(f.contentLength),
-          rate: number(f.averageBitrate ?? f.bitrate),
-          channels: number(f.audioChannels),
-          language: text(f.audioTrack?.id?.split(".")[0]),
-          language_name: text(f.audioTrack?.displayName),
-          main: f.audioTrack?.audioIsDefault ?? true,
-          evened: !!f.isDrc,
-        })),
-        subtitles: (r.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).slice(0, 200).map((c) => ({
-          language: text(c.languageCode),
-          name: text(c.name?.simpleText ?? c.name?.runs?.map((run) => run.text).join("")) ?? "",
-          automatic: c.kind === "asr",
-        })),
-      },
-    };
-  }
-  return null;
-}
-
-async function knownOnPage({ tab, frameId }, url) {
-  const id = isYouTube(url) && youTubeId(url);
-  if (!id) return {};
-  for (let i = 0; i < 10; i++) {
-    const told = await chrome.scripting
-      .executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, world: "MAIN", func: readPlayer, args: [id] })
-      .then(([r]) => r?.result, () => ({ none: true }));
-    if (told) return told;
-    await new Promise((done) => setTimeout(done, 200));
-  }
-  return {};
+  return SITES.addressOf(url);
 }
 
 // Possible sources of a video, the most likely one first.
@@ -459,7 +433,7 @@ async function sourcesFor(sender, { at, src, since }) {
   const { tab, frameId } = sender;
   const frame = addressNow(sender, at);
   const page = { kind: "page", url: frame, referrer: frameId ? referrerFor(tab.url ?? "", frame) : "" };
-  if (isYouTube(frame)) return [page];
+  if (SITES.hasOnlyPage(frame)) return [page];
   const all = (found.get(tab.id) ?? []).filter((f) => f.frame === undefined || f.frame === frameId);
   const isNear = (f) => since && f.at > since - 8000 && f.at < since + 15_000;
   const near = all.filter(isNear);
@@ -471,7 +445,7 @@ async function sourcesFor(sender, { at, src, since }) {
 }
 
 async function offerOf(sender, { url, referrer, foreign, kind }) {
-  const { title, known } = kind === "page" ? await knownOnPage(sender, url) : {};
+  const { title, known } = kind === "page" ? await SITES.knownOnPage(sender, url) : {};
   return {
     url,
     referrer,
@@ -600,7 +574,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (message.video && sender.url?.startsWith(chrome.runtime.getURL(""))) {
     const { tab, look, take } = message.video;
-    if (look) showVideo(tab.url, tab).then(reply);
+    if (isLeftOut(tab.url)) reply(null);
+    else if (look) showVideo(tab.url, tab).then(reply);
     else if (take) takeFound(tab, take).then(reply);
     else foundBefore.then(() => reply(found.get(tab.id) ?? []));
     return true;

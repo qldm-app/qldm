@@ -176,9 +176,9 @@ videos, silent loops without controls, DRM-protected videos, or in full-screen m
 
 - The button and its panel are located in a closed shadow root and accept only trusted input events.
 - URLs are determined by the background script. The content script only sends the index of the selected option. For a playlist it sends the address of its
-  page, which must have the origin of the sender and name a YouTube playlist.
+  page, which must have the origin of the sender and name a playlist of a known site.
 - Cookies are sent only for the site of the page.
-- On YouTube, the format list is read from the player on the page. It is treated as untrusted input and used only for display.
+- On sites listed in `sites.js`, the format list is read from the player on the page. It is treated as untrusted input and used only for display.
 
 ### Permissions
 
@@ -187,7 +187,7 @@ videos, silent loops without controls, DRM-protected videos, or in full-screen m
 | Host permission for all sites | Reading cookies for downloads, detecting form submissions and media, running content scripts |
 | `cookies` | Downloads that require a sign-in. Only cookies for the download URL are read |
 | `webRequest` | Detecting form submissions (URL only, kept for two minutes) and media requests (URL, type and size, kept until the page changes) |
-| `scripting` | Updating content scripts in open pages, reading the YouTube format list |
+| `scripting` | Updating content scripts in open pages, reading the format list of a player |
 | `downloads`, `nativeMessaging`, `contextMenus`, `storage` | Core functionality |
 
 The extension sends no network requests and communicates only with the native messaging host.

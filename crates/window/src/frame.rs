@@ -131,6 +131,20 @@ impl Frame {
             cx.defer_in(window, |frame, window, cx| {
                 frame.open_dialog(&Wish::Welcome, window, cx)
             });
+        } else if frame.store.read(cx).prefs.offer_browsers {
+            let system = frame.store.read(cx).system.clone();
+            let found = cx.background_spawn(async move { system.browsers() });
+            cx.spawn_in(window, async move |frame, cx| {
+                let found = found.await.unwrap_or_default();
+                if crate::connect::is_needed(&found) {
+                    let _ = frame.update_in(cx, |frame, window, cx| {
+                        if frame.dialog.is_none() {
+                            frame.open_dialog(&Wish::Connect, window, cx);
+                        }
+                    });
+                }
+            })
+            .detach();
         }
         frame
     }

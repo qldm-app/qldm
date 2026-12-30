@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The window *Add QLDM to your browser* lists the installed browsers and offers the extension until one of them has it.
+- Opera, Vivaldi, Chromium, LibreWolf, Waterfox and Zen are detected.
+
 ## 0.6.1
 
 - The *Downloads* page lists all completed downloads instead of the last five.

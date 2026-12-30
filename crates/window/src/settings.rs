@@ -14,7 +14,7 @@ use qldm_ipc::video::Component;
 use qldm_ipc::{
     Adapter, Ask, Category, Leftover, ReleaseStep, Reply, Request, WorkPlace, is_host_and_port, usual_categories,
 };
-use qldm_system::browsers::Browser;
+use qldm_system::browsers::{Browser, Family, family};
 use qldm_system::disks::{Room, root};
 use qldm_system::prefs::{After, Prefs, Theme};
 use serde_json::{Value, json};
@@ -1245,7 +1245,7 @@ impl SettingsPage {
         }
         if browsers.is_empty() {
             all.push(words(
-                "No supported browser was found: Chrome, Edge, Brave or Firefox.",
+                "No supported browser was found. QLDM works with Firefox and all browsers based on Chromium or Firefox.",
                 cx,
             ));
         }
@@ -1262,9 +1262,13 @@ impl SettingsPage {
                 this.guide = if open { None } else { Some(name) };
                 cx.notify();
             });
-            let label = if open { "Hide" } else { "Set up" };
+            let label = match (open, b.store.is_some()) {
+                (true, _) => "Hide",
+                (false, true) => "Set up manually",
+                (false, false) => "Set up",
+            };
             let button = Button::new(name, label).about(name).height(30.);
-            let button = if b.seen.is_none() || open {
+            let button = if (b.seen.is_none() && b.store.is_none()) || open {
                 button
             } else {
                 button.quiet()
@@ -1274,6 +1278,19 @@ impl SettingsPage {
                 .items_center()
                 .gap(px(12.))
                 .when(b.seen.is_some(), |d| d.child(icon("ok", 20., l.colours[1])))
+                .when(b.seen.is_none() && b.store.is_some(), |d| {
+                    let store = self.store.clone();
+                    let add = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                        store.update(cx, |s, cx| s.let_system(cx, move |s| s.open_browser(name)));
+                    };
+                    d.child(
+                        Button::new(("add", name.len()), "Add extension")
+                            .about(name)
+                            .key()
+                            .height(30.)
+                            .on_click(add),
+                    )
+                })
                 .child(button.on_click(toggle));
             all.push(line(name, state, control, cx));
             if open {
@@ -1287,7 +1304,7 @@ impl SettingsPage {
 
     fn steps(&self, b: &Browser, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx).clone();
-        let firefox = b.name == "Firefox";
+        let firefox = family(b.name) == Family::Firefox;
         let copy = |id: &'static str, label: &'static str, text: String| {
             let store = self.store.clone();
             Button::new(id, label).height(28.).on_click(move |_, _, cx| {
@@ -1333,6 +1350,7 @@ impl SettingsPage {
         steps.push(("The status above changes to “Connected”.".into(), None));
         let why = match firefox {
             true => "Firefox removes temporary add-ons when it closes.",
+            false if b.store.is_some() => "Only needed if the browser cannot use its store.",
             false => "The extension is not available in the browser's store yet.",
         };
         div()

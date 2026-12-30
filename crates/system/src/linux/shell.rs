@@ -46,9 +46,10 @@ pub fn open(what: &OsStr) -> io::Result<()> {
     start(command)
 }
 
-/// Starts a program that keeps running.
-pub fn run(program: &Path) -> io::Result<()> {
+/// Starts a program that keeps running, with a page to open.
+pub fn run(program: &Path, page: Option<&str>) -> io::Result<()> {
     let mut child = image::command(&program.to_string_lossy())
+        .args(page)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

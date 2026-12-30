@@ -135,6 +135,8 @@ pub struct MadeUp {
     prefs: Mutex<Prefs>,
     autostart: Mutex<bool>,
     pub still: AtomicBool,
+    /// No browser has the extension.
+    pub unconnected: AtomicBool,
 }
 
 impl MadeUp {
@@ -193,18 +195,19 @@ impl System for MadeUp {
         Ok(())
     }
     fn browsers(&self) -> Result<Vec<Browser>, String> {
-        let browser = |name, page, installed, seen| Browser {
+        let browser = |name, page, installed, seen: Option<u64>| Browser {
             name,
             page,
             installed,
             registered: true,
-            seen,
+            seen: seen.filter(|_| !self.unconnected.load(Relaxed)),
+            store: Some("https://example.org/store".into()),
         };
         let now = crate::text::now() as u64;
         Ok(vec![
             browser("Chrome", "chrome://extensions", true, Some(now - 240)),
             browser("Edge", "edge://extensions", true, None),
-            browser("Brave", "brave://extensions", false, None),
+            browser("Brave", "brave://extensions", true, None),
             browser("Firefox", "about:debugging#/runtime/this-firefox", true, None),
         ])
     }

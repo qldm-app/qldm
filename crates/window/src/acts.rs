@@ -172,6 +172,7 @@ pub enum Wish {
     Options(String),
     Video(String),
     Welcome,
+    Connect,
 }
 
 impl EventEmitter<Wish> for Store {}

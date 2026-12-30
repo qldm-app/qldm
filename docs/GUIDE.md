@@ -126,10 +126,12 @@ All other files are saved to the default folder. Under *Settings → General*, c
 
 ## Browser integration
 
-The extension supports Chrome, Edge, Brave, Firefox and other Chromium-based browsers. It is not available in the extension stores yet and must be loaded
-manually. *Settings → Browsers* shows the steps for each installed browser.
+The extension works with Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and with Firefox and browsers based on it.
 
-**Chrome, Edge, Brave**
+QLDM offers the extension in the window *Add QLDM to your browser* until one browser has it. The extension is not available in the extension stores yet and
+must be loaded manually. *Settings → Browsers* shows the steps for each installed browser.
+
+**Chromium-based browsers**
 
 1. Open `chrome://extensions`.
 2. Turn on *Developer mode*.
@@ -167,7 +169,7 @@ Site support depends on yt-dlp, which is included. If a site stops working, chec
 
 ### Playlists and series
 
-On YouTube, playlist pages have a *Download this playlist* button. For a video that belongs to a playlist, select *Entire playlist…* in its menu. For
+Some video sites have a *Download this playlist* button on their playlist pages. For a video that belongs to a playlist, select *Entire playlist…* in its menu. For
 playlists and series on other sites, paste the address into the main window.
 
 | Option | Description |

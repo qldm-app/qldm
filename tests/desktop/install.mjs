@@ -28,7 +28,7 @@ rmSync(dir, { recursive: true, force: true });
 const [to, data, files] = ["Program folder", "data", "files"].map((d) => join(dir, d));
 mkdirSync(files, { recursive: true });
 mkdirSync(data);
-writeFileSync(join(data, "desktop.json"), JSON.stringify({ welcomed: true, told_about_tray: true, told_about_asking: true, after: "nothing", notify_finished: false, notify_started: false }));
+writeFileSync(join(data, "desktop.json"), JSON.stringify({ welcomed: true, offer_browsers: false, told_about_tray: true, told_about_asking: true, after: "nothing", notify_finished: false, notify_started: false }));
 const env = { ...process.env, QLDM_DATA: data };
 const shortcut = join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "QLDM.lnk");
 const run = (exe, args, more = {}) => spawnSync(exe, args, { env, encoding: "utf8", ...more });

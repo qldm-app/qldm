@@ -8,6 +8,7 @@ pub mod look;
 #[cfg(windows)]
 pub mod parent;
 pub mod register;
+pub mod stores;
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -18,9 +19,15 @@ use qldm_ipc::{Address, Category, Client, Destination, Download, Error, NewDownl
 use serde::{Deserialize, Serialize};
 
 pub const HOST_NAME: &str = "qldm.host";
+/// The extension in the installation folder, whose ID follows from the key in its manifest.
+pub const OWN_ID: &str = "afekmgifefhfmdgnkmflkkccohfiphdm";
+/// The second one was used up to version 0.6.1.
+pub const FIREFOX_IDS: &[&str] = &["extension@qldm-app.github.io", "extension@qldm.invalid"];
+
 /// Extensions that are allowed to use the host.
-pub const CHROMIUM_IDS: &[&str] = &["afekmgifefhfmdgnkmflkkccohfiphdm"];
-pub const FIREFOX_ID: &str = "extension@qldm.invalid";
+pub fn chromium_ids() -> impl Iterator<Item = &'static str> {
+    std::iter::once(OWN_ID).chain(stores::STORES.chromium_ids())
+}
 
 const PROGRAM: &str = concat!("qldm-host ", env!("CARGO_PKG_VERSION"));
 const LONGEST: usize = 256 * 1024;
@@ -33,9 +40,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 pub fn called_by_our_extension(args: &[String]) -> bool {
     let chromium = |a: &String| {
         a.strip_prefix("chrome-extension://")
-            .is_some_and(|id| CHROMIUM_IDS.contains(&id.trim_end_matches('/')))
+            .is_some_and(|id| chromium_ids().any(|ours| ours == id.trim_end_matches('/')))
     };
-    args.first().is_some_and(chromium) || args.get(1).is_some_and(|id| id == FIREFOX_ID)
+    args.first().is_some_and(chromium) || args.get(1).is_some_and(|id| FIREFOX_IDS.contains(&id.as_str()))
 }
 
 #[derive(Deserialize)]
@@ -102,6 +109,9 @@ struct Answer {
     version: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<bool>,
+    /// The IDs of the extension in the stores.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stores: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,6 +170,7 @@ fn handle(message: Message) -> Result<Answer, Error> {
         Message::Hello => Ok(Answer {
             version: Some(env!("CARGO_PKG_VERSION")),
             running: Some(qldm_ipc::running(PROGRAM)?.is_some()),
+            stores: stores::STORES.chromium_ids().collect(),
             ..yes
         }),
         Message::List => {
@@ -469,9 +480,9 @@ mod tests {
     #[test]
     fn only_the_extension_calls_the_host() {
         let called = |args: &[&str]| called_by_our_extension(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        let ours = format!("chrome-extension://{}/", CHROMIUM_IDS[0]);
+        let ours = format!("chrome-extension://{}/", OWN_ID);
         assert!(called(&[&ours]) && called(&[&ours, "--parent-window=0"]));
-        assert!(called(&[r"C:\x\firefox.json", FIREFOX_ID]));
+        assert!(called(&[r"C:\x\firefox.json", FIREFOX_IDS[0]]));
         assert!(!called(&[]));
         assert!(!called(&["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"]));
         assert!(!called(&[r"C:\x\firefox.json", "other@example.com"]));
@@ -484,7 +495,7 @@ mod tests {
         };
         assert!(file("background.js").contains(&format!("const HOST = \"{HOST_NAME}\";")));
         let manifest: serde_json::Value = serde_json::from_str(&file("manifest.json")).unwrap();
-        assert_eq!(manifest["browser_specific_settings"]["gecko"]["id"], FIREFOX_ID);
+        assert_eq!(manifest["browser_specific_settings"]["gecko"]["id"], FIREFOX_IDS[0]);
         assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     }
 }

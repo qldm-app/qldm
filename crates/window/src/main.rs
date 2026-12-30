@@ -6,6 +6,7 @@ mod acts;
 mod assets;
 mod capsule;
 mod combo;
+mod connect;
 mod current;
 mod demo;
 mod desk;
@@ -196,6 +197,7 @@ fn show(mut args: impl Iterator<Item = String>) {
     };
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
+    let mut unconnected = false;
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
         match arg.as_str() {
@@ -221,6 +223,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             }
             "--capsule" => orders.push(Order::Finished(vec![1, 2, 12])),
             "--welcome" => welcomed = false,
+            "--connect" => unconnected = true,
             "--panel" => orders.push(Order::Panel(99_999, 99_999)),
             _ => {}
         }
@@ -250,8 +253,12 @@ fn show(mut args: impl Iterator<Item = String>) {
                 ..Prefs::default()
             };
             prepare(&prefs, cx);
+            let made_up_system = system::MadeUp::new(prefs);
+            made_up_system
+                .unconnected
+                .store(unconnected, std::sync::atomic::Ordering::Relaxed);
             let (daemon, news) = made_up(start.crowd, start.playlist);
-            let store = Store::open(daemon, Arc::new(system::MadeUp::new(prefs)), Arc::default(), news, cx);
+            let store = Store::open(daemon, Arc::new(made_up_system), Arc::default(), news, cx);
             store.update(cx, |s, cx| {
                 s.page = start.page;
                 if let Some(section) = start.section {

@@ -27,15 +27,12 @@
     }
   };
 
-  const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
-  const isPlace = !isYouTube || (() => /^\/(watch|shorts\/|embed\/|live\/)/.test(location.pathname));
-
-  // Whether the page names a playlist. Mixes (RD...) have no end.
-  const inList = () => isYouTube && /^(?!RD(?!CLAK))[\w-]{2,}$/.test(new URLSearchParams(location.search).get("list") ?? "");
+  const special = globalThis.site;
+  const inList = () => !!special?.hasList();
 
   // Excludes small videos such as previews.
   function fits(video, byPointer) {
-    if (hidden.get(video) === here() || !video.isConnected || document.fullscreenElement || (isPlace !== true && !isPlace())) return false;
+    if (hidden.get(video) === here() || !video.isConnected || document.fullscreenElement || special?.hasVideo() === false) return false;
     if (video.mediaKeys || video.readyState < 1 || video.duration < 5) return false;
     if (!byPointer && video.loop && video.muted && !video.controls) return false;
     const r = video.getBoundingClientRect();
@@ -565,7 +562,7 @@
   window.addEventListener("resize", () => current && place(), { passive: true });
   document.addEventListener("fullscreenchange", () => current && (document.fullscreenElement ? leave() : 0));
   window.addEventListener("pointerdown", (event) => ui?.panel && event.isTrusted && event.target !== ui.host && closePanel(), { capture: true, passive: true });
-  if (isYouTube) document.addEventListener("yt-navigate-finish", () => alive() && offerList());
+  if (special) document.addEventListener(special.changed, () => alive() && offerList());
   listenIn(document);
 
   // Applies the settings of the popup.

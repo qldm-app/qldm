@@ -65,6 +65,7 @@ End-to-end tests use the built programs and real browsers:
 cargo build --workspace --bins --examples
 node tests/desktop/run.mjs [GROUP ...] [--only=TEXT] [--pictures]
 node tests/extension/run.mjs [BROWSER ...] [--shown] [--only=TEXT]
+node tests/extension/store.mjs [BROWSER] [--shown]
 dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/linux.mjs PROGRAM [--pictures]
 ```
 
@@ -72,7 +73,8 @@ dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/li
   `target\desktop-pictures`.
 - `tests/desktop/install.mjs` tests the installer. It does not run on a computer where QLDM is installed.
 - `tests/desktop/linux.mjs` tests a Linux package on a virtual screen. `PROGRAM` is the AppImage or `qldm-desktop`.
-- `tests/extension/run.mjs` tests all installed browsers with temporary profiles.
+- `tests/extension/run.mjs` tests all installed browsers with temporary profiles. `tests/extension/store.mjs` tests the version for the extension stores,
+  which `node tools/stores.mjs` creates. It lacks the support for single sites in `sites.js` and `site-page.js`.
 - Desktop and extension tests cannot run at the same time.
 
 Additional tests, run manually or before a release:

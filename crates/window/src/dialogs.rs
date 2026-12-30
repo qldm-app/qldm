@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui::{AnyView, App, AppContext, Entity, EventEmitter, Render, Subscription, Window};
 
 use crate::acts::{Act, Wish};
+use crate::connect::Connect;
 use crate::options::{Options, SignIn};
 use crate::question::{Answered, Question};
 use crate::several::Several;
@@ -58,6 +59,7 @@ pub fn open(wish: &Wish, store: Entity<Store>, window: &mut Window, cx: &mut App
             cx.new(|cx| Options::new(store, link.clone(), window, cx)),
         )),
         Wish::Welcome => Some(shown::<Closed, _>(cx.new(|cx| Welcome::new(store, window, cx)))),
+        Wish::Connect => Some(shown::<Closed, _>(cx.new(|cx| Connect::new(store, window, cx)))),
         Wish::Video(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Video::new(store, link.clone(), window, cx)),
         )),

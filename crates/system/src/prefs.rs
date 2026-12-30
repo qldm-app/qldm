@@ -24,6 +24,8 @@ pub struct Prefs {
     pub close_to_tray: bool,
     pub video: Option<Taken>,
     pub welcomed: bool,
+    /// Offers the extension until a browser has it.
+    pub offer_browsers: bool,
     pub told_about_tray: bool,
     pub told_about_asking: bool,
     pub told_version: Option<String>,
@@ -84,6 +86,7 @@ impl Default for Prefs {
             close_to_tray: true,
             video: None,
             welcomed: false,
+            offer_browsers: true,
             told_about_tray: false,
             told_about_asking: false,
             told_version: None,

@@ -54,7 +54,7 @@
 | **Pause and resume** | Also after a crash, a restart or an expired link. Resumed parts are compared with the server |
 | **Source page** | Right-click a download to open the page it comes from, also after it is completed |
 | **Expired links** | Start the download again in the browser, and QLDM continues it with the new link if the file is the same |
-| **Browser integration** | Takes over downloads from the browser, including those that require a sign-in |
+| **Browser integration** | Takes over downloads from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in |
 | **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
 | **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
 | **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN adapter lock and SOCKS5 proxy |

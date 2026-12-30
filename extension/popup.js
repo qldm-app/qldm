@@ -114,9 +114,10 @@ async function videos() {
     $("video-error").hidden = false;
     $("video-error").textContent = `Failed: ${reply?.error ?? "no response"}.`;
   };
+  const found = await chrome.runtime.sendMessage({ video: { tab } });
+  if (!found) return;
   $("videos").hidden = false;
   $("look").onclick = () => go({ look: true });
-  const found = (await chrome.runtime.sendMessage({ video: { tab } })) ?? [];
   $("found").replaceChildren(
     ...found.map((f) => {
       const li = make("li", "", "");
