@@ -24,6 +24,8 @@ pub enum Order {
     /// The computer is about to be switched off.
     Ending,
     Panel(i32, i32),
+    /// The small window that stays in front of others
+    Mini,
     Closed,
     Quit,
 }

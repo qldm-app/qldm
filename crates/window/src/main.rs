@@ -22,6 +22,7 @@ mod keys;
 mod kit;
 mod library;
 mod look;
+mod mini;
 mod now;
 mod omni;
 mod one;
@@ -98,8 +99,14 @@ fn made_up(crowd: usize, playlist: bool) -> (Arc<Made>, UnboundedReceiver<News>)
     (made, news)
 }
 
+/// A value of an option by its name in the preferences
+fn named<T: serde::de::DeserializeOwned + Default>(name: Option<String>) -> T {
+    serde_json::from_value(name.into()).unwrap_or_default()
+}
+
 struct Show {
-    light: Option<bool>,
+    theme: Theme,
+    accent: qldm_system::prefs::Accent,
     page: Page,
     section: Option<settings::Section>,
     crowd: usize,
@@ -191,7 +198,8 @@ fn real(order: Order) -> ExitCode {
 
 fn show(mut args: impl Iterator<Item = String>) {
     let mut start = Show {
-        light: None,
+        theme: Theme::System,
+        accent: Default::default(),
         page: Page::Now,
         section: None,
         crowd: 0,
@@ -205,13 +213,15 @@ fn show(mut args: impl Iterator<Item = String>) {
     };
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
-    let mut unconnected = false;
+    let (mut unconnected, mut mini) = (false, false);
     let (mut one, mut tab) = (false, 0);
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
         match arg.as_str() {
-            "--light" => start.light = Some(true),
-            "--dark" => start.light = Some(false),
+            "--light" => start.theme = Theme::Light,
+            "--dark" => start.theme = Theme::Dark,
+            "--theme" => start.theme = named(args.next()),
+            "--accent" => start.accent = named(args.next()),
             "--language" => start.language = args.next(),
             "--library" => start.page = Page::Library,
             "--queues" => start.page = Page::Queues,
@@ -242,6 +252,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--one" => one = true,
             "--tab" => tab = number() as usize,
             "--capsule" => orders.push(Order::Finished(vec![1, 2, 12])),
+            "--mini" => mini = true,
             "--welcome" => welcomed = false,
             "--connect" => unconnected = true,
             "--panel" => orders.push(Order::Panel(99_999, 99_999)),
@@ -253,16 +264,14 @@ fn show(mut args: impl Iterator<Item = String>) {
         .run(move |cx: &mut App| {
             let prefs = Prefs {
                 language: start.language.clone(),
-                theme: match start.light {
-                    Some(true) => Theme::Light,
-                    Some(false) => Theme::Dark,
-                    None => Theme::System,
-                },
+                theme: start.theme,
+                accent: start.accent,
                 less_motion: start.still,
                 glass: start.glass,
                 transparency: start.transparency,
                 compact: !start.roomy,
                 welcomed,
+                mini,
                 main: Some(Spot {
                     x: 60.,
                     y: 40.,
@@ -334,7 +343,7 @@ mod tests {
     pub fn store(cx: &mut gpui::TestAppContext) -> gpui::Entity<Store> {
         let store = cx.update(|cx| {
             gpui_component::init(cx);
-            look::wear(look::Look::dark(), cx);
+            look::wear(look::Look::new(Theme::Dark, Default::default()), cx);
             let (send, news) = unbounded();
             let mut demo = Demo::new();
             demo.pass(0.5);

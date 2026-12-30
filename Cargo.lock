@@ -6750,6 +6750,7 @@ dependencies = [
  "qldm-system",
  "qrcodegen",
  "raw-window-handle",
+ "serde",
  "serde_json",
  "winresource",
 ]

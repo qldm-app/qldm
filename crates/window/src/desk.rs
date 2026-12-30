@@ -20,6 +20,7 @@ use crate::dialogs;
 use crate::frame::Frame;
 use crate::kit;
 use crate::look::{self, Type, look};
+use crate::mini::{self, Mini};
 use crate::one::{HIGH, One, WIDE};
 use crate::panel::Panel;
 use crate::places::{self, Pane, Where};
@@ -68,6 +69,8 @@ pub struct Desk {
     capsule: Option<(AnyWindowHandle, Entity<Capsule>)>,
     panel: Option<AnyWindowHandle>,
     panel_closed: Option<Instant>,
+    mini: Option<AnyWindowHandle>,
+    mini_opening: bool,
     /// The windows of downloads; `None` while one is opening
     ones: HashMap<i64, Option<AnyWindowHandle>>,
     /// The tab that download windows open with
@@ -110,6 +113,7 @@ impl Desk {
                     if !main && store.read(cx).toast.is_some() && desk.capsule.is_none() {
                         desk.capsule(Vec::new(), cx);
                     }
+                    desk.mini(cx);
                 }),
             ];
             Desk {
@@ -123,6 +127,8 @@ impl Desk {
                 capsule: None,
                 panel: None,
                 panel_closed: None,
+                mini: None,
+                mini_opening: false,
                 ones: HashMap::new(),
                 first_tab: 0,
                 opening: 0,
@@ -142,7 +148,7 @@ impl Desk {
     pub fn obey(&mut self, order: Order, cx: &mut Context<Self>) {
         match order {
             Order::Show => self.with_main(cx, |_, _, _| {}),
-            Order::Tray | Order::Closed => {}
+            Order::Tray | Order::Closed | Order::Mini => {}
             Order::Quit => cx.quit(),
             Order::Add(links)
                 if !links.is_empty()
@@ -184,7 +190,59 @@ impl Desk {
             Order::Ending => self.ending(cx),
             Order::Panel(x, y) => self.panel(x, y, cx),
         }
+        self.mini(cx);
         self.look_whether_empty(cx);
+    }
+
+    /// Adds links that were dropped on the mini window.
+    #[cfg(windows)]
+    pub fn take(&mut self, links: Vec<String>, cx: &mut Context<Self>) {
+        if !matches!(self.main, Place::Closed) {
+            self.with_main(cx, |_, _, _| {});
+        }
+        let (torrents, links): (Vec<_>, Vec<_>) = links.into_iter().partition(|l| text::torrent_file(l).is_some());
+        self.store.update(cx, |s, cx| {
+            for file in torrents.iter().filter_map(|t| text::torrent_file(t)) {
+                omni::read_torrent(s, file, cx);
+            }
+            if !links.is_empty() {
+                omni::add(s, links, cx);
+            }
+        });
+    }
+
+    /// Opens or closes the mini window, as set.
+    fn mini(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.store.read(cx).prefs.mini && qldm_system::places::has_corner();
+        if !wanted && let Some(open) = self.mini.take() {
+            cx.defer(move |cx| {
+                let _ = open.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+        if !wanted || self.mini.is_some() || self.mini_opening {
+            return;
+        }
+        let (store, desk) = (self.store.clone(), cx.entity().downgrade());
+        let options = bare(WindowKind::PopUp, mini::SIZE.0, mini::SIZE.1, t!("Mini window"), cx);
+        (self.opening, self.mini_opening) = (self.opening + 1, true);
+        let opened = cx.open_window(options, move |window, cx| {
+            dress(&store, window, cx);
+            let mini = cx.new(|cx| Mini::new(store, desk, window, cx));
+            cx.new(|cx| Root::new(mini, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let opened = opened.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                (desk.opening, desk.mini_opening) = (desk.opening - 1, false);
+                match opened {
+                    Ok(window) => desk.mini = Some(window.into()),
+                    Err(e) => qldm_system::log::note(&format!("mini window error: {e}")),
+                }
+                desk.see(cx);
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
     }
 
     fn on_wish(&mut self, wish: &Wish, cx: &mut Context<Self>) {
@@ -594,6 +652,9 @@ impl Desk {
         if self.panel.is_some_and(|w| w.window_id() == id) {
             (self.panel, self.panel_closed) = (None, Some(Instant::now()));
         }
+        if self.mini.is_some_and(|w| w.window_id() == id) {
+            self.mini = None;
+        }
         self.ones.retain(|_, w| w.is_none_or(|w| w.window_id() != id));
         self.see(cx);
         self.look_whether_empty(cx);
@@ -604,7 +665,7 @@ impl Desk {
         let main = matches!(self.main, Place::Open(_));
         let eyes = match small || self.asked.is_some() || (main && !self.away) {
             true => Eyes::Open,
-            false if main => Eyes::Away,
+            false if main || self.mini.is_some() => Eyes::Away,
             false => Eyes::None,
         };
         self.store.update(cx, |s, _| {
@@ -615,8 +676,9 @@ impl Desk {
 
     fn look_whether_empty(&mut self, cx: &mut Context<Self>) {
         let nothing = |d: &Desk| d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none();
-        let empty =
-            move |d: &Desk| nothing(d) && d.panel.is_none() && d.ones.is_empty() && matches!(d.main, Place::Closed);
+        let empty = move |d: &Desk| {
+            nothing(d) && d.panel.is_none() && d.mini.is_none() && d.ones.is_empty() && matches!(d.main, Place::Closed)
+        };
         self.empty += 1;
         let round = self.empty;
         if !empty(self) {

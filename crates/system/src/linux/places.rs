@@ -103,6 +103,8 @@ fn main_monitor(x: &RustConnection, root: Id) -> Option<Area> {
 fn corner(at: Where, work: Area, (width, height): (i32, i32), edge: i32) -> (i32, i32) {
     let (right, bottom) = (work.left + work.width, work.top + work.height);
     let (x, y) = match at {
+        // Not limited to the main screen, which `work` describes
+        Where::At(x, y) => return (x, y),
         Where::Front => (
             work.left + (work.width - width) / 2,
             work.top + (work.height - height) * 2 / 5,
@@ -159,6 +161,9 @@ pub fn corner_of(window: Id) -> Option<(i32, i32)> {
     let at = x.translate_coordinates(window, *root, 0, 0).ok()?.reply().ok()?;
     Some((at.dst_x.into(), at.dst_y.into()))
 }
+
+/// Desktops on Linux put programs in full screen in front of all other windows.
+pub fn set_visible(_: Id, _: bool) {}
 
 pub fn move_to(window: Id, (x, y): (i32, i32)) {
     configure(window, ConfigureWindowAux::new().x(x).y(y));

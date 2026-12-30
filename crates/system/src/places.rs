@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST,
-    SPI_GETCLIENTAREAANIMATION, SW_SHOW, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOW, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
 };
 
@@ -27,6 +27,8 @@ pub enum Where {
     Front,
     Corner,
     Near(i32, i32),
+    /// The top left corner
+    At(i32, i32),
 }
 
 /// Whether a small window can be put in the corner of the screen.
@@ -44,7 +46,7 @@ fn work_area(at: Where) -> RECT {
     // SAFETY: plain questions; a window that is gone gives the main screen.
     unsafe {
         let monitor = match at {
-            Where::Near(x, y) => MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
+            Where::Near(x, y) | Where::At(x, y) => MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
             _ => MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY),
         };
         GetMonitorInfoW(monitor, &mut info);
@@ -55,6 +57,12 @@ fn work_area(at: Where) -> RECT {
 /// Position of a window of this size within the work area.
 fn corner(at: Where, work: RECT, (width, height): (i32, i32), edge: i32) -> (i32, i32) {
     let (x, y) = match at {
+        Where::At(x, y) => {
+            return (
+                x.min(work.right - width).max(work.left),
+                y.min(work.bottom - height).max(work.top),
+            );
+        }
         Where::Front => (
             work.left + (work.right - work.left - width) / 2,
             work.top + (work.bottom - work.top - height) * 2 / 5,
@@ -174,6 +182,12 @@ fn rect(handle: isize) -> Option<RECT> {
 
 pub fn corner_of(handle: isize) -> Option<(i32, i32)> {
     rect(handle).map(|r| (r.left, r.top))
+}
+
+/// Hides a window for a while, without closing it.
+pub fn set_visible(handle: isize, visible: bool) {
+    // SAFETY: a window of this process.
+    unsafe { ShowWindow(handle as HWND, if visible { SW_SHOWNA } else { SW_HIDE }) };
 }
 
 pub fn move_to(handle: isize, (x, y): (i32, i32)) {

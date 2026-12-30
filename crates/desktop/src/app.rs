@@ -292,7 +292,11 @@ impl App {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Tray => {}
+            Order::Tray => {
+                if self.prefs().mini && places::has_corner() {
+                    self.show(Order::Mini);
+                }
+            }
             Order::Closed => self.closed(),
             Order::Quit => self.quit(),
             Order::Place(id) => self.ask(Some(id)),

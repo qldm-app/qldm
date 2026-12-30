@@ -17,7 +17,7 @@ use qldm_ipc::{
 };
 use qldm_system::browsers::{Browser, Family, family};
 use qldm_system::disks::{Room, root};
-use qldm_system::prefs::{After, Prefs, Theme};
+use qldm_system::prefs::{Accent, After, Prefs, Theme};
 use qldm_system::shell;
 use serde_json::{Value, json};
 
@@ -1354,13 +1354,16 @@ impl SettingsPage {
         let themes = [
             (Theme::System, t!("System default")),
             (Theme::Light, t!("Light")),
+            (Theme::Paper, t!("Paper|a warm light theme")),
             (Theme::Dark, t!("Dark")),
+            (Theme::Midnight, t!("Midnight|a dark blue theme")),
+            (Theme::Black, t!("Black")),
         ];
         let glass = match look::glass_allowed(cx) {
             true if look::can_blur() => {
-                t!("Makes the windows translucent and blurs what is behind them. Works with both themes.")
+                t!("Makes the windows translucent and blurs what is behind them. Works with all themes.")
             }
-            true => t!("Makes the content of the windows look like glass. Works with both themes."),
+            true => t!("Makes the content of the windows look like glass. Works with all themes."),
             false => text::by_system(
                 t!("Not available now: transparency effects are turned off in Windows, or battery saver is on."),
                 t!("Not available now: the power saver is on."),
@@ -1375,6 +1378,24 @@ impl SettingsPage {
             })
         });
         let l = look(cx).clone();
+        let accents = Accent::ALL.map(|accent| {
+            let store = self.store.clone();
+            let color = look::Look::new(l.theme, accent).key;
+            let name = match accent {
+                Accent::Orange => t!("Orange"),
+                Accent::Yellow => t!("Yellow"),
+                Accent::Red => t!("Red"),
+                Accent::Pink => t!("Pink"),
+                Accent::Violet => t!("Violet"),
+                Accent::Blue => t!("Blue"),
+                Accent::Teal => t!("Teal"),
+                Accent::Green => t!("Green"),
+            };
+            kit::swatch(name, color, prefs.accent == accent, cx, move |window, cx| {
+                store.update(cx, |s, cx| s.prefer(|p| p.accent = accent, cx));
+                look::choose(&store.read(cx).prefs.clone(), window.appearance(), cx);
+            })
+        });
         let transparency = l.glass.then(|| {
             let slider = Slider::new(&self.transparency)
                 .accessibility_label(t!("Transparency"))
@@ -1394,7 +1415,18 @@ impl SettingsPage {
             )
         });
         let mut all = vec![
-            line(t!("Theme"), "", div().row().gap(px(7.)).children(chips), cx),
+            line(
+                t!("Theme"),
+                "",
+                div().row().flex_wrap().justify_end().gap(px(7.)).children(chips),
+                cx,
+            ),
+            line(
+                t!("Accent color"),
+                t!("The color of buttons and switches."),
+                div().row().gap(px(4.)).children(accents),
+                cx,
+            ),
             line(
                 t!("Glass effect"),
                 glass,
@@ -1431,6 +1463,15 @@ impl SettingsPage {
                 cx,
             ),
         ]);
+        if qldm_system::places::has_corner() {
+            all.push(self.wish(
+                t!("Mini window"),
+                t!("A small window in front of others that shows the speed. Links can be dropped on it."),
+                prefs.mini,
+                |p, on| p.mini = on,
+                cx,
+            ));
+        }
         all
     }
 

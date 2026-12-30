@@ -11,6 +11,7 @@ pub struct Prefs {
     /// The code of the language; by default, that of the system
     pub language: Option<String>,
     pub theme: Theme,
+    pub accent: Accent,
     pub glass: bool,
     /// How see-through the glass is, in percent.
     pub transparency: u8,
@@ -23,6 +24,10 @@ pub struct Prefs {
     pub quiet_in_full_screen: bool,
     pub after: After,
     pub finished_card: bool,
+    /// The small window that stays in front of others
+    pub mini: bool,
+    /// Its top left corner, in physical pixels
+    pub mini_at: Option<(i32, i32)>,
     pub less_motion: bool,
     pub compact: bool,
     pub close_to_tray: bool,
@@ -47,6 +52,7 @@ impl Prefs {
         let now = std::mem::take(self);
         *self = Prefs {
             main: now.main,
+            mini_at: now.mini_at,
             sound_file: from.sound_file.clone().filter(|f| f.is_file()),
             welcomed: now.welcomed,
             offer_browsers: now.offer_browsers,
@@ -84,7 +90,40 @@ pub enum Theme {
     #[default]
     System,
     Light,
+    /// Light with a warm background
+    Paper,
     Dark,
+    /// Dark with a blue background
+    Midnight,
+    Black,
+}
+
+/// The color of the main buttons and switches
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Accent {
+    #[default]
+    Orange,
+    Yellow,
+    Red,
+    Pink,
+    Violet,
+    Blue,
+    Teal,
+    Green,
+}
+
+impl Accent {
+    pub const ALL: [Accent; 8] = [
+        Accent::Orange,
+        Accent::Yellow,
+        Accent::Red,
+        Accent::Pink,
+        Accent::Violet,
+        Accent::Blue,
+        Accent::Teal,
+        Accent::Green,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +160,7 @@ impl Default for Prefs {
         Prefs {
             language: None,
             theme: Theme::System,
+            accent: Accent::Orange,
             glass: true,
             transparency: 50,
             notify_finished: true,
@@ -131,6 +171,8 @@ impl Default for Prefs {
             quiet_in_full_screen: true,
             after: After::Progress,
             finished_card: true,
+            mini: false,
+            mini_at: None,
             less_motion: false,
             compact: true,
             close_to_tray: true,

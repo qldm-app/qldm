@@ -120,6 +120,12 @@ impl Pane {
         places::corner_of(self.handle? as _)
     }
 
+    pub fn set_visible(&self, visible: bool) {
+        if let Some(handle) = self.handle {
+            places::set_visible(handle as _, visible);
+        }
+    }
+
     fn move_to(&self, at: (i32, i32)) {
         if let Some(handle) = self.handle {
             places::move_to(handle as _, at);

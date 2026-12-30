@@ -563,6 +563,30 @@ pub fn check(
         .child(one_line(name))
 }
 
+/// A circle for the choice of a color
+pub fn swatch(
+    name: &'static str,
+    color: gpui::Hsla,
+    on: bool,
+    cx: &App,
+    choose: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let l = look(cx).clone();
+    turned(name, Role::RadioButton, name.into(), on)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .border(px(2.))
+        .border_color(if on { l.ink } else { gpui::transparent_black() })
+        .focus_visible(|s| s.border_color(l.colours[4]))
+        .on_click(move |_, w, cx| choose(w, cx))
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(name).build(window, cx))
+        .child(div().size(px(18.)).rounded_full().bg(color))
+}
+
 pub fn option(
     id: impl Into<ElementId>,
     title: &'static str,

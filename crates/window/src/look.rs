@@ -8,12 +8,14 @@ use gpui::{
     WindowBackgroundAppearance, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::theme::{Theme, ThemeMode, ThemeRegistry};
-use qldm_system::prefs::{Prefs, Theme as SetTheme};
+use qldm_system::prefs::{Accent, Prefs, Theme as SetTheme};
 
 pub const TITLE: &str = "Archivo QLDM";
 
 #[derive(Clone)]
 pub struct Look {
+    pub theme: SetTheme,
+    pub accent: Accent,
     pub dark: bool,
     pub glass: bool,
     /// Of the glass, in percent.
@@ -43,10 +45,92 @@ pub struct Look {
 
 impl Global for Look {}
 
+/// The color of buttons, and that of the text on them
+fn key(accent: Accent, dark: bool) -> (Hsla, Hsla) {
+    let (key, on_key) = match (accent, dark) {
+        (Accent::Orange, true) => (0xff7f2a, 0x1c0d02),
+        (Accent::Orange, false) => (0xec5f00, 0x1c0d02),
+        (Accent::Yellow, true) => (0xf7c02c, 0x1d1400),
+        (Accent::Yellow, false) => (0xb57a00, 0x140d00),
+        (Accent::Red, true) => (0xff6f61, 0x240604),
+        (Accent::Red, false) => (0xc9352b, 0xffffff),
+        (Accent::Pink, true) => (0xff82b0, 0x2a0616),
+        (Accent::Pink, false) => (0xbf3274, 0xffffff),
+        (Accent::Violet, true) => (0xa995ff, 0x130a33),
+        (Accent::Violet, false) => (0x664ed8, 0xffffff),
+        (Accent::Blue, true) => (0x5ea8ff, 0x03162c),
+        (Accent::Blue, false) => (0x1c69c6, 0xffffff),
+        (Accent::Teal, true) => (0x2fc8b4, 0x02211d),
+        (Accent::Teal, false) => (0x0b786a, 0xffffff),
+        (Accent::Green, true) => (0x68d070, 0x05210a),
+        (Accent::Green, false) => (0x297a35, 0xffffff),
+    };
+    (rgb(key).into(), rgb(on_key).into())
+}
+
 impl Look {
-    pub fn dark() -> Look {
+    /// `theme` must not be that of the system.
+    pub fn new(theme: SetTheme, accent: Accent) -> Look {
+        let c = |v: u32| rgb(v).into();
+        let look = match theme {
+            SetTheme::System | SetTheme::Dark => Look::dark(),
+            SetTheme::Light => Look::light(),
+            SetTheme::Paper => Look {
+                bg: c(0xf8f3e9),
+                rail: c(0xe9e0cf),
+                pane: c(0xfffbf3),
+                sheet: c(0xfffbf3),
+                up: c(0xfffbf3),
+                up2: c(0xeee6d8),
+                up3: c(0xe3d9c7),
+                ink: c(0x231c12),
+                dim: c(0x5f5546),
+                faint: c(0x625848),
+                line: rgba(0x231c121c).into(),
+                warn: c(0x825400),
+                track: rgba(0x231c1217).into(),
+                ..Look::light()
+            },
+            SetTheme::Midnight => Look {
+                bg: c(0x0f1626),
+                rail: c(0x0a0f1c),
+                pane: c(0x172036),
+                sheet: c(0x172036),
+                up: c(0x172036),
+                up2: c(0x1f2a45),
+                up3: c(0x2a3757),
+                ink: c(0xe9eefa),
+                dim: c(0x9dabc8),
+                faint: c(0x8f9dbb),
+                ..Look::dark()
+            },
+            SetTheme::Black => Look {
+                bg: c(0x000000),
+                rail: c(0x000000),
+                pane: c(0x0c0e0f),
+                sheet: c(0x121516),
+                up: c(0x111415),
+                up2: c(0x1a1e20),
+                up3: c(0x262b2e),
+                line: rgba(0xffffff1c).into(),
+                ..Look::dark()
+            },
+        };
+        let (key, on_key) = key(accent, look.dark);
+        Look {
+            theme,
+            accent,
+            key,
+            on_key,
+            ..look
+        }
+    }
+
+    fn dark() -> Look {
         let c = |v: u32| rgb(v).into();
         Look {
+            theme: SetTheme::Dark,
+            accent: Accent::Orange,
             dark: true,
             glass: false,
             transparency: 0,
@@ -71,9 +155,11 @@ impl Look {
         }
     }
 
-    pub fn light() -> Look {
+    fn light() -> Look {
         let c = |v: u32| rgb(v).into();
         Look {
+            theme: SetTheme::Light,
+            accent: Accent::Orange,
             dark: false,
             glass: false,
             transparency: 0,
@@ -121,9 +207,9 @@ impl Look {
         if self.dark {
             Look {
                 glass: true,
-                rail: a(0x0b0e0fa3),
-                bg: a(0x10131550),
-                pane: a(0x101315c0),
+                rail: self.rail.opacity(0.64),
+                bg: self.bg.opacity(0.314),
+                pane: self.bg.opacity(0.753),
                 up: a(0xffffff0f),
                 up2: a(0xffffff14),
                 up3: a(0xffffff22),
@@ -140,9 +226,9 @@ impl Look {
         } else {
             Look {
                 glass: true,
-                rail: a(0xe9eded99),
-                bg: a(0xffffff66),
-                pane: a(0xf4f7f7c7),
+                rail: self.rail.blend(self.bg.opacity(0.3)).opacity(0.6),
+                bg: self.up.opacity(0.43),
+                pane: self.bg.opacity(0.78),
                 up: a(0xffffff66),
                 up2: a(0x14191b0d),
                 up3: a(0x14191b1a),
@@ -150,7 +236,7 @@ impl Look {
                 dim: c(0x2f393c),
                 faint: c(0x343e41),
                 line: a(0x14191b26),
-                sheet: c(0xf0f3f5),
+                sheet: self.bg,
                 track: a(0x14191b24),
                 warn: c(0x543600),
                 bad: c(0x7d1c14),
@@ -280,11 +366,11 @@ pub fn ground(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         return None;
     }
     let (base, warm, cold) = match l.dark {
-        true => (rgb(0x262d33), rgba(0xff7f2a66), rgba(0x3f8fd06b)),
-        false => (rgb(0xdfe6ea), rgba(0xff9a5273), rgba(0x6fb0e673)),
+        true => (l.up3, l.key.opacity(0.4), rgba(0x3f8fd06b).into()),
+        false => (rgb(0xdfe6ea).into(), l.key.opacity(0.38), Hsla::from(rgba(0x6fb0e673))),
     };
-    let light = |angle: f32, color: gpui::Rgba| {
-        let clear = gpui::Rgba { a: 0., ..color };
+    let light = |angle: f32, color: Hsla| {
+        let clear = Hsla { a: 0., ..color };
         let (from, to) = (linear_color_stop(color, 0.), linear_color_stop(clear, 0.62));
         let light = div().absolute().inset_0().bg(linear_gradient(angle, from, to));
         fitted(light, window, cx)
@@ -296,15 +382,15 @@ pub fn ground(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
 pub fn choose(prefs: &Prefs, system: WindowAppearance, cx: &mut App) {
     qldm_language::choose(prefs.language.as_deref());
     let glass = prefs.glass && glass_allowed(cx);
-    let dark = match prefs.theme {
-        SetTheme::Dark => true,
-        SetTheme::Light => false,
-        SetTheme::System => matches!(system, WindowAppearance::Dark | WindowAppearance::VibrantDark),
+    let theme = match (prefs.theme, system) {
+        (SetTheme::System, WindowAppearance::Dark | WindowAppearance::VibrantDark) => SetTheme::Dark,
+        (SetTheme::System, _) => SetTheme::Light,
+        (theme, _) => theme,
     };
     let transparency = if glass { prefs.transparency.min(100) } else { 0 };
-    let now = |l: &Look| (l.dark, l.glass, l.transparency);
-    if !cx.has_global::<Look>() || now(look(cx)) != (dark, glass, transparency) {
-        let look = if dark { Look::dark() } else { Look::light() };
+    let now = |l: &Look| (l.theme, l.accent, l.glass, l.transparency);
+    if !cx.has_global::<Look>() || now(look(cx)) != (theme, prefs.accent, glass, transparency) {
+        let look = Look::new(theme, prefs.accent);
         wear(if glass { look.glassy(transparency) } else { look }, cx);
         cx.defer(|cx| {
             for window in cx.windows() {
@@ -407,6 +493,12 @@ mod tests {
         a.max(b) / a.min(b)
     }
 
+    fn all() -> impl Iterator<Item = Look> {
+        use SetTheme::*;
+        let looks = [Light, Paper, Dark, Midnight, Black].map(|t| Accent::ALL.map(|a| Look::new(t, a)));
+        looks.into_iter().flatten()
+    }
+
     /// Paints translucent colors on top of each other.
     fn layers(ground: Hsla, all: &[Hsla]) -> Hsla {
         all.iter().fold(ground, |under, over| under.blend(*over))
@@ -416,10 +508,7 @@ mod tests {
     fn everything_can_be_read_on_glass() {
         let mut bad = Vec::new();
         let levels = [0, 10, 25, 40, 50, 100];
-        for l in levels
-            .into_iter()
-            .flat_map(|t| [Look::dark().glassy(t), Look::light().glassy(t)])
-        {
+        for l in levels.into_iter().flat_map(|t| all().map(move |l| l.glassy(t))) {
             // The least favorable desktop behind the window. Very clear glass is only for calmer ones.
             let behind = match (l.transparency > 50, l.dark) {
                 (true, _) => hsla(0., 0., 0.5, 1.),
@@ -430,8 +519,8 @@ mod tests {
                 let found = contrast(a, b);
                 let least = if l.transparency > 50 { least * 0.85 } else { least };
                 if found < least {
-                    let theme = if l.dark { "dark" } else { "light" };
-                    bad.push(format!("{theme} {} % {what}: {found:.2}", l.transparency));
+                    let (theme, accent) = (l.theme, l.accent);
+                    bad.push(format!("{theme:?} {accent:?} {} % {what}: {found:.2}", l.transparency));
                 }
             };
             let page = [l.rail, l.bg];
@@ -479,8 +568,8 @@ mod tests {
                 bad.push(format!("{what}: {found:.2}"));
             }
         };
-        for l in [Look::dark(), Look::light()] {
-            let name = |s: &str| format!("{} {s}", if l.dark { "dark" } else { "light" });
+        for l in all() {
+            let name = |s: &str| format!("{:?} {:?} {s}", l.theme, l.accent);
             let grounds = [
                 ("bg", l.bg),
                 ("rail", l.rail),
@@ -496,6 +585,7 @@ mod tests {
                 check(name(&format!("faint on {ground}")), l.faint, *on, 4.5);
             }
             check(name("the main button"), l.on_key, l.key, 4.5);
+            check(name("a switch"), l.key, l.bg, 3.0);
             for (ground, on) in [("bg", l.bg), ("up", l.up), ("a warning", l.tint(l.warn, 0.13))] {
                 check(name(&format!("warn on {ground}")), l.warn, on, 4.5);
                 check(name(&format!("bad on {ground}")), l.bad, on, 4.5);

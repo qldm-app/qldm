@@ -135,7 +135,7 @@ impl Frame {
             _news: [changed, wished, left, measured, looked],
         };
         #[cfg(windows)]
-        take_drops(window, cx);
+        take_drops(window, cx, Frame::dropped);
         window.focus(&frame.home(cx), cx);
         if !frame.store.read(cx).prefs.welcomed {
             cx.defer_in(window, |frame, window, cx| {
@@ -283,6 +283,23 @@ impl Frame {
         self.store.update(cx, |s, cx| {
             files.into_iter().for_each(|f| crate::omni::read_torrent(s, f, cx));
         });
+    }
+
+    #[cfg(windows)]
+    fn dropped(&mut self, dropped: places::Drop, window: &mut Window, cx: &mut Context<Self>) {
+        use places::Drop;
+        match dropped {
+            Drop::Over(over) => self.over = over && self.dialog.is_none(),
+            Drop::Text(text) if self.dialog.is_none() && !text.trim().is_empty() => {
+                window.activate_window();
+                self.receive(&text, window, cx);
+            }
+            Drop::Torrents(files) if self.dialog.is_none() => {
+                window.activate_window();
+                self.receive_torrents(files, cx);
+            }
+            Drop::Text(_) | Drop::Torrents(_) => {}
+        }
     }
 
     /// Files that were dropped on Linux, where links from browsers cannot be dropped.
@@ -562,8 +579,11 @@ fn landing(l: &Look, veil: Hsla, #[cfg(unix)] frame: &Context<Frame>) -> impl In
 }
 
 #[cfg(windows)]
-fn take_drops(window: &mut Window, cx: &mut Context<Frame>) {
-    use crate::places::Drop;
+pub fn take_drops<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    then: fn(&mut V, places::Drop, &mut Window, &mut Context<V>),
+) {
     let Some(handle) = places::handle(window) else {
         return;
     };
@@ -574,21 +594,10 @@ fn take_drops(window: &mut Window, cx: &mut Context<Frame>) {
             qldm_system::log::note(&format!("drag and drop is not available: {e}"));
         }
     });
-    cx.spawn_in(window, async move |frame, cx| {
+    cx.spawn_in(window, async move |view, cx| {
         while let Some(dropped) = drops.next().await {
-            let done = frame.update_in(cx, |frame, window, cx| {
-                match dropped {
-                    Drop::Over(over) => frame.over = over && frame.dialog.is_none(),
-                    Drop::Text(text) if frame.dialog.is_none() && !text.trim().is_empty() => {
-                        window.activate_window();
-                        frame.receive(&text, window, cx);
-                    }
-                    Drop::Torrents(files) if frame.dialog.is_none() => {
-                        window.activate_window();
-                        frame.receive_torrents(files, cx);
-                    }
-                    Drop::Text(_) | Drop::Torrents(_) => {}
-                }
+            let done = view.update_in(cx, |view, window, cx| {
+                then(view, dropped, window, cx);
                 cx.notify();
             });
             if done.is_err() {
