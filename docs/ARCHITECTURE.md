@@ -80,7 +80,7 @@ require user action.
 Download confirmation is a state of the download in the service. Unconfirmed downloads run in the temporary folder up to a configurable size and are not
 moved to the destination until they are confirmed.
 
-**Mirrors:** Before a mirror is used, its size and samples of its content are compared with the first server. The free connections are then divided among the servers.
+**Mirrors:** Before a mirror is used, its size and samples of its content are compared with the first server. Every server gets at least two connections to measure its speed. The others move to the server on which a connection is clearly faster.
 
 **Feeds:** `feeds.rs` reads the feeds every 30 minutes and remembers their items in the database. At the first time, all items count as known, so that only later ones are downloaded automatically.
 

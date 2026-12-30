@@ -5,6 +5,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { crc32, deflateRawSync } from "node:zlib";
 import { sleep } from "../extension/browsers.mjs";
 
 const known = new Map();
@@ -25,12 +26,48 @@ function film(kind, name, size) {
 }
 export const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+// A ZIP archive with compressed files.
+export function zip(files) {
+  const parts = [];
+  const directory = [];
+  let at = 0;
+  for (const [name, body] of Object.entries(files)) {
+    const packed = deflateRawSync(body);
+    // Flags (names in UTF-8), method, time, date, checksum, sizes, length of the name
+    const facts = Buffer.alloc(24);
+    facts.writeUInt16LE(0x800, 0);
+    facts.writeUInt16LE(8, 2);
+    facts.writeUInt16LE(0x5a21, 6);
+    facts.writeUInt32LE(crc32(body), 8);
+    facts.writeUInt32LE(packed.length, 12);
+    facts.writeUInt32LE(body.length, 16);
+    facts.writeUInt16LE(Buffer.byteLength(name), 20);
+    const head = Buffer.concat([Buffer.from("PK\x03\x04\x14\0", "latin1"), facts, Buffer.from(name)]);
+    const place = Buffer.alloc(14);
+    place.writeUInt32LE(at, 10);
+    directory.push(Buffer.from("PK\x01\x02\x14\0\x14\0", "latin1"), facts, place, Buffer.from(name));
+    parts.push(head, packed);
+    at += head.length + packed.length;
+  }
+  const list = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06", "latin1");
+  const count = Object.keys(files).length;
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(list.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, list, end]);
+}
+
 export async function site() {
   const asked = [];
   const refuse = new Set();
   const expired = new Set();
   const pages = new Map();
   const html = new Map();
+  // Contents of files that are not generated
+  const files = new Map();
   const released = new Set();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -49,7 +86,7 @@ export async function site() {
     if (q.has("page")) return res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>Sign in");
     if (q.has("user") && req.headers.authorization !== `Basic ${Buffer.from(q.get("user")).toString("base64")}`) return res.writeHead(401).end();
     const size = Number(q.get("size") ?? 100_000);
-    const body = q.has("film") ? film(q.get("film"), name, size) : content(name, size);
+    const body = files.has(name) ? files.get(name) : q.has("film") ? film(q.get("film"), name, size) : content(name, size);
     const range = q.has("whole") ? null : /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
     const from = range ? Number(range[1]) : 0;
     const to = range?.[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
@@ -74,6 +111,7 @@ export async function site() {
     asked,
     pages,
     html,
+    files,
     release: (name) => released.add(name),
     expire: (link) => expired.add(link),
     bringBack: (name) => refuse.add(`${name} is there now`),

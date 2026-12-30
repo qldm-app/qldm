@@ -10,7 +10,7 @@ import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alive, keepRegistration, report, sleep, until } from "../extension/browsers.mjs";
-import { content, digest, site } from "./site.mjs";
+import { content, digest, site, zip } from "./site.mjs";
 import { helper, over, processOf, windows } from "./ui.mjs";
 import { native, setUp, start } from "./window.mjs";
 
@@ -34,6 +34,7 @@ const GROUPS = {
   names: {},
   list: {},
   table: { prefs: { view: "table" } },
+  sources: {},
   trouble: {},
   video: {},
   torrents: {},
@@ -1117,6 +1118,128 @@ async function run(group) {
       },
     },
 
+    sources: {
+      async "a file comes from two servers"() {
+        const size = 40 * MB;
+        const [slow, fast] = [web.url("twin.iso", { size, rate: 60_000 }), web.url("twin.iso", { size, rate: 600_000 })];
+        await download(slow);
+        await until("some progress", () => job("twin.iso")?.done > 100_000);
+        await w.click(/^twin\.iso, /, { role: "ListItem", times: 2 });
+        const pid = await windowPid();
+        const mine = async () => (await windows(help, pid)).find((x) => /twin\.iso$/.test(x.title));
+        const v = over(help, (await until("the window of the download", mine)).id);
+        await v.click("Server", { role: "TabItem" });
+        await v.click("Mirror", { role: "Edit" });
+        await v.type("no address");
+        await v.click("Add", { role: "Button" });
+        await v.wait("Enter a new link to a file.");
+        await fill("Mirror", fast, v);
+        await v.click("Add", { role: "Button" });
+        await v.wait(/^127\.0\.0\.1:\d+, \d+ connections?$/);
+        await picture("mirror", v);
+        await inState("twin.iso", "done");
+        check(has("twin.iso", size), "the file is wrong");
+        await v.close();
+      },
+      async "single files of an archive"() {
+        const [notes, tides] = [Buffer.from("Notes. ".repeat(4000)), content("tides", 60_000)];
+        web.files.set("survey.zip", zip({ "docs/notes.txt": notes, "docs/tides.csv": tides, "map.bin": content("map", 90_000) }));
+        await options(web.url("survey.zip"));
+        await w.click("Download later", { role: "Button" });
+        await inState("survey.zip", "paused");
+        await fromMenu("survey.zip", "Show contents…");
+        const v = await opened("Contents");
+        await v.click("notes.txt", { role: "CheckBox" });
+        await v.click("tides.csv", { role: "CheckBox" });
+        await picture("archive", v);
+        await v.click("Download 2 files", { role: "Button" });
+        for (const [name, body] of [["notes.txt", notes], ["tides.csv", tides]]) {
+          const d = await until(name, () => place.list().find((d) => d.file && basename(d.file) === name && d.state === "done"));
+          same(digest(readFileSync(d.file)), digest(body));
+        }
+        same(job("survey.zip").state, "paused");
+      },
+      async "the images on a page, in their largest size"() {
+        web.html.set("gallery.html", `<!doctype html><title>Gallery</title><a href="cliff.jpg?size=5000"><img src="cliff-small.jpg"></a> <img src="pier-1.jpg" srcset="pier-1.jpg 400w, pier-2.jpg?size=6000 1600w"> <a href="report.pdf">Report</a>`);
+        same(await start(place, "--images", web.url("gallery.html")).ended, 0);
+        const v = await opened("Images");
+        await v.wait("pier-2.jpg", "CheckBox");
+        check(!(await v.find("report.pdf", "CheckBox")), "other files are shown");
+        await picture("images", v);
+        await v.click("Download 2 files", { role: "Button" });
+        await inState("cliff.jpg", "done");
+        await inState("pier-2.jpg", "done");
+        check(has("cliff.jpg", 5000) && has("pier-2.jpg", 6000), "the files are wrong");
+      },
+      async "a feed: one item by hand, new ones automatically"() {
+        const item = (n) => `<item><title>Episode ${n}</title><enclosure url="${web.url(`episode-${n}.mp3`, { size: 4000 }).replaceAll("&", "&amp;")}" length="4000" type="audio/mpeg"/></item>`;
+        const feed = (...items) => Buffer.from(`<?xml version="1.0"?><rss version="2.0"><channel><title>Harbor radio</title>${items.map(item).join("")}</channel></rss>`);
+        web.files.set("feed.xml", feed(2, 1));
+        await go("Feeds");
+        await w.click("Add feed", { role: "Button" });
+        await fill("Address", web.url("feed.xml"));
+        await w.click("Save", { role: "Button" });
+        await w.wait(/^Harbor radio\. /, "Button");
+        if (!(await w.find(/^Episode 1/))) await w.click(/^Harbor radio\. /, { role: "Button" });
+        await w.wait(/^Episode 1/);
+        await picture("feed");
+        await w.click(/^Download.*Episode 1/, { role: "Button" });
+        const file = (n) => until(`episode ${n}`, () => place.list().find((d) => d.url.includes(`episode-${n}.mp3`) && d.state === "done"));
+        same(digest(readFileSync((await file(1)).file)), digest(content("episode-1.mp3", 4000)));
+        web.files.set("feed.xml", feed(3, 2, 1));
+        await w.click(/^Update.*Harbor radio/, { role: "Button" });
+        await file(3);
+        check(!place.list().some((d) => d.url.includes("episode-2")), "an old item was downloaded");
+        await w.click(/^Remove.*Harbor radio/, { role: "Button" });
+        await until("no feed", () => !setting("feeds").length);
+        await go("Downloads");
+      },
+      async "part of a video"() {
+        place.playHelpers();
+        const formats = [{ format_id: "1", url: web.url("talk.bin"), ext: "mp4", protocol: "http", height: 720, vcodec: "avc1", acodec: "mp4a" }];
+        web.pages.set("lecture", { title: "Lecture", duration: 600, formats, original_url: web.url("lecture"), chapters: [{ title: "Start", start_time: 0, end_time: 200 }, { title: "Harbors", start_time: 200, end_time: 600 }] });
+        const look = async () => {
+          same(await start(place, "--video", web.url("lecture")).ended, 0);
+          const v = await opened("Video");
+          await v.wait("Lecture", "Window");
+          return v;
+        };
+        let v = await look();
+        await pick("Part", "Selected time", v);
+        await v.click("From", { role: "Edit" });
+        await v.type("99:00");
+        await v.click("Download later", { role: "Button" });
+        await v.wait(/^Enter times such as/);
+        await fill("From", "1:20", v);
+        await fill("To", "3:45", v);
+        await picture("video-part", v);
+        await v.click("Download later", { role: "Button" });
+        await closed("Video");
+        await until("the part", () => place.list().some((d) => JSON.stringify(d.video?.part) === "[80,225]"));
+        v = await look();
+        await pick("Part", "Each chapter as a file", v);
+        await v.click("Download later", { role: "Button" });
+        await closed("Video");
+        await until("both chapters", () => place.list().filter((d) => ["[0,200]", "[200,600]"].includes(JSON.stringify(d.video?.part))).length === 2);
+      },
+      async "the look, and the mini window"() {
+        const prefs = () => JSON.parse(readFileSync(prefsFile));
+        await go("Settings");
+        await w.click("Appearance", { role: "TabItem" });
+        await w.click("Midnight", { role: "RadioButton" });
+        await w.click("Teal", { role: "RadioButton" });
+        await until("both to be kept", () => /midnight/i.test(prefs().theme) && /teal/i.test(prefs().accent));
+        await picture("midnight");
+        await w.scroll("Theme", 20);
+        await w.click("Mini window", { role: "Button" });
+        const small = await opened("Mini window");
+        await small.wait(/No downloads|Drop links here/);
+        await small.click("Close the mini window", { role: "Button" });
+        await closed("Mini window");
+        await until("it to stay closed", () => !prefs().mini);
+        await go("Downloads");
+      },
+    },
     trouble: {
       async "the daemon is killed: it comes back, and the download with it"() {
         await download(web.url("survivor.iso", { size: 10 * MB, rate: 150_000 }));

@@ -57,6 +57,11 @@ pub fn find(page: &str, address: &Url) -> Vec<Link> {
         if !matches!(link.scheme(), "http" | "https" | "magnet" | "ftp") {
             continue;
         }
+        // The link leads to the large version of this preview.
+        if let Some(i) = open.filter(|i| name == "img" && is_picture(&found[*i].url)) {
+            found[i].text += &attribute(tag, "alt").unwrap_or_default();
+            continue;
+        }
         let mut url = link;
         if url.scheme() != "magnet" {
             url.set_fragment(None);
@@ -78,6 +83,13 @@ pub fn find(page: &str, address: &Url) -> Vec<Link> {
             .collect();
     }
     found
+}
+
+fn is_picture(url: &str) -> bool {
+    const PICTURES: [&str; 8] = ["jpg", "jpeg", "png", "webp", "gif", "avif", "tif", "tiff"];
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    path.rsplit_once('.')
+        .is_some_and(|(_, ending)| PICTURES.iter().any(|p| ending.eq_ignore_ascii_case(p)))
 }
 
 /// The largest image of a `srcset`, such as `a.jpg 480w, b.jpg 1080w`
@@ -187,13 +199,14 @@ mod tests {
             <a href="a.zip?x=1&y=2#again">again</a> <a href="javascript:void 0">script</a>
             <script>"<a href='no2.zip'>"</script> <img alt="A > B" src="https://cdn.example.org/ä.png">
             <img src="s.jpg" srcset="m.jpg 480w, l,1.jpg 1080w,s.jpg 90w"><img srcset="one.jpg, two.jpg 2x">
-            <a href="magnet:?xt=urn:btih:abc">m</a>"##;
+            <a href="large.JPG?x=1"><img src="small.jpg" alt="Pier"></a> <a href="magnet:?xt=urn:btih:abc">m</a>"##;
         let expected = [
             ("https://example.com/pool/a.zip?x=1&y=2", "The first file"),
             ("https://example.com/pool/b.iso", "b & c"),
             ("https://cdn.example.org/%C3%A4.png", "A > B"),
             ("https://example.com/pool/l,1.jpg", ""),
             ("https://example.com/pool/two.jpg", ""),
+            ("https://example.com/pool/large.JPG?x=1", "Pier"),
             ("magnet:?xt=urn:btih:abc", "m"),
         ];
         assert_eq!(links(page), expected.map(|(a, b)| (a.to_owned(), b.to_owned())));

@@ -635,8 +635,8 @@ impl Book {
         pieces.filter(|(busy, s)| **busy && **s == source).count()
     }
 
-    /// The source with the fewest connections. `now` is kept unless another one has clearly fewer.
-    fn pick(&self, now: usize) -> usize {
+    /// The mirrors that can be used, and the main address if it answers
+    fn good_sources(&self) -> Vec<usize> {
         let is_main_good = self.main_rests.is_none_or(|until| until <= Instant::now());
         let twins = self.twins.iter().enumerate();
         let good = twins.filter(|(_, t)| t.standing == Standing::Good && !t.is_full);
@@ -644,11 +644,58 @@ impl Book {
         if is_main_good || all.is_empty() {
             all.insert(0, MAIN);
         }
-        let best = all.iter().copied().min_by_key(|s| self.load(*s)).unwrap_or(MAIN);
-        match all.contains(&now) && self.load(now) <= self.load(best) + 1 {
-            true => now,
-            false => best,
+        all
+    }
+
+    /// The source of the next segment of a connection that has used `now`
+    fn pick(&self, now: usize) -> usize {
+        let all = self.good_sources();
+        match all.contains(&now) {
+            true => self.better(now).unwrap_or(now),
+            false => all.into_iter().min_by_key(|s| self.load(*s)).unwrap_or(MAIN),
         }
+    }
+
+    /// The average speed of a connection to a source. Unknown while many of them are new.
+    fn speed_of(&self, source: usize) -> Option<f64> {
+        let now = Instant::now();
+        let mine = (0..self.pieces.len()).filter(|&i| self.busy[i] && self.sources[i] == source);
+        let speeds: Vec<Option<f64>> = mine
+            .map(|i| self.paces[i].and_then(|p| p.speed(now, self.pieces[i].done)))
+            .collect();
+        let known: Vec<f64> = speeds.iter().copied().flatten().collect();
+        (!known.is_empty() && known.len() * 2 >= speeds.len()).then(|| known.iter().sum::<f64>() / known.len() as f64)
+    }
+
+    /// Another source on which one of the connections to `now` is more useful. Every source gets a few connections
+    /// to measure its speed; the others go where a connection is faster.
+    fn better(&self, now: usize) -> Option<usize> {
+        const FEW: usize = 2;
+        const CLEARLY: f64 = 1.5;
+        if self.twins.is_empty() {
+            return None;
+        }
+        let mine = self.load(now);
+        let others: Vec<usize> = self.good_sources().into_iter().filter(|s| *s != now).collect();
+        let unknown = |s: &&usize| self.load(**s) < FEW && mine > self.load(**s) + 1;
+        if let Some(s) = others.iter().find(unknown) {
+            return Some(*s);
+        }
+        let speed = self.speed_of(now).filter(|_| mine > FEW)?;
+        let speeds = others.into_iter().filter_map(|s| Some((s, self.speed_of(s)?)));
+        let (best, theirs) = speeds.max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+        (theirs > speed * CLEARLY).then_some(best)
+    }
+
+    /// The source to which the connection of a segment moves
+    fn moves_to(&self, ix: usize) -> Option<usize> {
+        const WORTH_MOVING: f64 = 2.0;
+        if self.twins.is_empty() {
+            return None;
+        }
+        let speed = self.paces[ix]?.speed(Instant::now(), self.pieces[ix].done)?;
+        let seconds = self.pieces[ix].left() as f64 / speed.max(1.0);
+        self.better(self.sources[ix]).filter(|_| seconds > WORTH_MOVING)
     }
 
     /// The address and the identity of a source
@@ -2065,7 +2112,7 @@ fn work(
                 break 'pieces;
             }
             let (at, end) = {
-                let Some(b) = shared.book_of(run) else { return };
+                let Some(mut b) = shared.book_of(run) else { return };
                 if b.halt.is_some() {
                     drop(b);
                     release();
@@ -2076,6 +2123,12 @@ fn work(
                     if b.should_leave(ix) {
                         drop(b);
                         release();
+                        continue 'pieces;
+                    }
+                    if !use_initial && let Some(other) = b.moves_to(ix) {
+                        source = other;
+                        (b.sources[ix], b.paces[ix]) = (other, None);
+                        claimed_ix = Some(ix);
                         continue 'pieces;
                     }
                 }

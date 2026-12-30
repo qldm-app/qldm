@@ -22,6 +22,10 @@ fn folder(name: &str) -> PathBuf {
 
 /// Serves one file with a limited speed for each connection.
 fn slow(body: &Arc<Vec<u8>>, etag: &'static str) -> Server {
+    with_rate(body, etag, 2 * MB)
+}
+
+fn with_rate(body: &Arc<Vec<u8>>, etag: &'static str, rate: usize) -> Server {
     let body = body.clone();
     Server::start(move |asked, out| {
         send_file(
@@ -30,7 +34,7 @@ fn slow(body: &Arc<Vec<u8>>, etag: &'static str) -> Server {
             &body,
             Serve {
                 etag: Some(etag),
-                rate: 2 * MB,
+                rate,
                 ..Default::default()
             },
         )
@@ -171,6 +175,26 @@ fn mirrors_can_be_added_and_named_by_the_server() {
     });
     d.set_mirrors(&[]);
     assert!(d.status().mirrors.is_empty());
+    finish(&d, &body);
+}
+
+#[test]
+fn connections_go_to_the_faster_server() {
+    let body = Arc::new(noise(48 * MB, 6));
+    let (main, other) = (with_rate(&body, "\"a\"", MB / 16), with_rate(&body, "\"b\"", MB));
+    let d = Download::start(Request {
+        url: main.url("/big.iso"),
+        dir: folder("faster"),
+        connections: 8,
+        ..Default::default()
+    });
+    let began = Instant::now();
+    while d.status().connections < 8 {
+        assert!(began.elapsed() < Duration::from_secs(20), "{:?}", d.status());
+        thread::sleep(Duration::from_millis(10));
+    }
+    d.set_mirrors(&[other.url("/copy.iso")]);
+    wait_for(&d, "most connections to be moved", |m| m[0].connections == 6);
     finish(&d, &body);
 }
 
