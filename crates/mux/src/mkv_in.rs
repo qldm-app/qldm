@@ -83,7 +83,7 @@ fn number_in(b: &mut Bytes) -> Result<u64> {
     number(first, || b.u8(), false)?.ok_or(Error::Damaged("invalid number"))
 }
 
-fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
+pub fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     let mut b = Bytes(data);
     std::iter::from_fn(move || {
         let first = b.u8().ok()?;
@@ -93,11 +93,11 @@ fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     })
 }
 
-fn unsigned(data: &[u8]) -> u64 {
+pub fn unsigned(data: &[u8]) -> u64 {
     data.iter().take(8).fold(0, |n, b| n << 8 | u64::from(*b))
 }
 
-fn float(data: &[u8]) -> f64 {
+pub fn float(data: &[u8]) -> f64 {
     match data.len() {
         4 => f32::from_bits(unsigned(data) as u32).into(),
         8 => f64::from_bits(unsigned(data)),
@@ -105,8 +105,18 @@ fn float(data: &[u8]) -> f64 {
     }
 }
 
-fn find(data: &[u8], id: u32) -> Option<&[u8]> {
+pub fn find(data: &[u8], id: u32) -> Option<&[u8]> {
     elements(data).find(|(i, _)| *i == id).map(|(_, b)| b)
+}
+
+/// The identifier, the size and the length of the header of an element
+pub fn head(data: &[u8]) -> Option<(u32, Option<u64>, usize)> {
+    let mut b = Bytes(data);
+    let first = b.u8().ok()?;
+    let id = number(first, || b.u8(), true).ok()??;
+    let first = b.u8().ok()?;
+    let size = number(first, || b.u8(), false).ok()?;
+    Some((id as u32, size, data.len() - b.0.len()))
 }
 
 impl Matroska {

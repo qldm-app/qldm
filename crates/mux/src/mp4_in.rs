@@ -1,23 +1,52 @@
 //! MP4 reader, for regular and fragmented files.
 
 use std::collections::VecDeque;
-use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use crate::bytes::Bytes;
 use crate::codec::{self, Codec, Format};
 use crate::timeline::Timeline;
 use crate::{Error, Kind, LONGEST_PACKET, LONGEST_TABLE, Packet, Result, Source, Track};
 
-struct Sample {
-    track: usize,
-    at: u64,
-    size: u32,
-    dts: i64,
-    later: i64,
+pub struct Sample {
+    pub track: usize,
+    pub at: u64,
+    pub size: u32,
+    pub dts: i64,
+    pub later: i64,
     duration: u32,
-    key: bool,
+    pub key: bool,
     format: usize,
+}
+
+/// The parts that a file consists of, if not all of it was downloaded: their positions and lengths in the whole file
+#[derive(Clone, Debug, Default)]
+pub struct Pieces(pub(crate) Vec<(u64, u64)>);
+
+impl Pieces {
+    pub fn new(pieces: &[(u64, u64)]) -> Pieces {
+        Pieces(crate::index::joined(pieces))
+    }
+
+    /// The position in the incomplete file. `None` for what is missing.
+    pub fn place(&self, at: u64, len: u64) -> Option<u64> {
+        if self.0.is_empty() {
+            return Some(at);
+        }
+        let end = at.checked_add(len)?;
+        let mut before = 0;
+        for (begins, size) in &self.0 {
+            if at >= *begins && end <= begins + size {
+                return Some(before + at - begins);
+            }
+            before += size;
+        }
+        None
+    }
+
+    fn len(&self) -> Option<u64> {
+        self.0.iter().map(|(at, len)| at + len).max()
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -36,14 +65,15 @@ struct Inner {
     formats: Vec<usize>,
 }
 
-pub struct Mp4 {
-    file: BufReader<File>,
+pub struct Mp4<F> {
+    file: BufReader<F>,
+    pieces: Pieces,
     at: u64,
     len: u64,
     tracks: Vec<Track>,
     inner: Vec<Inner>,
-    samples: VecDeque<Sample>,
-    in_fragments: bool,
+    pub samples: VecDeque<Sample>,
+    pub in_fragments: bool,
     timeline: Timeline,
 }
 
@@ -73,11 +103,14 @@ fn find<'a>(data: &'a [u8], path: &[&Name]) -> Option<&'a [u8]> {
 
 const NO_PICTURE: Error = Error::Damaged("the description of a track is missing");
 
-impl Mp4 {
-    pub fn open(file: File) -> Result<Mp4> {
-        let len = file.metadata()?.len();
+impl<F: Read + Seek> Mp4<F> {
+    pub fn open(mut file: F, pieces: Pieces) -> Result<Mp4<F>> {
+        let len = file.seek(SeekFrom::End(0))?;
+        file.seek(SeekFrom::Start(0))?;
+        let len = pieces.len().unwrap_or(len);
         let mut mp4 = Mp4 {
             file: BufReader::with_capacity(256 << 10, file),
+            pieces,
             at: 0,
             len,
             tracks: Vec::new(),
@@ -98,7 +131,10 @@ impl Mp4 {
         if self.at + 8 > self.len {
             return Ok(false);
         }
-        self.seek(self.at)?;
+        if self.pieces.place(self.at, 8).is_none() {
+            return Ok(false);
+        }
+        self.seek(self.at, 8)?;
         let begin = self.at;
         let mut head = [0; 16];
         self.file.read_exact(&mut head[..8])?;
@@ -131,7 +167,8 @@ impl Mp4 {
         Ok(true)
     }
 
-    fn seek(&mut self, to: u64) -> Result<()> {
+    fn seek(&mut self, to: u64, len: u64) -> Result<()> {
+        let to = self.pieces.place(to, len).ok_or(Error::Damaged("it ends too early"))?;
         let now = self.file.stream_position()?;
         self.file.seek_relative(to as i64 - now as i64)?;
         Ok(())
@@ -371,7 +408,7 @@ impl Mp4 {
     }
 }
 
-impl Source for Mp4 {
+impl<F: Read + Seek> Source for Mp4<F> {
     fn tracks(&self) -> &[Track] {
         &self.tracks
     }
@@ -381,18 +418,18 @@ impl Source for Mp4 {
     }
 
     fn next(&mut self) -> Result<Option<Packet>> {
-        while self.samples.is_empty() {
-            if !self.step()? {
-                return Ok(None);
+        let s = loop {
+            match self.samples.pop_front() {
+                Some(s) if self.pieces.place(s.at, s.size.into()).is_some() => break s,
+                Some(_) => {}
+                None if !self.step()? => return Ok(None),
+                None => {}
             }
-        }
-        let Some(s) = self.samples.pop_front() else {
-            return Ok(None);
         };
         if u64::from(s.size) > LONGEST_PACKET || s.at.saturating_add(s.size.into()) > self.len {
             return Err(Error::Damaged("it ends too early"));
         }
-        self.seek(s.at)?;
+        self.seek(s.at, s.size.into())?;
         let mut data = vec![0; s.size as usize];
         self.file.read_exact(&mut data)?;
         let mut dts = s.dts;

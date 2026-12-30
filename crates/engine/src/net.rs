@@ -461,6 +461,21 @@ pub fn refuses(source: Source, len: u64) -> bool {
     }
 }
 
+/// Some bytes of a file and its size. `None` if the server does not support ranges.
+pub fn fetch_range(source: Source, at: u64, most: u64) -> Option<(Vec<u8>, u64)> {
+    use std::io::Read;
+    let req = Request::default().at(source);
+    let (_, resp) = get(&agent(), &req.url, &req, Some((at, Some(at + most.max(1) - 1))), None).ok()?;
+    if resp.status().as_u16() != 206 {
+        return None;
+    }
+    let total = header(&resp, "content-range").as_deref().and_then(content_range)?.2?;
+    let mut bytes = Vec::new();
+    let mut body = resp.into_body().into_reader().take(most);
+    body.read_to_end(&mut bytes).ok()?;
+    Some((bytes, total))
+}
+
 pub fn fetch_small(source: Source, most: usize) -> Result<(String, Vec<u8>), Unfound> {
     use std::io::Read;
     let req = Request::default().at(source);

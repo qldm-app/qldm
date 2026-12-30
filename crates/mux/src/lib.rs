@@ -5,6 +5,7 @@
 mod bytes;
 mod codec;
 mod frames;
+mod index;
 mod mkv_in;
 mod mkv_out;
 mod mp4_in;
@@ -20,6 +21,8 @@ use std::path::{Path, PathBuf};
 
 pub use codec::Codec;
 use codec::Format;
+pub use index::{Fragment, fragments, samples};
+pub use mp4_in::Pieces;
 
 #[derive(Debug)]
 pub enum Error {
@@ -99,6 +102,11 @@ pub(crate) const LONGEST_PACKET: u64 = 128 << 20;
 pub(crate) const LONGEST_TABLE: u64 = 512 << 20;
 
 pub fn open(path: &Path) -> Result<Box<dyn Source>> {
+    open_pieces(path, Pieces::default())
+}
+
+/// Opens a file of which only some pieces are there. They are supported for MP4 files.
+fn open_pieces(path: &Path, pieces: Pieces) -> Result<Box<dyn Source>> {
     let mut file = File::open(path)?;
     let mut start = Vec::new();
     file.by_ref().take(64 << 10).read_to_end(&mut start)?;
@@ -108,7 +116,7 @@ pub fn open(path: &Path) -> Result<Box<dyn Source>> {
         kind,
         b"ftyp" | b"styp" | b"moov" | b"sidx" | b"free" | b"skip" | b"mdat" | b"wide"
     ) {
-        return Ok(Box::new(mp4_in::Mp4::open(file)?));
+        return Ok(Box::new(mp4_in::Mp4::open(file, pieces)?));
     }
     if start.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return Ok(Box::new(mkv_in::Matroska::open(file)?));
@@ -148,11 +156,50 @@ impl Container {
 
 pub struct Order {
     pub files: Vec<PathBuf>,
+    /// For each file that is not complete, the pieces that are there. Missing entries stand for complete files.
+    pub pieces: Vec<Pieces>,
     pub only_sound: bool,
     pub subtitles: Vec<SubtitleFile>,
     pub container: Container,
     pub title: String,
+    pub about: About,
+    pub cut: Option<Cut>,
     pub to: PathBuf,
+}
+
+/// More about the content, for players and media libraries
+#[derive(Clone, Debug, Default)]
+pub struct About {
+    pub artist: Option<String>,
+    pub chapters: Vec<Chapter>,
+    /// A JPEG or PNG picture
+    pub cover: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chapter {
+    /// In milliseconds
+    pub start: u64,
+    pub end: u64,
+    pub title: String,
+}
+
+/// The part of the video to write, in seconds
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cut {
+    pub from: f64,
+    pub to: f64,
+    /// Where each file begins in the video. Missing ones begin at 0.
+    pub bases: Vec<f64>,
+}
+
+pub(crate) fn is_png(picture: &[u8]) -> bool {
+    picture.starts_with(b"\x89PNG")
+}
+
+/// Whether the data is a picture that can be a cover
+pub fn is_cover(picture: &[u8]) -> bool {
+    is_png(picture) || picture.starts_with(&[0xFF, 0xD8, 0xFF])
 }
 
 pub struct SubtitleFile {
@@ -165,6 +212,7 @@ pub(crate) struct Header<'a> {
     pub tracks: &'a [Track],
     pub subtitles: &'a [Subtitles],
     pub title: &'a str,
+    pub about: &'a About,
 }
 
 pub(crate) struct Subtitles {
@@ -187,6 +235,7 @@ struct Input {
     scales: Vec<u32>,
     ahead: Option<Packet>,
     start: f64,
+    formats: Vec<std::rc::Rc<[Format]>>,
 }
 
 impl Input {
@@ -206,13 +255,93 @@ impl Input {
     }
 }
 
+/// Sets the start of files that begin in the middle of a video, so that their times count from the start of the video.
+fn place(inputs: &mut [Input], bases: &[f64]) {
+    let mut common: Option<f64> = None;
+    for (at, input) in inputs.iter_mut().enumerate() {
+        let base = bases.get(at).copied().unwrap_or(0.0);
+        let first = |p: &Packet| p.pts as f64 / f64::from(input.scales[p.track]);
+        let start = input.ahead.as_ref().map_or(0.0, first) - base;
+        input.start = start;
+        if input.source.has_common_clock() {
+            // The times of segments in playlists are rounded, those in the files are exact.
+            let near = |to: &f64| (start - to).abs() < 1.0;
+            input.start = Some(0.0).filter(near).or(common.filter(near)).unwrap_or(start);
+            common = common.or(Some(input.start));
+        }
+    }
+}
+
+fn packets_end(p: &Packet, tracks: &[Track]) -> f64 {
+    (p.pts + i64::from(p.duration)) as f64 / f64::from(tracks[p.track].scale)
+}
+
+/// The packets of all inputs in the order of their times
+struct Merged<'a> {
+    inputs: Vec<Input>,
+    stopped: &'a dyn Fn() -> bool,
+    count: u32,
+}
+
+/// A packet with the formats that are known for its track so far
+type Next = (Packet, std::rc::Rc<[Format]>);
+
+impl Merged<'_> {
+    fn next(&mut self) -> Result<Option<Next>> {
+        self.count = self.count.wrapping_add(1);
+        if self.count.is_multiple_of(256) && (self.stopped)() {
+            return Err(Error::Stopped);
+        }
+        let waiting = self.inputs.iter_mut().filter(|i| i.ahead.is_some());
+        let Some(input) = waiting.min_by(|a, b| a.time().total_cmp(&b.time())) else {
+            return Ok(None);
+        };
+        let Some(mut packet) = input.ahead.take() else {
+            return Ok(None);
+        };
+        let from = packet.track;
+        let shift = (input.start * f64::from(input.scales[from])).round() as i64;
+        packet.dts -= shift;
+        packet.pts -= shift;
+        packet.track = input.becomes[from].unwrap_or(0);
+        let all = &input.source.tracks()[from].formats;
+        let known = &mut input.formats[from];
+        if known.len() != all.len() {
+            *known = all.as_slice().into();
+        }
+        let formats = known.clone();
+        input.advance()?;
+        Ok(Some((packet, formats)))
+    }
+
+    /// Leaves out what is before a time. Returns the packets from the last picture before it that can be shown on its
+    /// own.
+    fn skip_to(&mut self, from: f64, tracks: &[Track]) -> Result<Vec<Next>> {
+        let has_picture = tracks.iter().any(|t| t.kind == Kind::Picture);
+        let mut held: Vec<Next> = Vec::new();
+        while let Some(next) = self.next()? {
+            let track = &tracks[next.0.track];
+            let time = next.0.pts as f64 / f64::from(track.scale);
+            if time > from {
+                held.push(next);
+                break;
+            }
+            if next.0.key && (track.kind == Kind::Picture || !has_picture) {
+                held.retain(|(p, _)| tracks[p.track].kind == Kind::Sound && packets_end(p, tracks) > time);
+            }
+            held.push(next);
+        }
+        Ok(held)
+    }
+}
+
 /// Merges the inputs into one file and returns its duration in seconds.
 pub fn join(order: &Order, stopped: &dyn Fn() -> bool) -> Result<f64> {
     let mut inputs = Vec::new();
     let mut tracks: Vec<Track> = Vec::new();
     let mut has_picture = order.only_sound;
-    for path in &order.files {
-        let source = open(path)?;
+    for (at, path) in order.files.iter().enumerate() {
+        let source = open_pieces(path, order.pieces.get(at).cloned().unwrap_or_default())?;
         let all = source.tracks();
         let mut becomes = vec![None; all.len()];
         let mut take = |i: usize| {
@@ -235,6 +364,7 @@ pub fn join(order: &Order, stopped: &dyn Fn() -> bool) -> Result<f64> {
         inputs.push(Input {
             scales: all.iter().map(|t| t.scale).collect(),
             becomes,
+            formats: vec![[].into(); all.len()],
             ahead: None,
             start: 0.0,
             source,
@@ -255,10 +385,15 @@ pub fn join(order: &Order, stopped: &dyn Fn() -> bool) -> Result<f64> {
             input.start = 0.0;
         }
     }
-    let first = inputs.iter().map(|i| i.start).fold(f64::INFINITY, f64::min);
-    let last = inputs.iter().map(|i| i.start).fold(0.0, f64::max);
-    if last - first < 10.0 {
-        inputs.iter_mut().for_each(|i| i.start = first);
+    let bases: &[f64] = order.cut.as_ref().map_or(&[], |c| &c.bases);
+    if bases.iter().any(|b| *b > 0.0) {
+        place(&mut inputs, bases);
+    } else {
+        let first = inputs.iter().map(|i| i.start).fold(f64::INFINITY, f64::min);
+        let last = inputs.iter().map(|i| i.start).fold(0.0, f64::max);
+        if last - first < 10.0 {
+            inputs.iter_mut().for_each(|i| i.start = first);
+        }
     }
 
     let mut subs = Vec::new();
@@ -270,47 +405,99 @@ pub fn join(order: &Order, stopped: &dyn Fn() -> bool) -> Result<f64> {
             cues,
         });
     }
+    let mut packets = Merged {
+        inputs,
+        stopped,
+        count: 0,
+    };
+    let mut about = order.about.clone();
+    let mut held = Vec::new();
+    let mut end = f64::INFINITY;
+    if let Some(cut) = &order.cut {
+        // Players skip the start of an MP4 file up to a time. Other files start with a picture that can be shown.
+        let can_skip = matches!(order.container, Container::Mp4 | Container::M4a);
+        held = packets.skip_to(cut.from, &tracks)?;
+        let times = held
+            .iter()
+            .map(|(p, _)| p.pts as f64 / f64::from(tracks[p.track].scale));
+        let first = times.filter(|_| !can_skip).fold(cut.from, f64::min);
+        let zero = first.max(0.0);
+        for input in &mut packets.inputs {
+            input.start += zero;
+        }
+        for (p, _) in &mut held {
+            let shift = (zero * f64::from(tracks[p.track].scale)).round() as i64;
+            (p.dts, p.pts) = (p.dts - shift, p.pts - shift);
+        }
+        end = cut.to - zero;
+        let shift = (zero * 1000.0) as u64;
+        let last = (cut.to.max(0.0) * 1000.0) as u64;
+        let moved = |start: u64, end: u64| {
+            let is_in = end > shift && start < last;
+            is_in.then(|| (start.saturating_sub(shift), end.min(last).saturating_sub(shift)))
+        };
+        about.chapters.retain_mut(|c| {
+            let new = moved(c.start, c.end);
+            (c.start, c.end) = new.unwrap_or_default();
+            new.is_some()
+        });
+        for s in &mut subs {
+            s.cues.retain_mut(|c| {
+                let new = moved(c.start, c.end);
+                (c.start, c.end) = new.unwrap_or_default();
+                new.is_some()
+            });
+        }
+    }
     let header = Header {
         tracks: &tracks,
         subtitles: &subs,
         title: &order.title,
+        about: &about,
     };
     let file = File::create(&order.to)?;
     let mut sink: Box<dyn Sink> = match order.container {
         Container::Mp4 | Container::M4a => Box::new(mp4_out::Mp4::new(file, &header, order.container)?),
-        Container::WebM | Container::Matroska => Box::new(mkv_out::Matroska::new(file, &header)?),
+        Container::WebM | Container::Matroska => Box::new(mkv_out::Matroska::new(file, &header, order.container)?),
         Container::Opus => Box::new(ogg_out::Opus::new(file, &header)?),
         Container::Mp3 => Box::new(frames::Mp3Out::new(file, &header)?),
     };
-    let mut count = 0u32;
-    let mut formats: Vec<usize> = tracks.iter().map(|t| t.formats.len()).collect();
+    let mut written: Vec<usize> = tracks.iter().map(|t| t.formats.len()).collect();
+    let mut held = held.into_iter();
     loop {
-        let next = inputs
-            .iter_mut()
-            .filter(|i| i.ahead.is_some())
-            .min_by(|a, b| a.time().total_cmp(&b.time()));
-        let Some(input) = next else { break };
-        if let Some(mut packet) = input.ahead.take() {
-            let scale = input.scales[packet.track] as f64;
-            let shift = (input.start * scale).round() as i64;
-            packet.dts -= shift;
-            packet.pts -= shift;
-            let from = packet.track;
-            packet.track = input.becomes[from].unwrap_or(0);
-            while formats[packet.track] <= packet.format {
-                let format = &input.source.tracks()[from].formats[formats[packet.track]];
-                sink.add_format(packet.track, format)?;
-                formats[packet.track] += 1;
+        let next = match held.next() {
+            Some(packet) => Some(packet),
+            None => packets.next()?,
+        };
+        let Some((packet, formats)) = next else { break };
+        let scale = f64::from(tracks[packet.track].scale);
+        // In some files, the sound comes after the pictures of the same time.
+        if order.cut.is_some() && tracks[packet.track].kind == Kind::Sound && packets_end(&packet, &tracks) <= 0.0 {
+            continue;
+        }
+        if packet.dts as f64 / scale >= end {
+            // The other tracks may be a little behind.
+            if packet.dts as f64 / scale >= end + 5.0 {
+                break;
             }
-            sink.write(&packet)?;
+            continue;
         }
-        input.advance()?;
-        count = count.wrapping_add(1);
-        if count.is_multiple_of(256) && stopped() {
-            return Err(Error::Stopped);
+        while written[packet.track] <= packet.format {
+            sink.add_format(packet.track, &formats[written[packet.track]])?;
+            written[packet.track] += 1;
         }
+        sink.write(&packet)?;
     }
     sink.finish()
+}
+
+/// The start of a text with at most the given number of bytes
+pub(crate) fn shortened(text: &str, most: usize) -> &str {
+    let mut end = text.len().min(most);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 pub(crate) fn three_letters(language: &str) -> String {

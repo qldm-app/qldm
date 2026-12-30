@@ -343,6 +343,7 @@ pub fn found(video: &Video) -> Found {
                 untitled: e.untitled,
             })
             .collect(),
+        chapters: video.chapters.clone(),
     }
 }
 
@@ -373,6 +374,21 @@ pub fn plan(video: &Video, wish: &Wish) -> Option<Plan> {
     }
     let same = all.iter().position(|(c, _)| c.ext == wish.ext).unwrap_or(0);
     (!all.is_empty()).then(|| all.swap_remove(same).1)
+}
+
+impl Plan {
+    /// Selects a kind of file that a part of a video can be written to.
+    pub fn for_a_part(&mut self) {
+        self.as_it_is = false;
+        if qldm_mux::Container::by_ending(&self.ext).is_none() {
+            self.ext = match (self.kind, self.ext.as_str()) {
+                (Kind::Video, _) => "mkv",
+                (Kind::Audio, "flac") => "m4a",
+                (Kind::Audio, _) => "webm",
+            }
+            .into();
+        }
+    }
 }
 
 /// Finds the selected format again after the links were refreshed.

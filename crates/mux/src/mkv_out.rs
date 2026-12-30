@@ -6,7 +6,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use crate::codec::{Codec, Format};
 use crate::mkv_in as id;
 use crate::subtitles::Cue;
-use crate::{Error, Header, Kind, Packet, Result, Sink, three_letters};
+use crate::{Chapter, Container, Error, Header, Kind, Packet, Result, Sink, is_png, three_letters};
 
 const SEEK_HEAD: u32 = 0x114D_9B74;
 const SEEK: u32 = 0x4DBB;
@@ -20,6 +20,8 @@ const WRITING_APP: u32 = 0x5741;
 const TRACK_NAME: u32 = 0x536E;
 const FLAG_LACING: u32 = 0x9C;
 const FLAG_DEFAULT: u32 = 0x88;
+const CHAPTERS: u32 = 0x1043_A770;
+const ATTACHMENTS: u32 = 0x1941_A469;
 const CUES: u32 = 0x1C53_BB6B;
 const CUE_POINT: u32 = 0xBB;
 const CUE_TIME: u32 = 0xB3;
@@ -28,7 +30,7 @@ const CUE_TRACK: u32 = 0xF7;
 const CUE_CLUSTER: u32 = 0xF1;
 
 /// Space reserved for the seek head, which is written at the end.
-const SEEK_ROOM: usize = 96;
+const SEEK_ROOM: usize = 128;
 /// Milliseconds. Block times are 16-bit offsets within the cluster.
 const LONGEST_CLUSTER: i64 = 5000;
 const BIGGEST_CLUSTER: usize = 5 << 20;
@@ -64,8 +66,8 @@ pub struct Matroska {
     at: u64,
     segment: u64,
     duration_at: u64,
-    info: u64,
-    tracks: u64,
+    /// The parts at the start of the file and their positions
+    parts: Vec<(u32, u64)>,
     scales: Vec<u32>,
     kinds: Vec<Kind>,
     cluster: Option<(i64, Vec<u8>)>,
@@ -76,9 +78,11 @@ pub struct Matroska {
 }
 
 impl Matroska {
-    pub fn new(file: File, header: &Header) -> Result<Matroska> {
+    pub fn new(file: File, header: &Header, container: Container) -> Result<Matroska> {
         let web = |c: Codec| matches!(c, Codec::Vp8 | Codec::Vp9 | Codec::Av1 | Codec::Opus | Codec::Vorbis);
-        let is_webm = header.tracks.iter().all(|t| web(t.codec()));
+        // WebM files cannot contain a cover.
+        let cover = header.about.cover.as_ref().filter(|_| container == Container::Matroska);
+        let is_webm = cover.is_none() && header.tracks.iter().all(|t| web(t.codec()));
         let mut ebml = Vec::new();
         for (id, n) in [(0x4286, 1), (0x42F7, 1), (0x42F2, 4), (0x42F3, 8)] {
             ebml.extend(number(id, n));
@@ -143,6 +147,15 @@ impl Matroska {
             subtitles.push((n, cues, first));
         }
         out.extend(element(id::TRACKS, &tracks));
+        let mut parts = vec![(id::INFO, at - segment), (id::TRACKS, tracks_at - segment)];
+        if !header.about.chapters.is_empty() {
+            parts.push((CHAPTERS, out.len() as u64 - segment));
+            out.extend(chapters(&header.about.chapters));
+        }
+        if let Some(cover) = cover {
+            parts.push((ATTACHMENTS, out.len() as u64 - segment));
+            out.extend(attachment(cover));
+        }
         let mut file = BufWriter::with_capacity(1 << 20, file);
         file.write_all(&out)?;
         Ok(Matroska {
@@ -150,8 +163,7 @@ impl Matroska {
             at: out.len() as u64,
             segment,
             duration_at,
-            info: at - segment,
-            tracks: tracks_at - segment,
+            parts,
             scales: header.tracks.iter().map(|t| t.scale).collect(),
             kinds: header.tracks.iter().map(|t| t.kind).collect(),
             cluster: None,
@@ -204,6 +216,36 @@ impl Matroska {
         }
         Ok(())
     }
+}
+
+fn chapters(all: &[Chapter]) -> Vec<u8> {
+    let mut edition = Vec::new();
+    for (i, c) in all.iter().enumerate() {
+        let shown = [text(0x85, &c.title), text(0x437C, "und")].concat();
+        let atom = [
+            number(0x73C4, i as u64 + 1),
+            number(0x91, c.start * 1_000_000),
+            number(0x92, c.end * 1_000_000),
+            element(0x80, &shown),
+        ];
+        edition.extend(element(0xB6, &atom.concat()));
+    }
+    element(CHAPTERS, &element(0x45B9, &edition))
+}
+
+fn attachment(cover: &[u8]) -> Vec<u8> {
+    let (name, kind) = if is_png(cover) {
+        ("cover.png", "image/png")
+    } else {
+        ("cover.jpg", "image/jpeg")
+    };
+    let file = [
+        text(0x466E, name),
+        text(0x4660, kind),
+        element(0x465C, cover),
+        number(0x46AE, 1),
+    ];
+    element(ATTACHMENTS, &element(0x61A7, &file.concat()))
 }
 
 fn description(f: &Format) -> Vec<u8> {
@@ -286,7 +328,7 @@ impl Sink for Matroska {
         let size = (self.at - self.segment).to_be_bytes();
         self.file.write_all(&size[1..])?;
         let mut seeks = Vec::new();
-        for (id, at) in [(id::INFO, self.info), (id::TRACKS, self.tracks), (CUES, cues_at)] {
+        for (id, at) in self.parts.iter().copied().chain([(CUES, cues_at)]) {
             let s = [element(SEEK_ID, &id.to_be_bytes()), number(SEEK_POSITION, at)].concat();
             seeks.extend(element(SEEK, &s));
         }

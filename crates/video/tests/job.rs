@@ -12,6 +12,8 @@ use qldm_video::{Job, Looker, Order, Programs, programs, tidy_up};
 use serde_json::{Value, json};
 use testkit::{Asked, Folder, MB, Serve, Server, folder, media, send_file, send_page, send_plain, send_status};
 
+const COVER: &[u8] = b"\xFF\xD8\xFF\xE0 a picture";
+
 fn stand_in() -> PathBuf {
     let test = std::env::current_exe().unwrap();
     let mut places = test.ancestors().map(|a| a.join("examples/stand-in.exe"));
@@ -40,6 +42,7 @@ struct Trouble {
     quick_allowed: AtomicUsize,
     no_subtitles: AtomicBool,
     seen: Mutex<Vec<String>>,
+    ranges: Mutex<Vec<String>>,
 }
 
 fn site(trouble: &Arc<Trouble>) -> Server {
@@ -76,6 +79,9 @@ fn site(trouble: &Arc<Trouble>) -> Server {
             rate: t.rate.load(SeqCst),
             ..Default::default()
         };
+        if let Some(range) = asked.headers.get("range") {
+            t.ranges.lock().unwrap().push(range.clone());
+        }
         let small = asked.headers.get("range").is_some_and(|r| r == "bytes=0-0");
         if path.ends_with("&quick") && !small {
             let left = t.quick_allowed.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
@@ -93,6 +99,7 @@ fn site(trouble: &Arc<Trouble>) -> Server {
                 send_file(asked, out, &picture, how)
             }
             "/s.m4a" => send_file(asked, out, &sound, how),
+            "/cover.jpg" => send_plain(out, COVER, 0),
             "/list.m3u8" => send_plain(out, b"#EXTM3U\n#EXTINF:4,\n0.ts\n#EXTINF:4,\n1.ts\n#EXT-X-ENDLIST\n", 0),
             "/0.ts" => send_plain(out, &stream[..MB], how.rate),
             "/1.ts" => send_plain(out, &stream[MB..], how.rate),
@@ -118,7 +125,7 @@ fn page(path: &str, base: &str, n: usize) -> Value {
                "http_headers": {"User-Agent": "Player"}, "cookies": "pass=1; Domain=127.0.0.1; Path=/"})
     };
     let formats = match path {
-        "/watch/whole" => json!([file("w", "whole.mp4", "mp4", "avc1", "mp4a", 5 * MB)]),
+        "/watch/whole" | "/watch/whole-chapters" => json!([file("w", "whole.mp4", "mp4", "avc1", "mp4a", 5 * MB)]),
         "/watch/html" => json!([file("w", "html.mp4", "mp4", "avc1", "mp4a", 5 * MB)]),
         "/watch/broken" => json!([
             file("w", "broken.mp4", "mp4", "avc1", "none", 11),
@@ -137,8 +144,23 @@ fn page(path: &str, base: &str, n: usize) -> Value {
             file("p", "p.mp4", "mp4", "avc1", "none", 5 * MB)
         ]),
     };
-    json!({"_type": "video", "title": "A: film?", "duration": 60, "formats": formats, "webpage_url": format!("{base}{path}"),
-           "subtitles": {"en": [{"ext": "vtt", "url": format!("{base}/en.vtt"), "name": "English"}]}})
+    let mut all = json!({"_type": "video", "title": "A: film?", "duration": 60, "formats": formats, "webpage_url": format!("{base}{path}"),
+           "subtitles": {"en": [{"ext": "vtt", "url": format!("{base}/en.vtt"), "name": "English"}]}});
+    if path.ends_with("chapters") {
+        all["duration"] = 2.into();
+        all["uploader"] = "Someone".into();
+        all["chapters"] = json!([
+            {"start_time": 0, "end_time": 1.6, "title": "Start"},
+            {"start_time": 1.6, "end_time": 2.0, "title": "End"},
+        ]);
+        all["thumbnails"] = json!([
+            {"url": format!("{base}/cover.jpg")},
+            {"url": format!("{base}/missing.jpg")},
+            {"url": format!("{base}/cover.webp"), "width": 640},
+            {"url": format!("{base}/large.jpg"), "width": 4000},
+        ]);
+    }
+    all
 }
 
 struct Place {
@@ -181,6 +203,7 @@ impl Place {
                 bandwidth: Limit::new(0),
                 hosts: Hosts::new(0),
                 converter: stand_in(),
+                decorates: true,
             },
             site: site(&trouble),
             trouble,
@@ -596,4 +619,98 @@ fn without_any_other_program() {
         .unwrap_err()
         .why;
     assert_eq!(why, programs::NOT_THERE);
+}
+
+fn has(file: &Path, text: &[u8]) -> bool {
+    std::fs::read(file).unwrap().windows(text.len()).any(|w| w == text)
+}
+
+#[test]
+fn chapters_and_a_cover_are_added() {
+    let mut p = Place::new("chapters");
+    for (path, kind, ext) in [
+        ("/watch/chapters", Kind::Video, "mp4"),
+        ("/watch/whole-chapters", Kind::Video, "mp4"),
+        ("/watch/chapters", Kind::Audio, "m4a"),
+    ] {
+        let wish = Wish {
+            kind,
+            ext: ext.into(),
+            ..Default::default()
+        };
+        let end = p.start(path, wish).wait();
+        let Phase::Done(file) = &end.phase else {
+            panic!("{end:?}")
+        };
+        assert_eq!(end.note, None);
+        for text in [COVER, b"Start", b"End", b"Someone"] {
+            assert!(has(file, text), "{path} {ext}");
+        }
+        if path == "/watch/chapters" && kind == Kind::Video {
+            media::check(file);
+        }
+    }
+    p.common.decorates = false;
+    let end = p.start("/watch/whole-chapters", Wish::default()).wait();
+    let Phase::Done(file) = &end.phase else {
+        panic!("{end:?}")
+    };
+    assert!(
+        std::fs::read(file).unwrap() == picture(),
+        "without them it is taken as it is"
+    );
+}
+
+#[test]
+fn only_a_part_is_downloaded() {
+    let p = Place::new("part");
+    let wish = |kind, from, to| Wish {
+        kind,
+        part: Some((from, to)),
+        ext: if kind == Kind::Audio { "mp3" } else { "mp4" }.into(),
+        ..Default::default()
+    };
+    for (path, wish, name) in [
+        ("/watch/chapters", wish(Kind::Video, 1.6, 2.0), "A_ film_ - End.mp4"),
+        (
+            "/watch/whole-chapters",
+            wish(Kind::Video, 1.6, 1.8),
+            "A_ film_ (00.01-00.01).mp4",
+        ),
+        (
+            "/watch/chapters",
+            wish(Kind::Audio, 1.6, 9.0),
+            "A_ film_ (00.01-00.02).mp3",
+        ),
+    ] {
+        p.trouble.ranges.lock().unwrap().clear();
+        let end = p.start(path, wish).wait();
+        let file = p.files().join(name);
+        assert_eq!(end.phase, Phase::Done(file.clone()), "{end:?}");
+        assert_eq!(end.note, None);
+        assert!(std::fs::metadata(&file).unwrap().len() < 30_000);
+        let ranges = p.trouble.ranges.lock().unwrap();
+        for range in ranges.iter().filter(|r| *r != "bytes=0-1048575") {
+            let end = range.rsplit_once('-').and_then(|(_, n)| n.parse::<usize>().ok());
+            assert!(end.is_some_and(|n| n < 20_000), "{path}: {ranges:?}");
+        }
+    }
+    let end = p.start("/watch/chapters", wish(Kind::Video, 5.0, 9.0)).wait();
+    assert!(
+        matches!(&end.phase, Phase::Failed(why) if why.contains("outside")),
+        "{end:?}"
+    );
+}
+
+#[test]
+fn a_part_of_a_stream() {
+    let p = Place::new("part-stream");
+    let wish = Wish {
+        part: Some((0.0, 1.0)),
+        ..Default::default()
+    };
+    let end = p.start("/watch/stream", wish).wait();
+    assert!(matches!(&end.phase, Phase::Done(_)), "{end:?}");
+    let asked = p.trouble.seen.lock().unwrap().len();
+    assert_eq!(asked, 1);
 }

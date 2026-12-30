@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
-use qldm_ipc::video::{Audio, Choice, Found, InList, Kind, Page as Address, Wish};
+use qldm_ipc::video::{Audio, Chapter, Choice, END, Found, InList, Kind, Page as Address, Wish, seconds_of};
 use qldm_ipc::{NewDownload, Reply, Request};
 use qldm_system::prefs::Taken;
 
@@ -27,6 +27,16 @@ enum Step {
     Looking,
     Failed(String),
     Found(Box<Found>),
+}
+
+/// What is downloaded of a video
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Whole,
+    Time,
+    /// Each chapter becomes a file.
+    Chapters,
+    Chapter(usize),
 }
 
 /// Address, name, format and playlist of a selected video.
@@ -66,6 +76,9 @@ pub struct Video {
     quality_scroll: gpui::ScrollHandle,
     subtitle_scroll: gpui::ScrollHandle,
     language: Option<String>,
+    part: Part,
+    /// Start and end of the part
+    times: [Entity<InputState>; 2],
     subtitles: BTreeSet<String>,
     entries: Option<Entity<Entries>>,
     spoken: usize,
@@ -75,7 +88,7 @@ pub struct Video {
     trouble: Option<String>,
     sent: bool,
     focus: gpui::FocusHandle,
-    _enter: Subscription,
+    _enter: [Subscription; 3],
 }
 
 impl EventEmitter<Closed> for Video {}
@@ -160,10 +173,16 @@ impl Video {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Video title")));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let enter = cx.subscribe(&name, |this: &mut Self, _, event: &InputEvent, cx| {
-            if let InputEvent::PressEnter { .. } = event {
-                this.go(false, cx);
-            }
+        let time = |shown: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(shown))
+        };
+        let times = [time("0:00", window, cx), time(t!("End"), window, cx)];
+        let enter = [&name, &times[0], &times[1]].map(|input| {
+            cx.subscribe(input, |this: &mut Self, _, event: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    this.go(false, cx);
+                }
+            })
         });
         let mut this = Video {
             store,
@@ -175,6 +194,8 @@ impl Video {
             quality_scroll: gpui::ScrollHandle::new(),
             subtitle_scroll: gpui::ScrollHandle::new(),
             language: None,
+            part: Part::Whole,
+            times,
             subtitles: BTreeSet::new(),
             entries: None,
             spoken: 0,
@@ -192,6 +213,7 @@ impl Video {
 
     fn look_up(&mut self, list: bool, window: &mut Window, cx: &mut Context<Self>) {
         (self.list, self.step, self.more) = (list, Step::Looking, false);
+        self.part = Part::Whole;
         self.entries = None;
         let page = Address {
             url: self.url.clone(),
@@ -274,7 +296,12 @@ impl Video {
                 formats: c.formats.clone(),
                 subtitles: subtitles(c.kind == Kind::Audio),
                 audio: self.language.clone(),
+                part: self.selected(found, cx),
             };
+            if self.part == Part::Chapters {
+                let folder = if typed.is_empty() { &found.title } else { &typed };
+                return each_chapter(found, folder, &wish);
+            }
             return vec![(found.url.clone(), Some(typed).filter(|t| !t.is_empty()), wish, None)];
         }
         let (_, rule) = rules().swap_remove(self.quality);
@@ -289,6 +316,7 @@ impl Video {
                 formats: Vec::new(),
                 subtitles: subtitles.filter(|_| !rule.sound).map(Into::into).into_iter().collect(),
                 audio: None,
+                part: None,
             };
             (url, None, wish, Some(list))
         };
@@ -297,6 +325,11 @@ impl Video {
 
     fn go(&mut self, paused: bool, cx: &mut Context<Self>) {
         let Step::Found(found) = &self.step else { return };
+        if self.part == Part::Time && self.selected(found, cx).is_none() {
+            self.trouble = Some(t!("Enter times such as 1:20 and 3:45").into());
+            cx.notify();
+            return;
+        }
         let wishes = self.wishes(found, cx);
         if wishes.is_empty() || std::mem::replace(&mut self.sent, true) {
             return;
@@ -527,6 +560,80 @@ impl Video {
         )
     }
 
+    /// The selected times. `None` for the whole video, and for times that are invalid.
+    fn selected(&self, found: &Found, cx: &gpui::App) -> Option<(f64, f64)> {
+        match self.part {
+            Part::Whole | Part::Chapters => None,
+            Part::Chapter(i) => found.chapters.get(i).map(|c| (c.start, c.end)),
+            Part::Time => {
+                let [from, to] = [(0, 0.0), (1, END)].map(|(i, empty)| {
+                    let text = self.times[i].read(cx).value();
+                    if text.trim().is_empty() {
+                        Some(empty)
+                    } else {
+                        seconds_of(&text)
+                    }
+                });
+                let (from, to) = (from?, to?);
+                (from < to && found.seconds.is_none_or(|s| from < s)).then_some((from, to))
+            }
+        }
+    }
+
+    fn parts(&self, found: &Found, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut all = vec![
+            (Part::Whole, t!("Whole video").to_owned()),
+            (Part::Time, t!("Selected time").to_owned()),
+        ];
+        if !found.chapters.is_empty() {
+            all.push((Part::Chapters, t!("Each chapter as a file").to_owned()));
+        }
+        let chapter = |(i, c): (usize, &Chapter)| {
+            let title = if c.title.is_empty() {
+                t!("Chapter {}", i + 1)
+            } else {
+                c.title.clone()
+            };
+            (
+                Part::Chapter(i),
+                format!("{}  {}", text::clock(c.start), text::shown(&title)),
+            )
+        };
+        all.extend(found.chapters.iter().enumerate().map(chapter));
+        let chosen = all.iter().find(|(p, _)| *p == self.part);
+        let chosen = chosen.map(|(_, name)| name.clone()).unwrap_or_default();
+        let names = all.iter().map(|(p, name)| (name.into(), *p == self.part)).collect();
+        let me = cx.entity().downgrade();
+        let menu = pick("part", t!("Part"), chosen, names, cx, move |i, window, cx| {
+            let part = all[i].0;
+            let _ = me.update(cx, |v, cx| {
+                (v.part, v.trouble) = (part, None);
+                if part == Part::Time {
+                    v.times[0].update(cx, |t, cx| t.focus(window, cx));
+                }
+                cx.notify();
+            });
+        });
+        let time = |i: usize, name: &'static str| {
+            let input = field(name, &self.times[i], window, cx);
+            div()
+                .row()
+                .items_center()
+                .gap(px(8.))
+                .child(div().text_color(look(cx).dim).child(name))
+                .child(input.w(px(92.)).h(px(34.)))
+        };
+        div()
+            .row()
+            .items_center()
+            .gap(px(14.))
+            .child(div().min_w_0().child(menu))
+            .when(self.part == Part::Time, |d| {
+                d.child(time(0, t!("From"))).child(time(1, t!("To")))
+            })
+            .into_any_element()
+    }
+
     fn languages(&self, audio: &[Audio], cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
         let is = |a: &Audio| match &self.language {
@@ -587,6 +694,9 @@ impl Video {
                         cx,
                     ));
                 }
+                if found.entries.is_empty() {
+                    parts.push(part(t!("Part"), self.parts(found, window, cx), cx));
+                }
                 let sound = found.choices.get(self.quality).is_some_and(|c| c.kind == Kind::Audio);
                 if !found.subtitles.is_empty() && !sound {
                     let chips: Vec<_> = found
@@ -633,6 +743,32 @@ impl Video {
             }
         }
     }
+}
+
+fn each_chapter(found: &Found, folder: &str, wish: &Wish) -> Vec<Wanted> {
+    let one = |(i, c): (usize, &Chapter)| {
+        let title = if c.title.is_empty() {
+            t!("Chapter {}", i + 1)
+        } else {
+            c.title.clone()
+        };
+        let wish = Wish {
+            title: Some(title),
+            part: Some((c.start, c.end)),
+            ..wish.clone()
+        };
+        let list = InList {
+            url: found.url.clone(),
+            title: folder.into(),
+            number: i as u32 + 1,
+            count: found.chapters.len() as u32,
+            folder: true,
+            numbered: true,
+            ..Default::default()
+        };
+        (found.url.clone(), None, wish, Some(list))
+    };
+    found.chapters.iter().enumerate().map(one).collect()
 }
 
 fn sentence(text: &str) -> String {
@@ -698,6 +834,9 @@ impl Render for Video {
         let (main, ready) = match &self.step {
             Step::Found(f) if !f.entries.is_empty() => {
                 (n!(count, "Download 1 video", "Download {n} videos"), count > 0)
+            }
+            Step::Found(f) if self.part == Part::Chapters => {
+                (n!(f.chapters.len(), "Download 1 file", "Download {n} files"), true)
             }
             Step::Found(_) => (t!("Download").to_owned(), true),
             Step::Failed(_) => (t!("Retry").to_owned(), true),

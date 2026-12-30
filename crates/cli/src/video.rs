@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
-use qldm_ipc::video::{Choice, Entry, Found, InList, Kind, Page, Wish};
+use qldm_ipc::video::{Choice, Entry, Found, InList, Kind, Page, Wish, seconds_of};
 use qldm_ipc::{Client, Error, NewDownload, Reply, Request};
 
 use crate::queue::{plain, secret, started, unexpected};
@@ -56,6 +56,9 @@ pub struct Add {
     /// Audio language
     #[arg(long)]
     audio: Option<String>,
+    /// Download only a part, e.g. 1:20-3:45, or 1:20- for the rest
+    #[arg(long, value_name = "FROM-TO", value_parser = part)]
+    part: Option<(f64, f64)>,
     /// Destination folder (default: category or download folder)
     #[arg(short, long)]
     dir: Option<PathBuf>,
@@ -74,6 +77,18 @@ enum Format {
     Mp3,
     M4a,
     Opus,
+}
+
+fn part(text: &str) -> Result<(f64, f64), String> {
+    let (from, to) = text.split_once('-').ok_or("use FROM-TO, such as 1:20-3:45")?;
+    let time = |text: &str, empty: f64| match text.trim() {
+        "" => Some(empty),
+        text => seconds_of(text),
+    };
+    match (time(from, 0.0), time(to, qldm_ipc::video::END)) {
+        (Some(from), Some(to)) if from < to => Ok((from, to)),
+        _ => Err("use FROM-TO, such as 1:20-3:45".into()),
+    }
 }
 
 type Done<T = ()> = Result<T, Error>;
@@ -145,6 +160,10 @@ fn show(found: &Found, all: bool) {
         let all: Vec<_> = found.audio.iter().map(name).collect();
         println!("  audio: {}", plain(&all.join(", ")));
     }
+    for c in &found.chapters {
+        let (start, end) = (clock(Some(c.start)), clock(Some(c.end)));
+        println!("  chapter: {:<17} {}", format!("{start}-{end}"), plain(&c.title));
+    }
     for e in &found.entries {
         let episode = match (e.season, e.episode) {
             (Some(s), Some(e)) => format!("S{s:02}E{e:02}  "),
@@ -209,6 +228,7 @@ fn add(client: &mut Client, add: Add) -> Done {
             formats: Vec::new(),
             subtitles: add.subtitles.clone(),
             audio: add.audio.clone(),
+            part: add.part,
         };
         let new = NewDownload {
             url,

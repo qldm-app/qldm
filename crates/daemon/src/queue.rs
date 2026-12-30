@@ -315,6 +315,7 @@ impl Queue {
                 bandwidth: self.bandwidth.clone(),
                 hosts: self.hosts.clone(),
                 converter: std::env::current_exe()?,
+                decorates: self.store.settings()?.chapters_and_cover,
             };
             let video = match &row.file {
                 Some(file) => qldm_video::Job::restore(file, order, common)?,

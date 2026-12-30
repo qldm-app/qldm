@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use qldm_mux::{Codec, Container, Error, Kind, Order, SubtitleFile, join, open};
+use qldm_mux::{About, Chapter, Codec, Container, Cut, Error, Kind, Order, Pieces, SubtitleFile, join, open, samples};
 
 fn file(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files").join(name)
@@ -10,10 +10,13 @@ fn order(files: &[&str], to: &Path) -> Order {
     let ext = to.extension().unwrap().to_str().unwrap();
     Order {
         files: files.iter().map(|f| file(f)).collect(),
+        pieces: Vec::new(),
         only_sound: false,
         subtitles: Vec::new(),
         container: Container::by_ending(ext).unwrap(),
         title: "Ein Täst & <more>".into(),
+        about: About::default(),
+        cut: None,
         to: to.to_path_buf(),
     }
 }
@@ -351,4 +354,183 @@ fn parts_with_other_numbers() {
                 .is_sorted_by(|a, b| kind == Kind::Picture || a.0 + 0.01 < b.0)
         );
     }
+}
+
+fn chapter(start: u64, end: u64, title: &str) -> Chapter {
+    Chapter {
+        start,
+        end,
+        title: title.into(),
+    }
+}
+
+#[test]
+fn chapters_and_a_cover_are_in_it() {
+    let dir = testkit::folder("mux", "chapters");
+    // Long enough for more than one page of an Ogg file
+    let cover = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &[7; 70_000]].concat();
+    for (from, ext) in [
+        ("h264-aac.ts", "mp4"),
+        ("h264-aac.ts", "mkv"),
+        ("vp9-opus.webm", "webm"),
+        ("vp9-opus.webm", "mkv"),
+        ("bare.aac", "m4a"),
+        ("bare.mp3", "mp3"),
+        ("vp9-opus.webm", "opus"),
+    ] {
+        let to = dir.join(format!("{from}.{ext}"));
+        let mut order = order(&[from], &to);
+        order.only_sound = !matches!(ext, "mp4" | "mkv" | "webm");
+        order.about = About {
+            artist: Some("Die K\u{fc}nstler".into()),
+            chapters: vec![chapter(0, 1000, "Anf\u{e4}nge"), chapter(1000, 2000, "Zweites")],
+            cover: Some(cover.clone()),
+        };
+        let seconds = join(&order, &|| false).unwrap();
+        assert!((seconds - 2.0).abs() < 0.15, "{from} to {ext}: {seconds}");
+        let bytes = std::fs::read(&to).unwrap();
+        let has = |s: &[u8]| bytes.windows(s.len()).any(|w| w == s);
+        assert!(has("Anf\u{e4}nge".as_bytes()) && has(b"Zweites"), "{from} to {ext}");
+        assert_eq!(
+            has(&cover[..60_000]),
+            !matches!(ext, "webm" | "opus"),
+            "{from} to {ext}"
+        );
+        if ext != "opus" {
+            let kind = if order.only_sound { Kind::Sound } else { Kind::Picture };
+            same(&read(&file(from), kind), &read(&to, kind), ext);
+        }
+    }
+}
+
+#[test]
+fn a_part_of_a_video() {
+    let dir = testkit::folder("mux", "part");
+    let cases: [(&[&str], &str); 7] = [
+        (&["h264.mp4", "aac.mp4"], "mp4"),
+        (&["h264-aac.ts"], "mkv"),
+        (&["vp9-opus.webm"], "webm"),
+        (&["vp9-opus.webm"], "mp4"),
+        (&["bare.aac"], "m4a"),
+        (&["bare.mp3"], "mp3"),
+        (&["vp9-opus.webm"], "opus"),
+    ];
+    let (from, to) = (1.25, 1.75);
+    for (files, ext) in cases {
+        let what = format!("{files:?} to {ext}");
+        let path = dir.join(format!("{}.{ext}", files[0]));
+        let mut order = order(files, &path);
+        order.only_sound = !matches!(ext, "mp4" | "mkv" | "webm");
+        order.cut = Some(Cut {
+            from,
+            to,
+            bases: Vec::new(),
+        });
+        order.about.chapters = vec![
+            chapter(0, 1000, "before"),
+            chapter(1000, 1500, "first"),
+            chapter(1500, 2000, "second"),
+        ];
+        let seconds = join(&order, &|| false).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let bytes = std::fs::read(&path).unwrap();
+        let has = |s: &str| bytes.windows(s.len()).any(|w| w == s.as_bytes());
+        assert!(has("first") && has("second"), "{what}");
+        if order.only_sound {
+            assert!(!has("before"), "{what}");
+            assert!((seconds - 0.5).abs() < 0.08, "{what}: {seconds}");
+            continue;
+        }
+        let (all, part) = (read(&file(files[0]), Kind::Picture), read(&path, Kind::Picture));
+        let base = all.packets[0].0;
+        let began = all.packets.iter().rposition(|p| p.2 && p.0 - base <= from).unwrap();
+        assert!(part.packets[0].2, "{what} begins with a picture that can be shown");
+        for (i, p) in part.packets.iter().enumerate() {
+            assert!(all.packets[began + i].1 == p.1, "{what}: packet {i} is another");
+        }
+        let last = all.packets[began + part.packets.len() - 1].0 - base;
+        assert!((last - to).abs() < 0.2, "{what} ends at {last}");
+        let skipped = if ext == "mp4" {
+            from
+        } else {
+            all.packets[began].0 - base
+        };
+        assert!((seconds - (to - skipped)).abs() < 0.2, "{what}: {seconds}");
+        // Picture and sound still fit together.
+        let sound = (
+            read(&file(files[files.len() - 1]), Kind::Sound),
+            read(&path, Kind::Sound),
+        );
+        let first = &sound.1.packets[0];
+        let shift = all.packets[began].0 - part.packets[0].0;
+        let mut same = sound.0.packets.iter().filter(|p| p.1 == first.1);
+        assert!(same.any(|p| (p.0 - first.0 - shift).abs() < 0.03), "{what}");
+    }
+}
+
+#[test]
+fn files_that_begin_in_the_middle() {
+    let dir = testkit::folder("mux", "middle");
+    let to = dir.join("a.mp4");
+    // Both files begin at 0, which stands for the 20th and 21st second of the video.
+    let mut order = order(&["h264.mp4", "bare.aac"], &to);
+    order.cut = Some(Cut {
+        from: 21.5,
+        to: 21.9,
+        bases: vec![20.0, 21.0],
+    });
+    order.about.chapters = vec![chapter(0, 21_600, "one"), chapter(21_600, 90_000, "two")];
+    let seconds = join(&order, &|| false).unwrap();
+    assert!((seconds - 0.4).abs() < 0.2, "{seconds}");
+    let (all, part) = (read(&file("bare.aac"), Kind::Sound), read(&to, Kind::Sound));
+    let at = all.packets.iter().position(|p| p.1 == part.packets[0].1).unwrap();
+    assert!((all.packets[at].0 - 0.5).abs() < 0.05, "{}", all.packets[at].0);
+}
+
+#[test]
+fn only_the_needed_pieces_of_a_file() {
+    let dir = testkit::folder("mux", "pieces");
+    // A regular file, whose index is at its end
+    let whole = dir.join("whole.mp4");
+    let ts = std::fs::read(file("h264-aac.ts")).unwrap();
+    std::fs::write(dir.join("long.ts"), ts.repeat(30)).unwrap();
+    let long = Order {
+        files: vec![dir.join("long.ts")],
+        ..order(&[], &whole)
+    };
+    let seconds = join(&long, &|| false).unwrap();
+    assert!(seconds > 55.0, "{seconds}");
+    let bytes = std::fs::read(&whole).unwrap();
+    let (from, to) = (31.3, 33.8);
+    let mut asked = Vec::new();
+    let mut read = |at: u64, len: u64| {
+        asked.push((at, len));
+        Some(bytes[at as usize..(at + len) as usize].to_vec())
+    };
+    let (pieces, begins) = samples(&bytes[..1000], bytes.len() as u64, from, to, &mut read).unwrap();
+    assert!(asked.len() < 5, "{asked:?}");
+    let some: Vec<u8> = pieces
+        .iter()
+        .flat_map(|p| bytes[p.at as usize..(p.at + p.len) as usize].to_vec())
+        .collect();
+    assert!(some.len() < bytes.len() / 3, "{} of {}", some.len(), bytes.len());
+    std::fs::write(dir.join("some"), some).unwrap();
+    let cut = |files, pieces, begins, name| {
+        let order = Order {
+            files,
+            pieces,
+            cut: Some(Cut {
+                from,
+                to,
+                bases: vec![begins],
+            }),
+            ..order(&[], &dir.join(name))
+        };
+        let seconds = join(&order, &|| false).unwrap();
+        assert!((seconds - 2.5).abs() < 0.1, "{seconds}");
+        std::fs::read(order.to).unwrap()
+    };
+    let places: Vec<_> = pieces.iter().map(|p| (p.at, p.len)).collect();
+    let part = cut(vec![dir.join("some")], vec![Pieces::new(&places)], begins, "part.mp4");
+    let same = cut(vec![whole], Vec::new(), 0.0, "same.mp4");
+    assert!(part == same, "the same file as from the whole video");
 }

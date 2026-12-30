@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::codec::{self, Codec, Format};
-use crate::{Error, Header, Kind, Packet, Result, Sink, Source, Track};
+use crate::{About, Error, Header, Kind, Packet, Result, Sink, Source, Track, is_png, shortened};
 
 pub struct Frame {
     pub len: usize,
@@ -245,7 +245,7 @@ impl Mp3Out {
             return Err(Error::Unknown(format!("{:?} in an MP3 file", track.codec())));
         }
         let mut file = BufWriter::with_capacity(1 << 20, file);
-        file.write_all(&title_tag(header.title))?;
+        file.write_all(&id3(header.title, header.about))?;
         Ok(Mp3Out {
             file,
             samples: 0,
@@ -254,17 +254,34 @@ impl Mp3Out {
     }
 }
 
-pub fn title_tag(title: &str) -> Vec<u8> {
-    let title: String = title.chars().take(1000).collect();
+/// An ID3v2.4 tag
+pub fn id3(title: &str, about: &About) -> Vec<u8> {
     let size = |n: usize| [21, 14, 7, 0].map(|s| (n >> s) as u8 & 0x7F);
-    let mut frame = b"TIT2".to_vec();
-    frame.extend(size(title.len() + 1));
-    frame.extend([0, 0, 3]);
-    frame.extend(title.as_bytes());
-    let mut tag = b"ID3\x04\0\0".to_vec();
-    tag.extend(size(frame.len()));
-    tag.extend(frame);
-    tag
+    let frame = |name: &[u8; 4], body: &[u8]| [name, &size(body.len())[..], &[0, 0], body].concat();
+    let text = |name: &[u8; 4], text: &str| frame(name, &[&[3], shortened(text, 4000).as_bytes()].concat());
+    let mut all = text(b"TIT2", title);
+    if let Some(artist) = &about.artist {
+        all.extend(text(b"TPE1", artist));
+    }
+    let chapters = &about.chapters[..about.chapters.len().min(255)];
+    if !chapters.is_empty() {
+        let mut list = vec![b't', b'o', b'c', 0, 3, chapters.len() as u8];
+        (0..chapters.len()).for_each(|i| list.extend(format!("c{i}\0").bytes()));
+        all.extend(frame(b"CTOC", &list));
+    }
+    for (i, c) in chapters.iter().enumerate() {
+        let mut b = format!("c{i}\0").into_bytes();
+        b.extend((c.start as u32).to_be_bytes());
+        b.extend((c.end as u32).to_be_bytes());
+        b.extend([0xFF; 8]);
+        b.extend(text(b"TIT2", &c.title));
+        all.extend(frame(b"CHAP", &b));
+    }
+    if let Some(cover) = &about.cover {
+        let kind = if is_png(cover) { "image/png" } else { "image/jpeg" };
+        all.extend(frame(b"APIC", &[&[3], kind.as_bytes(), &[0, 3, 0], cover].concat()));
+    }
+    [b"ID3\x04\0\0", &size(all.len())[..], &all].concat()
 }
 
 impl Sink for Mp3Out {

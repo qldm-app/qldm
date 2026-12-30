@@ -5,7 +5,9 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 
 use crate::codec::{self, Codec, Format};
 use crate::subtitles::Cue;
-use crate::{Container, Error, Header, Kind, Packet, Result, Sink, Track, three_letters};
+use crate::{
+    About, Chapter, Container, Error, Header, Kind, Packet, Result, Sink, Track, is_png, shortened, three_letters,
+};
 
 /// Audio and video are interleaved in chunks of about this size.
 const LONGEST_CHUNK: usize = 1 << 20;
@@ -51,6 +53,7 @@ pub struct Mp4 {
     tracks: Vec<Out>,
     subtitles: Vec<(String, String, Vec<Cue>)>,
     title: String,
+    about: About,
 }
 
 impl Mp4 {
@@ -107,6 +110,7 @@ impl Mp4 {
                 .map(|s| (three_letters(&s.language), s.name.clone(), s.cues.clone()))
                 .collect(),
             title: header.title.into(),
+            about: header.about.clone(),
         })
     }
 
@@ -209,7 +213,7 @@ impl Sink for Mp4 {
         mvhd.extend((id + 1).to_be_bytes());
         let mut moov = boxed(b"mvhd", mvhd);
         moov.extend(traks);
-        moov.extend(tags(&self.title));
+        moov.extend(tags(&self.title, &self.about));
         self.file.write_all(&boxed(b"moov", moov))?;
         self.file.seek(SeekFrom::Start(self.data_begins - 8))?;
         self.file
@@ -443,12 +447,9 @@ fn subtitle_samples(cues: &[Cue]) -> Vec<(u32, Vec<u8>)> {
     let mut all = Vec::new();
     let mut at = 0;
     let mut add = |duration: u64, text: &str| {
-        let mut end = text.len().min(u16::MAX.into());
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        let mut s = (end as u16).to_be_bytes().to_vec();
-        s.extend(&text.as_bytes()[..end]);
+        let text = shortened(text, u16::MAX.into());
+        let mut s = (text.len() as u16).to_be_bytes().to_vec();
+        s.extend(text.as_bytes());
         all.push((duration as u32, s));
     };
     for c in cues {
@@ -512,12 +513,35 @@ fn write_subtitles(
     boxed(b"trak", [tkhd, mdia, udta].concat())
 }
 
-fn tags(title: &str) -> Vec<u8> {
-    let tag = |name: &[u8; 4], text: &str| {
-        let data = [&[0, 0, 0, 1, 0, 0, 0, 0][..], text.as_bytes()].concat();
+fn tags(title: &str, about: &About) -> Vec<u8> {
+    let tag = |name: &[u8; 4], kind: u8, body: &[u8]| {
+        let data = [&[0, 0, 0, kind, 0, 0, 0, 0][..], body].concat();
         boxed(name, boxed(b"data", data))
     };
-    let ilst = boxed(b"ilst", tag(b"\xA9nam", title));
+    let mut all = tag(b"\xA9nam", 1, title.as_bytes());
+    if let Some(artist) = &about.artist {
+        all.extend(tag(b"\xA9ART", 1, artist.as_bytes()));
+    }
+    if let Some(cover) = &about.cover {
+        all.extend(tag(b"covr", if is_png(cover) { 14 } else { 13 }, cover));
+    }
     let hdlr = boxed(b"hdlr", [&[0; 8][..], b"mdirappl", &[0; 9]].concat());
-    boxed(b"udta", boxed(b"meta", [&[0; 4][..], &hdlr, &ilst].concat()))
+    let mut udta = boxed(b"meta", [&[0; 4][..], &hdlr, &boxed(b"ilst", all)].concat());
+    if !about.chapters.is_empty() {
+        udta.extend(chapters(&about.chapters));
+    }
+    boxed(b"udta", udta)
+}
+
+/// The list of chapters in the format of Nero, which players read
+fn chapters(all: &[Chapter]) -> Vec<u8> {
+    let all = &all[..all.len().min(255)];
+    let mut b = vec![1, 0, 0, 0, 0, 0, 0, 0, all.len() as u8];
+    for c in all {
+        let title = shortened(&c.title, 255);
+        b.extend((c.start * 10_000).to_be_bytes());
+        b.push(title.len() as u8);
+        b.extend(title.as_bytes());
+    }
+    boxed(b"chpl", b)
 }

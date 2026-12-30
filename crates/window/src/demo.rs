@@ -1114,6 +1114,17 @@ fn found(page: video::Page) -> video::Found {
             choice(144, "mp4", 22),
             sound,
         ],
+        chapters: [
+            ("First light", 0.0, 740.0),
+            ("The boats leave", 740.0, 2110.0),
+            ("High tide", 2110.0, 3724.0),
+        ]
+        .map(|(title, start, end)| video::Chapter {
+            start,
+            end,
+            title: title.into(),
+        })
+        .into(),
         ..Default::default()
     }
 }

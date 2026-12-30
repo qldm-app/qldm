@@ -211,6 +211,7 @@ fn job(target: &Path, locate: Arc<dyn Locate>) -> Parts {
         limit: Limit::new(0),
         global: Limit::new(0),
         hosts: Hosts::default(),
+        section: None,
     }
 }
 

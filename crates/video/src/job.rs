@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use qldm_engine::check::mark_of_the_web;
 use qldm_engine::{
-    Download, Hosts, Ledger, Limit, Locate, Parts, PartsEnd, Phase, Progress, Request, Saved, Segment, Server, Source,
-    Unfound, faults, fetch_parts, fetch_small, free_space, names, part_of, rename_patiently, state_of, write_whole,
+    Download, Hosts, Ledger, Limit, Locate, Parts, PartsEnd, Phase, Progress, Request, Saved, Section, Segment, Server,
+    Source, Unfound, faults, fetch_parts, fetch_range, fetch_small, free_space, hls::Part, names, part_of,
+    rename_patiently, select, state_of, write_whole,
 };
-use qldm_ipc::video::{InList, Kind, Page, Step, Wish};
-use qldm_mux::{Container, SubtitleFile};
+use qldm_ipc::video::{Chapter, InList, Kind, Page, Step, Wish};
+use qldm_mux::{Container, Cut, SubtitleFile};
 use serde::{Deserialize, Serialize};
 
 use crate::choose::{self, Plan};
@@ -36,6 +37,8 @@ pub struct Common {
     pub bandwidth: Limit,
     pub hosts: Hosts,
     pub converter: PathBuf,
+    /// Adds chapters and a cover to the files.
+    pub decorates: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -66,9 +69,26 @@ struct Journal {
     tracks: Vec<TrackEntry>,
     subtitles: Vec<SubtitleEntry>,
     #[serde(default)]
+    extra: Extra,
+    #[serde(default)]
     note: Option<String>,
     #[serde(default)]
     finished_as: Option<(String, u64)>,
+}
+
+/// Position, length and duration of a piece of a file
+type Piece = (u64, u64, f64);
+
+/// What is written into the file in addition to the tracks
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Extra {
+    artist: Option<String>,
+    chapters: Vec<Chapter>,
+    /// Addresses of pictures to try
+    covers: Vec<String>,
+    /// The downloaded file is good enough if nothing can be added to it.
+    optional: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,6 +97,15 @@ struct TrackEntry {
     format: String,
     whole: bool,
     bytes: Option<u64>,
+    /// The needed pieces of a large file. The first one is its header.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pieces: Vec<Piece>,
+    /// The pieces are at the positions that the index of the file states, not one after the other.
+    #[serde(default)]
+    placed: bool,
+    /// Second of the video at which the file begins
+    #[serde(default)]
+    begins: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,8 +117,10 @@ struct SubtitleEntry {
 
 const VERSION: u32 = 1;
 const JOURNAL: &str = "job.json";
-const OURS: [&str; 5] = ["job.json", "picture.", "sound.", "subtitles-", "joined."];
+const OURS: [&str; 6] = ["job.json", "picture.", "sound.", "subtitles-", "joined.", "cover"];
+const COVER: &str = "cover";
 const LONGEST_NAME: usize = 120;
+const LARGEST_COVER: usize = 8 << 20;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 enum Current {
@@ -437,6 +468,7 @@ struct Finder {
     shared: Arc<Shared>,
     track: usize,
     id: String,
+    pieces: Vec<Piece>,
 }
 
 struct There(Source);
@@ -458,7 +490,17 @@ impl Locate for Finder {
         while std::time::Instant::now() < until && !self.shared.stopped() {
             std::thread::sleep(LOOK_EVERY);
         }
-        format.source()
+        let mut source = format.source()?;
+        if !self.pieces.is_empty() {
+            let piece = |&(at, len, seconds): &Piece| Part {
+                url: source.url.clone(),
+                range: Some((at, len)),
+                seconds,
+                key: None,
+            };
+            source.parts = Some(self.pieces.iter().map(piece).collect());
+        }
+        Ok(source)
     }
 }
 
@@ -500,8 +542,14 @@ impl Shared {
         self.fetch_tracks(&folder, &mut journal)?;
         self.fetch_subtitles(&folder, &mut journal)?;
         if !journal.as_it_is {
+            self.fetch_cover(&folder, &journal)?;
             self.book().step = Some(Step::Joining);
-            self.join(&folder, &mut journal)?;
+            let end = self.join(&folder, &mut journal);
+            if journal.extra.optional && matches!(end, Err(Stop::Failed { .. })) {
+                journal.as_it_is = true;
+            } else {
+                end?;
+            }
         }
         self.finish(&target, journal)
     }
@@ -513,13 +561,31 @@ impl Shared {
         if video.formats.is_empty() {
             return Err(fail("this address is a playlist", false));
         }
-        let plan = choose::plan(&video, wish).ok_or_else(|| fail("the requested format is not available", false))?;
+        let mut plan =
+            choose::plan(&video, wish).ok_or_else(|| fail("the requested format is not available", false))?;
+        if let Some((from, to)) = wish.part {
+            let is_there = video.seconds.is_none_or(|s| from < s);
+            if !(from >= 0.0 && from < to && is_there) {
+                return Err(fail("the selected part is outside of the video", false));
+            }
+            plan.for_a_part();
+        }
         let formats: Vec<Format> = plan
             .formats
             .iter()
             .filter_map(|id| video.formats.iter().find(|f| f.id == *id).cloned())
             .collect();
-        let journal = self.journal(&video, &plan, &formats);
+        let mut journal = self.journal(&video, &plan, &formats);
+        if let Some((from, to)) = wish.part {
+            for (track, format) in journal.tracks.iter_mut().zip(&formats) {
+                self.go_on()?;
+                if let Some(found) = pieces(format, from, to) {
+                    track.bytes = Some(found.pieces.iter().map(|(_, len, _)| len).sum());
+                    (track.whole, track.pieces) = (false, found.pieces);
+                    (track.placed, track.begins) = (found.placed, found.begins);
+                }
+            }
+        }
         *self.chosen.lock().unwrap() = formats;
 
         let own = self.book().target.clone();
@@ -541,13 +607,27 @@ impl Shared {
         let subtitles = wanted
             .filter_map(|language| in_language(&video.subtitles, language))
             .filter(|_| plan.kind == Kind::Video);
+        let container = Container::by_ending(&plan.ext).filter(|_| self.common.decorates);
+        let takes_covers = !matches!(container, None | Some(Container::WebM));
+        let extra = Extra {
+            artist: video.artist.clone().filter(|_| container.is_some()),
+            chapters: video
+                .chapters
+                .clone()
+                .into_iter()
+                .filter(|_| container.is_some())
+                .collect(),
+            covers: video.covers.clone().into_iter().filter(|_| takes_covers).collect(),
+            optional: plan.as_it_is && subtitles.clone().next().is_none(),
+        };
+        let is_worth_it = !extra.chapters.is_empty() || (plan.kind == Kind::Audio && !extra.covers.is_empty());
         Journal {
             version: VERSION,
             url: self.order.page.url.clone(),
-            title: video.title.clone(),
+            title: self.title(video),
             seconds: video.seconds,
             kind: plan.kind,
-            as_it_is: plan.as_it_is && subtitles.clone().next().is_none(),
+            as_it_is: extra.optional && !is_worth_it,
             ext: plan.ext.clone(),
             tracks: formats
                 .iter()
@@ -565,6 +645,9 @@ impl Shared {
                     format: f.id.clone(),
                     whole: f.is_file(),
                     bytes: f.filesize.or(f.filesize_approx).map(|n| n as u64),
+                    pieces: Vec::new(),
+                    placed: false,
+                    begins: 0.0,
                 })
                 .collect(),
             subtitles: subtitles
@@ -575,16 +658,37 @@ impl Shared {
                     name: t.name.clone(),
                 })
                 .collect(),
+            extra,
             note: None,
             finished_as: None,
         }
     }
 
+    /// The title of the video, or of the selected part of it
+    fn title(&self, video: &Video) -> String {
+        let shown = self.order.wish.title.as_deref().filter(|t| !t.trim().is_empty());
+        let title = shown.unwrap_or(&video.title);
+        let Some((from, to)) = self.order.wish.part else {
+            return video.title.clone();
+        };
+        let is_it = |c: &&Chapter| (c.start - from).abs() < 0.1 && (c.end - to).abs() < 0.1;
+        match video.chapters.iter().find(is_it) {
+            Some(c) if c.title == title || c.title.is_empty() => title.into(),
+            Some(c) => format!("{title} - {}", c.title),
+            None => {
+                let end = video.seconds.map_or(to, |s| s.min(to));
+                format!("{title} ({}-{})", clock(from, '.'), clock(end, '.'))
+            }
+        }
+    }
+
     fn claim(&self, video: &Video, ext: &str) -> Result<PathBuf, Stop> {
         let ending = format!(".{ext}");
-        let shown = self.order.wish.title.as_deref().filter(|t| !t.trim().is_empty());
+        let shown = self.order.wish.title.clone().filter(|t| !t.trim().is_empty());
+        let shown = shown.filter(|_| self.order.wish.part.is_none());
+        let shown = shown.unwrap_or_else(|| self.title(video));
         let list = self.order.list.as_ref();
-        let name = match (&self.order.name, shown.unwrap_or(&video.title), list) {
+        let name = match (&self.order.name, shown.as_str(), list) {
             (Some(name), ..) => name.clone(),
             (None, title, Some(list)) => list.name(title, video.season, video.episode),
             (None, title, None) => title.into(),
@@ -638,18 +742,17 @@ impl Shared {
     fn fetch_tracks(self: &Arc<Self>, folder: &Path, journal: &mut Journal) -> Result<(), Stop> {
         let broken = AtomicBool::new(false);
         let tracks = journal.tracks.clone();
-        let journal = Mutex::new(journal);
         let fetch = |i: usize| {
             let bytes = self.fetch(folder, i, &tracks[i], &broken)?;
-            let mut journal = journal.lock().unwrap_or_else(|e| e.into_inner());
-            journal.tracks[i].bytes = Some(bytes);
             let mut b = self.book();
             b.current.retain(|(n, _)| *n != i);
             b.there.resize(tracks.len(), 0);
             b.there[i] = bytes;
-            b.journal = Some(journal.clone());
+            if let Some(journal) = &mut b.journal {
+                journal.tracks[i].bytes = Some(bytes);
+                save(folder, journal).map_err(disk(folder))?;
+            }
             drop(b);
-            save(folder, &journal).map_err(disk(folder))?;
             faults::at("track-there");
             Ok(())
         };
@@ -672,6 +775,9 @@ impl Shared {
             .into_iter()
             .filter_map(Result::err)
             .partition(|e| matches!(e, Stop::Failed { .. }));
+        if let Some(new) = &self.book().journal {
+            journal.clone_from(new);
+        }
         failed.into_iter().chain(stopped).next().map_or(Ok(()), Err)
     }
 
@@ -686,8 +792,25 @@ impl Shared {
             shared: self.clone(),
             track: i,
             id: track.format.clone(),
+            pieces: track.pieces.clone(),
         });
         if !track.whole {
+            let section = self.order.wish.part.filter(|_| track.pieces.is_empty());
+            let section = section.map(|(from, to)| {
+                let (shared, folder) = (self.clone(), folder.to_path_buf());
+                let begins = move |second: f64| match &mut shared.book().journal {
+                    Some(journal) => {
+                        journal.tracks[i].begins = second;
+                        save(&folder, journal)
+                    }
+                    None => Ok(()),
+                };
+                Section {
+                    from,
+                    to,
+                    begins: Arc::new(begins),
+                }
+            });
             let parts = Parts {
                 target: file,
                 locate,
@@ -695,6 +818,7 @@ impl Shared {
                 limit: self.limit.clone(),
                 global: self.common.bandwidth.clone(),
                 hosts: self.common.hosts.clone(),
+                section,
             };
             let progress = Arc::new(Progress::default());
             progress.done.store(bytes_there(folder, track), SeqCst);
@@ -780,6 +904,26 @@ impl Shared {
         Ok(())
     }
 
+    fn fetch_cover(&self, folder: &Path, journal: &Journal) -> Result<(), Stop> {
+        let file = folder.join(COVER);
+        for url in journal.extra.covers.iter().filter(|_| !file.exists()) {
+            self.go_on()?;
+            let source = Source {
+                url: url.clone(),
+                referer: self.order.page.referer.clone(),
+                user_agent: self.order.page.user_agent.clone(),
+                ..Default::default()
+            };
+            if let Ok((_, picture)) = fetch_small(source, LARGEST_COVER)
+                && qldm_mux::is_cover(&picture)
+            {
+                write_whole(&file, &picture).map_err(disk(&file))?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn fetch_text(&self, url: &str, file: &Path) -> Result<Vec<u8>, Unfound> {
         let source = Source {
             url: url.into(),
@@ -799,6 +943,7 @@ impl Shared {
             limit: self.limit.clone(),
             global: self.common.bandwidth.clone(),
             hosts: self.common.hosts.clone(),
+            section: None,
         };
         fetch_parts(&parts, &Arc::default(), &|| self.stopped()).map_err(|e| match e {
             PartsEnd::Stopped => no("stopped", true),
@@ -813,8 +958,22 @@ impl Shared {
 
     fn join(&self, folder: &Path, journal: &mut Journal) -> Result<(), Stop> {
         self.go_on()?;
+        if journal.extra.optional
+            && let Some(first) = journal.tracks.first()
+            && qldm_mux::open(&folder.join(&first.file)).is_ok_and(|f| f.tracks().len() > 2)
+        {
+            return Err(fail("only two of the tracks would be left", false));
+        }
+        let milliseconds = |s: f64| (s * 1000.0) as u64;
+        let chapters = journal.extra.chapters.iter().map(|c| qldm_mux::Chapter {
+            start: milliseconds(c.start),
+            end: milliseconds(c.end),
+            title: c.title.clone(),
+        });
+        let part = self.order.wish.part;
         let mut order = qldm_mux::Order {
             files: journal.tracks.iter().map(|t| folder.join(&t.file)).collect(),
+            pieces: journal.tracks.iter().map(places).collect(),
             only_sound: journal.kind == Kind::Audio,
             subtitles: journal
                 .subtitles
@@ -827,11 +986,22 @@ impl Shared {
                 .collect(),
             container: Container::by_ending(&journal.ext).unwrap_or(Container::Matroska),
             title: journal.title.clone(),
+            about: qldm_mux::About {
+                artist: journal.extra.artist.clone(),
+                chapters: chapters.collect(),
+                cover: std::fs::read(folder.join(COVER)).ok(),
+            },
+            cut: part.map(|(from, to)| Cut {
+                from,
+                to,
+                bases: journal.tracks.iter().map(|t| t.begins).collect(),
+            }),
             to: folder.join(product(journal)),
         };
         let mut result = self.write(&order);
         if order.container == Container::Mp3 && matches!(result, Err(qldm_mux::Error::Unknown(_))) {
             order.files = vec![self.convert(folder, &order)?];
+            order.pieces.clear();
             result = self.write(&order);
         }
         let written = result.map_err(|e| {
@@ -844,10 +1014,17 @@ impl Shared {
                 e => fail(format!("video and audio could not be merged: {e}"), false),
             }
         })?;
-        if let Some(said) = journal.seconds
+        let said = match part {
+            Some((from, to)) => Some(journal.seconds.map_or(to, |s| s.min(to)) - from),
+            None => journal.seconds,
+        };
+        if let Some(said) = said
             && written > 0.0
             && written < said * 0.95 - 2.0
         {
+            if journal.extra.optional {
+                return Err(fail("the end would be missing", false));
+            }
             let clock = |s: f64| format!("{}:{:02}", s as u64 / 60, s as u64 % 60);
             note(
                 journal,
@@ -866,10 +1043,13 @@ impl Shared {
         let (from, to) = (folder.join("joined.before.m4a"), folder.join("joined.before.mp3"));
         let before = qldm_mux::Order {
             files: order.files.clone(),
+            pieces: order.pieces.clone(),
             only_sound: true,
             subtitles: Vec::new(),
             container: Container::M4a,
             title: String::new(),
+            about: Default::default(),
+            cut: None,
             to: from.clone(),
         };
         let made = self.write(&before).map_err(|e| match e {
@@ -940,6 +1120,59 @@ impl Shared {
             faults::at("video-finished");
             clear(&part_of(target));
         }
+    }
+}
+
+fn places(track: &TrackEntry) -> qldm_mux::Pieces {
+    let all: Vec<_> = track.pieces.iter().map(|(at, len, _)| (*at, *len)).collect();
+    qldm_mux::Pieces::new(if track.placed { &all } else { &[] })
+}
+
+struct Selected {
+    pieces: Vec<Piece>,
+    placed: bool,
+    begins: f64,
+}
+
+/// The pieces of a file that contain a part of the video, found with the index of the file.
+fn pieces(format: &Format, from: f64, to: f64) -> Option<Selected> {
+    const LONGEST_INDEX: u64 = 1 << 20;
+    if !format.is_file() {
+        return None;
+    }
+    let source = format.source().ok()?;
+    let (start, total) = fetch_range(source.clone(), 0, LONGEST_INDEX)?;
+    let Some(all) = qldm_mux::fragments(&start, Some(total)) else {
+        let mut read = |at, len| fetch_range(source.clone(), at, len).map(|(bytes, _)| bytes);
+        let (found, begins) = qldm_mux::samples(&start, total, from, to, &mut read)?;
+        return Some(Selected {
+            pieces: found.iter().map(|f| (f.at, f.len, f.seconds)).collect(),
+            placed: true,
+            begins,
+        });
+    };
+    let part = |f: qldm_mux::Fragment| Part {
+        url: String::new(),
+        range: Some((f.at, f.len)),
+        seconds: f.seconds,
+        key: None,
+    };
+    let (chosen, begins) = select(all.into_iter().map(part).collect(), from, to);
+    let piece = |p: Part| p.range.map(|(at, len)| (at, len, p.seconds));
+    Some(Selected {
+        pieces: chosen.into_iter().filter_map(piece).collect(),
+        placed: false,
+        begins,
+    })
+}
+
+fn clock(seconds: f64, between: char) -> String {
+    let s = seconds.max(0.0) as u64;
+    let end = format!("{:02}{between}{:02}", s / 60 % 60, s % 60);
+    if s >= 3600 {
+        format!("{}{between}{end}", s / 3600)
+    } else {
+        end
     }
 }
 

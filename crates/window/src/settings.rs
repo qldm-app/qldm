@@ -981,12 +981,23 @@ impl SettingsPage {
                 to.update(cx, |s, cx| s.prefer(|p| p.video = Some(taken), cx));
             },
         );
-        vec![line(
-            t!("Preferred quality"),
-            t!("The last selected quality is remembered."),
-            quality,
-            cx,
-        )]
+        let (title, set) = (t!("Chapters and cover"), self.set("chapters_and_cover"));
+        let on = self.store.read(cx).state.settings.chapters_and_cover;
+        let extra = switch("chapters-and-cover", title, on, cx, move |on, _, cx| set(on.into(), cx));
+        vec![
+            line(
+                t!("Preferred quality"),
+                t!("The last selected quality is remembered."),
+                quality,
+                cx,
+            ),
+            line(
+                title,
+                t!("Added to videos and audio files if the site provides them."),
+                extra,
+                cx,
+            ),
+        ]
     }
 
     fn adapter(&self, now: Option<&str>, cx: &App) -> AnyElement {
@@ -1740,7 +1751,7 @@ impl Render for SettingsPage {
                 t!("Use a phone or tablet to control the downloads."),
             ),
             Section::Network => (t!("Network"), t!("Speed, connections, proxy and rules for sites.")),
-            Section::Videos => (t!("Videos"), t!("Default quality.")),
+            Section::Videos => (t!("Videos"), t!("Default quality, chapters and covers.")),
             Section::Torrents => (t!("Torrents"), t!("Seeding and connections.")),
             Section::Browsers => (
                 t!("Browsers"),

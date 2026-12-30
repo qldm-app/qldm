@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qldm_engine::hls::{PROTECTED, Part};
 use qldm_engine::{Source, Unfound};
-use qldm_ipc::video::Page;
+use qldm_ipc::video::{Chapter, Page};
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
@@ -27,6 +27,10 @@ pub struct Video {
     pub partial: bool,
     pub season: Option<u32>,
     pub episode: Option<u32>,
+    pub artist: Option<String>,
+    pub chapters: Vec<Chapter>,
+    /// Addresses of pictures that can be the cover, the best one first
+    pub covers: Vec<String>,
 }
 
 impl Video {
@@ -835,8 +839,50 @@ fn understand(mut raw: Value, page: &Page) -> Result<Video, Unfound> {
         subtitles: subtitles(&raw),
         season: number_of(&raw, "season_number"),
         episode: number_of(&raw, "episode_number"),
+        artist: ["artist", "creator", "uploader", "channel"]
+            .iter()
+            .find_map(|key| text(&raw, key)),
+        chapters: chapters(&raw),
+        covers: covers(&raw),
         ..Default::default()
     })
+}
+
+fn chapters(raw: &Value) -> Vec<Chapter> {
+    let chapter = |c: &Value| {
+        let (start, end) = (c["start_time"].as_f64()?, c["end_time"].as_f64()?);
+        let title = text(c, "title").unwrap_or_default();
+        (start >= 0.0 && end > start).then_some(Chapter { start, end, title })
+    };
+    let all: Vec<Chapter> = raw["chapters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(chapter)
+        .take(1000)
+        .collect();
+    // A single one is the whole video.
+    if all.len() > 1 { all } else { Vec::new() }
+}
+
+/// Players do not read covers in the WebP format.
+fn covers(raw: &Value) -> Vec<String> {
+    const LARGEST: f64 = 1280.0;
+    let mut all: Vec<(bool, String)> = Vec::new();
+    let one = |v: &Value| {
+        let url = text(v, "url").filter(|u| u.starts_with("http"))?;
+        let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+        let is_large = v["width"].as_f64().is_some_and(|w| w > LARGEST);
+        (!path.ends_with(".webp") && !path.ends_with(".avif")).then_some((is_large, url))
+    };
+    all.extend(raw["thumbnails"].as_array().into_iter().flatten().rev().filter_map(one));
+    if let Some(url) = text(raw, "thumbnail").filter(|u| u.starts_with("http"))
+        && !all.iter().any(|(_, u)| *u == url)
+    {
+        all.push((false, url));
+    }
+    all.sort_by_key(|(is_large, _)| *is_large);
+    all.into_iter().map(|(_, url)| url).take(4).collect()
 }
 
 fn subtitles(raw: &Value) -> Vec<Track> {

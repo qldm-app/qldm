@@ -24,8 +24,8 @@ pub use job::{
     state_of, tidy_up,
 };
 pub use limit::Limit;
-pub use net::{Glance, Identity, fetch_small, glance, refuses, sizes};
-pub use parts::{Parts, PartsEnd, Progress, fetch_parts, write_whole};
+pub use net::{Glance, Identity, fetch_range, fetch_small, glance, refuses, sizes};
+pub use parts::{Parts, PartsEnd, Progress, Section, fetch_parts, select, write_whole};
 pub use pieces::Saved;
 pub use proxy::{Access, Proxy, proxy_address, set_proxy};
 pub use server::Server;

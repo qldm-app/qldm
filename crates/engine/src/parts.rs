@@ -26,6 +26,49 @@ pub struct Parts {
     pub limit: Limit,
     pub global: Limit,
     pub hosts: Hosts,
+    pub section: Option<Section>,
+}
+
+/// Downloads only the segments of a part of the video.
+#[derive(Clone)]
+pub struct Section {
+    /// In seconds
+    pub from: f64,
+    pub to: f64,
+    /// Called before the download with the time at which the first segment begins.
+    pub begins: Arc<dyn Fn(f64) -> std::io::Result<()> + Send + Sync>,
+}
+
+/// Segments of a playlist are often a little longer or shorter than stated.
+const MARGIN: f64 = 0.5;
+
+/// The segments between two times, with the headers they need, and the time at which they begin.
+pub fn select(parts: Vec<Part>, from: f64, to: f64) -> (Vec<Part>, f64) {
+    let is_header = |p: &Part| p.seconds <= 0.0;
+    let has_times = parts.iter().filter(|p| is_header(p)).count() * 2 <= parts.len();
+    if !has_times {
+        return (parts, 0.0);
+    }
+    let (mut at, mut begins) = (0.0, None);
+    let mut chosen = Vec::new();
+    let mut header = None;
+    for part in &parts {
+        if is_header(part) {
+            header = Some(part.clone());
+            continue;
+        }
+        let end = at + part.seconds;
+        if end > from - MARGIN && at < to + MARGIN {
+            begins.get_or_insert(at);
+            chosen.extend(header.take());
+            chosen.push(part.clone());
+        }
+        at = end;
+    }
+    match begins {
+        Some(begins) => (chosen, begins),
+        None => (parts, 0.0),
+    }
 }
 
 #[derive(Default)]
@@ -106,7 +149,10 @@ pub fn fetch_parts(job: &Parts, progress: &Arc<Progress>, stopped: &dyn Fn() -> 
         return Ok(m.len());
     }
     let agent = net::agent();
-    let list = find(job, &agent, false, 0, stopped)?;
+    let (list, begins) = find(job, &agent, false, 0, stopped)?;
+    if let Some(section) = &job.section {
+        (section.begins)(begins).map_err(|e| failed(e.to_string(), false))?;
+    }
     let part = part_of(&job.target);
     let disk = |e: std::io::Error| failed(format!("{}: {e}", part.display()), false);
     let file = std::fs::OpenOptions::new()
@@ -231,7 +277,7 @@ fn gather(
                         continue;
                     }
                     drop(s);
-                    let new = find(job, agent, true, age + 1, stopped).map_err(End::Over)?;
+                    let (new, _) = find(job, agent, true, age + 1, stopped).map_err(End::Over)?;
                     if shape(&new.parts) != shape_before {
                         return Err(End::Changed);
                     }
@@ -328,7 +374,13 @@ fn shape(parts: &[Part]) -> String {
     h.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn find(job: &Parts, agent: &ureq::Agent, fresh: bool, age: u32, stopped: &dyn Fn() -> bool) -> Result<List, PartsEnd> {
+fn find(
+    job: &Parts,
+    agent: &ureq::Agent,
+    fresh: bool,
+    age: u32,
+    stopped: &dyn Fn() -> bool,
+) -> Result<(List, f64), PartsEnd> {
     let (locate, agent) = (job.locate.clone(), agent.clone());
     let look = move || {
         let mut source = locate.locate(fresh)?;
@@ -341,7 +393,13 @@ fn find(job: &Parts, agent: &ureq::Agent, fresh: bool, age: u32, stopped: &dyn F
     match on_a_thread(stopped, look) {
         None => Err(PartsEnd::Stopped),
         Some(Ok(list)) if list.parts.is_empty() => Err(failed("the video has no segments", false)),
-        Some(Ok(list)) => Ok(list),
+        Some(Ok(mut list)) => {
+            let mut begins = 0.0;
+            if let Some(s) = &job.section {
+                (list.parts, begins) = select(list.parts, s.from, s.to);
+            }
+            Ok((list, begins))
+        }
         Some(Err(Unfound { why, may_pass })) => Err(failed(why, may_pass)),
     }
 }
@@ -543,4 +601,34 @@ fn decrypt(key: &[u8; 16], iv: &[u8; 16], mut bytes: Vec<u8>) -> Option<Vec<u8>>
     let len = key.decrypt(&mut bytes, DecryptionContext::Iv128(iv.into())).ok()?.len();
     bytes.truncate(len);
     Some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segments_of_a_section() {
+        let part = |url: &str, seconds| Part {
+            url: url.into(),
+            range: None,
+            seconds,
+            key: None,
+        };
+        let names = |parts: &[Part]| parts.iter().map(|p| p.url.clone()).collect::<String>();
+        let all: Vec<Part> = [("H", 0.0), ("a", 4.0), ("b", 4.0), ("I", 0.0), ("c", 4.0), ("d", 4.0)]
+            .map(|(url, seconds)| part(url, seconds))
+            .into();
+        let chosen = |from, to| {
+            let (parts, begins) = select(all.clone(), from, to);
+            (names(&parts), begins)
+        };
+        assert_eq!(chosen(5.0, 6.0), ("Hb".into(), 4.0));
+        assert_eq!(chosen(5.0, 9.0), ("HbIc".into(), 4.0));
+        assert_eq!(chosen(13.0, 99.0), ("Id".into(), 12.0));
+        assert_eq!(chosen(0.0, 1.0), ("Ha".into(), 0.0));
+        assert_eq!(chosen(50.0, 60.0), ("HabIcd".into(), 0.0), "outside of the video");
+        let unknown = vec![part("a", 0.0), part("b", 0.0)];
+        assert_eq!(select(unknown.clone(), 1.0, 2.0), (unknown, 0.0));
+    }
 }

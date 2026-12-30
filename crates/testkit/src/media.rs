@@ -40,10 +40,13 @@ pub fn for_pages(dir: &Path) {
         std::fs::write(&part, from).unwrap();
         let order = Order {
             files: vec![part.clone(), part.clone()],
+            pieces: Vec::new(),
             only_sound: false,
             subtitles: Vec::new(),
             container: Container::by_ending(to.extension().unwrap().to_str().unwrap()).unwrap(),
             title: "For pages".into(),
+            about: Default::default(),
+            cut: None,
             to,
         };
         join(&order, &|| false).unwrap();

@@ -67,6 +67,17 @@ pub struct Found {
     pub audio: Vec<Audio>,
     pub subtitles: Vec<Subtitles>,
     pub entries: Vec<Entry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chapters: Vec<Chapter>,
+}
+
+/// A named part of a video. Times are in seconds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Chapter {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +191,9 @@ pub struct Wish {
     pub formats: Vec<String>,
     pub subtitles: Vec<String>,
     pub audio: Option<String>,
+    /// Downloads only the part between two times, in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,6 +211,20 @@ pub struct Component {
     pub purpose: String,
     pub license: String,
     pub site: String,
+}
+
+/// The end of a part that goes to the end of the video, in seconds
+pub const END: f64 = 1e6;
+
+/// Reads a time such as `1:02:03`, `2:30.5` or `90`.
+pub fn seconds_of(time: &str) -> Option<f64> {
+    let parts: Vec<&str> = time.trim().split(':').collect();
+    let is_number = |p: &&str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    if parts.len() > 3 || !parts.iter().all(is_number) {
+        return None;
+    }
+    let add = |all: f64, part: &&str| Some(all * 60.0 + part.parse::<f64>().ok()?);
+    parts.iter().try_fold(0.0, add)
 }
 
 /// Whether the address probably belongs to a page with a video.
@@ -241,6 +269,26 @@ pub fn is_page(address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times() {
+        let all = ["90", " 2:30.5", "1:02:03", "", "1:", "a", "1:2:3:4", "-5", "1.2.3"].map(seconds_of);
+        let none = None;
+        assert_eq!(
+            all,
+            [
+                Some(90.0),
+                Some(150.5),
+                Some(3723.0),
+                none,
+                none,
+                none,
+                none,
+                none,
+                none
+            ]
+        );
+    }
 
     #[test]
     fn names_of_a_list() {
