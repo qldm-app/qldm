@@ -87,7 +87,7 @@ async function run(group) {
   const prefsFile = join(place.dir, "data", "desktop.json");
   if (!fresh) {
     mkdirSync(join(place.dir, "data"));
-    const quiet = { welcomed: true, offer_browsers: false, told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", quiet_in_full_screen: false };
+    const quiet = { welcomed: true, offer_browsers: false, language: "en", told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", quiet_in_full_screen: false };
     writeFileSync(prefsFile, JSON.stringify({ ...quiet, ...prefs }));
     qldm("daemon", "start");
     qldm("queue", "settings", "download_dir", place.files);
@@ -1251,7 +1251,7 @@ async function run(group) {
         await sleep(1500);
         check(!(await windowPid()), "there is a window");
         await start(place, "--quit").ended;
-        writeFileSync(prefsFile, JSON.stringify({ welcomed: true, offer_browsers: false, told_about_tray: true, finished_card: false, quiet_in_full_screen: false, sound: false }));
+        writeFileSync(prefsFile, JSON.stringify({ welcomed: true, offer_browsers: false, language: "en", told_about_tray: true, finished_card: false, quiet_in_full_screen: false, sound: false }));
         app = start(place, "--tray");
         await sleep(1500);
         qldm("queue", "add", web.url("told.zip"));

@@ -1,5 +1,6 @@
 //! Editable field with a list of common values.
 
+use qldm_language::t;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -11,6 +12,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 
 use crate::kit::{Choose, arrow};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::text;
 
 /// Applies the entered text. Returns it as it is displayed, or an error message.
@@ -149,12 +151,12 @@ impl RenderOnce for Combo {
             .items_end()
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .w(px(138.))
                     .h(px(32.))
-                    .pl(px(11.))
-                    .pr(px(2.))
+                    .ps(px(11.))
+                    .pe(px(2.))
                     .rounded(l.capsule(8.))
                     .rim(&l)
                     .bg(l.up2)
@@ -191,7 +193,7 @@ pub fn speed(typed: &str) -> Result<u32, String> {
     if NONE.contains(&&*typed.to_lowercase()) {
         return Ok(0);
     }
-    text::rate(typed).ok_or_else(|| "Examples: 2 MB/s, 800 KB/s".into())
+    text::rate(typed).ok_or_else(|| t!("Examples: 2 MB/s, 800 KB/s").into())
 }
 
 /// A whole number. `zero` is the name displayed for 0.
@@ -206,7 +208,7 @@ pub fn count(range: RangeInclusive<u32>, zero: &'static str) -> impl Fn(&str) ->
         };
         value
             .filter(|n| range.contains(n))
-            .ok_or_else(|| format!("Enter {} to {}", range.start(), range.end()))
+            .ok_or_else(|| t!("Enter {} to {}", range.start(), range.end()))
     }
 }
 
@@ -217,14 +219,14 @@ pub fn ratio(typed: &str) -> Result<f64, String> {
     let value = typed.replace(',', ".").parse().ok();
     value
         .filter(|r| (0. ..=1000.).contains(r))
-        .ok_or_else(|| "Enter 0 to 1000".into())
+        .ok_or_else(|| t!("Enter 0 to 1000").into())
 }
 
 pub fn size(typed: &str) -> Result<u64, String> {
     text::bytes(typed)
         .filter(|s| *s >= 1.)
         .map(|s| s as u64)
-        .ok_or_else(|| "Examples: 50 MB, 1.5 GB".into())
+        .ok_or_else(|| t!("Examples: 50 MB, 1.5 GB").into())
 }
 
 #[cfg(test)]

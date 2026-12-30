@@ -1,5 +1,6 @@
 //! Details of a download.
 
+use qldm_language::{n, t};
 use std::time::Duration;
 
 use gpui::{
@@ -11,8 +12,9 @@ use qldm_ipc::{Download, Happened, Piece, Reply, Request, State as Doing};
 
 use crate::acts::{Act, can_pause, can_resume, doing};
 use crate::files::Files;
-use crate::kit::{Button, Says, one_line, tile};
+use crate::kit::{Button, Says, one_line, para, tile};
 use crate::look::{Look, Type, look};
+use crate::side::Side as _;
 use crate::state::REST;
 use crate::store::{Measured, Store};
 use crate::strip::{COLUMNS, map};
@@ -124,7 +126,7 @@ impl Details {
                 .focusable()
                 .tab_index(0)
                 .flex_1()
-                .flex()
+                .row()
                 .justify_center()
                 .py(px(3.))
                 .rounded(l.capsule(7.))
@@ -148,20 +150,20 @@ impl Details {
         div()
             .id("tabs")
             .role(Role::TabList)
-            .flex()
+            .row()
             .flex_none()
             .gap(px(4.))
             .p(px(3.))
             .rounded(l.capsule(9.))
             .rim(&l)
             .bg(l.up2)
-            .child(tab("Progress", Tab::Progress))
+            .child(tab(t!("Progress"), Tab::Progress))
             .child(match torrent {
-                true => tab("Files", Tab::Files),
-                false => tab("Connections", Tab::Connections),
+                true => tab(t!("Files"), Tab::Files),
+                false => tab(t!("Connections"), Tab::Connections),
             })
-            .when(torrent, |d| d.child(tab("Peers", Tab::Peers)))
-            .child(tab("History", Tab::History))
+            .when(torrent, |d| d.child(tab(t!("Peers"), Tab::Peers)))
+            .child(tab(t!("History"), Tab::History))
     }
 }
 
@@ -172,15 +174,14 @@ fn pairs(rows: Vec<(&'static str, String)>, l: &Look) -> impl IntoElement + use<
         .flex_col()
         .gap(px(5.))
         .children(rows.into_iter().map(move |(name, value)| {
-            let value = text::shown(&value);
             div()
                 .id(name)
                 .role(Role::Label)
                 .aria_label(format!("{name}: {value}"))
                 .aria_value(format!("{name}: {value}"))
-                .flex()
+                .row()
                 .gap(px(10.))
-                .child(div().flex_none().w(px(92.)).text_color(dim).child(name))
+                .child(div().flex_none().w(px(92.)).text_color(dim).child(para(name)))
                 .child(one_line(value.clone()).flex_1())
                 .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(value.clone()).build(w, cx))
         }))
@@ -188,20 +189,24 @@ fn pairs(rows: Vec<(&'static str, String)>, l: &Look) -> impl IntoElement + use<
 
 fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l: &Look) -> AnyElement {
     let percent = text::percent(d).unwrap_or_else(|| text::size(d.done));
-    let others = text::count(d.connections.into(), "peer", "peers");
+    let others = n!(d.connections, "1 peer", "{n} peers");
     let seeders = d.torrent.as_ref().map_or(0, |t| t.seeders);
     let line = match d.state {
         Doing::Running if text::torrent_step(d).is_some() => text::torrent_step(d).unwrap_or_default().into(),
         Doing::Running if seeders > 0 => {
-            let seeders = text::count(seeders.into(), "seeder", "seeders");
-            format!("{others} ({seeders}), {}", text::speed(d.speed))
+            let seeders = n!(seeders, "1 seeder", "{n} seeders");
+            text::list([&format!("{others} ({seeders})"), &text::speed(d.speed)])
         }
-        Doing::Running if d.torrent.is_some() => format!("{others}, {}", text::speed(d.speed)),
-        Doing::Running if d.connections == 1 => format!("1 connection, {}", text::speed(d.speed)),
-        Doing::Running => format!("{} connections, {}", d.connections, text::speed(d.speed)),
-        Doing::Queued => "queued".into(),
-        Doing::Paused => "paused".into(),
-        Doing::Failed => "failed".into(),
+        Doing::Running if d.torrent.is_some() => text::list([&others, &text::speed(d.speed)]),
+        Doing::Running => n!(
+            d.connections,
+            "1 connection, {}",
+            "{n} connections, {}",
+            text::speed(d.speed)
+        ),
+        Doing::Queued => t!("queued").into(),
+        Doing::Paused => t!("paused").into(),
+        Doing::Failed => t!("failed").into(),
         Doing::Done => text::when(d.finished_at.unwrap_or(d.added_at), text::now()),
     };
     let goes_to =
@@ -209,55 +214,55 @@ fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l:
             .and_then(|t| t.dir.clone())
             .unwrap_or_else(|| d.dir.clone());
     let mut rows = vec![
-        ("Source", text::host(&d.url)),
-        ("Save to", goes_to.display().to_string()),
+        (t!("Source"), text::shown(&text::host(&d.url))),
+        (t!("Save to"), text::shown(&goes_to.display().to_string())),
     ];
     if let Some(torrent) = &d.torrent {
-        rows[0].1 = "Torrent".into();
+        rows[0].1 = t!("Torrent").into();
         let (given, giving) = (text::size(torrent.given), text::speed(torrent.giving));
         rows.push((
-            "Uploaded",
+            t!("Uploaded"),
             match torrent.sharing {
-                Some(Sharing::Paused) => format!("{given}, paused"),
-                Some(_) if torrent.giving > 0 => format!("{given}, {giving} to {others}"),
-                Some(Sharing::UntilStopped) => format!("{given}, no limit"),
+                Some(Sharing::Paused) => t!("{given}, paused"),
+                Some(_) if torrent.giving > 0 => t!("{given}, {giving} to {others}"),
+                Some(Sharing::UntilStopped) => t!("{given}, no limit"),
                 Some(Sharing::UntilEnough) if ratio > 0. => {
-                    format!("{given} of {}", text::size((d.done as f64 * ratio) as u64))
+                    t!("{given} of {}", text::size((d.done as f64 * ratio) as u64))
                 }
-                _ if torrent.giving > 0 => format!("{given}, {giving}"),
+                _ if torrent.giving > 0 => text::list([&given, &giving]),
                 _ => given,
             },
         ));
-        rows.push(("Info hash", torrent.hash.clone()));
+        rows.push((t!("Info hash"), torrent.hash.clone()));
     }
     if d.state != Doing::Done {
         if let Some(work) = &d.work {
-            rows.push(("Temp folder", work.display().to_string()));
+            rows.push((t!("Temp folder"), work.display().to_string()));
         }
         rows.push((
-            "Speed limit",
+            t!("Speed limit"),
             if d.rate_limit == 0 {
-                "None".into()
+                t!("None").into()
             } else {
                 text::speed(d.rate_limit.into())
             },
         ));
         rows.push((
-            "Resumable",
+            t!("Resumable"),
             match d.resumable {
-                Some(true) => "Yes".into(),
-                Some(false) => "No".into(),
-                None => "Unknown".into(),
+                Some(true) => t!("Yes").into(),
+                Some(false) => t!("No").into(),
+                None => t!("Unknown").into(),
             },
         ));
     } else {
-        rows.push(("Size", text::size(d.done)));
+        rows.push((t!("Size"), text::size(d.done)));
     }
     if let Some(category) = &d.category {
-        rows.push(("Category", category.clone()));
+        rows.push((t!("Category"), text::shown(category)));
     }
     if let Some(note) = &d.note {
-        rows.push(("Note", note.clone()));
+        rows.push((t!("Note"), text::shown(note)));
     }
     let total = d
         .total
@@ -268,7 +273,7 @@ fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l:
         .gap(px(14.))
         .child(
             div()
-                .flex()
+                .row()
                 .items_baseline()
                 .gap(px(10.))
                 .read_as(format!("{percent}, {line}"))
@@ -277,12 +282,12 @@ fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l:
         )
         .when_some(total, |b, total| {
             let each = total.div_ceil((COLUMNS * ROWS) as u64);
-            let shade = if l.dark { "White" } else { "Black" };
+            let shade = if l.dark { t!("White") } else { t!("Black") };
             b.child(map(pieces, total, ROWS, colour, l.track, l.ink)).child(
                 div()
                     .text_color(l.dim)
                     .text_size(px(12.))
-                    .child(format!("Each square is {}. {shade}: downloading.", text::size(each))),
+                    .child(t!("Each square is {}. {shade}: downloading.", text::size(each))),
             )
         })
         .child(pairs(rows, l))
@@ -293,9 +298,9 @@ fn connections(d: &Download, pieces: &[Piece], colour: gpui::Hsla, l: &Look) -> 
     let active: Vec<&Piece> = pieces.iter().filter(|p| p.active).collect();
     if active.is_empty() {
         let why = if d.state == Doing::Running {
-            "Connecting…"
+            t!("Connecting…")
         } else {
-            "No active connections."
+            t!("No active connections.")
         };
         return div().text_color(l.dim).says(why).into_any_element();
     }
@@ -306,7 +311,7 @@ fn connections(d: &Download, pieces: &[Piece], colour: gpui::Hsla, l: &Look) -> 
             .flex()
             .flex_col()
             .gap(px(5.))
-            .read_as(format!(
+            .read_as(t!(
                 "Connection {}, from {}, {}",
                 n + 1,
                 text::size(p.start),
@@ -314,12 +319,12 @@ fn connections(d: &Download, pieces: &[Piece], colour: gpui::Hsla, l: &Look) -> 
             ))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .justify_between()
                     .child(
                         div()
                             .text_color(l.dim)
-                            .child(format!("{}, from {}", n + 1, text::size(p.start))),
+                            .child(t!("{}, from {}", n + 1, text::size(p.start))),
                     )
                     .child(div().strong().child(text::speed(p.speed))),
             )
@@ -337,11 +342,11 @@ fn connections(d: &Download, pieces: &[Piece], colour: gpui::Hsla, l: &Look) -> 
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(div().text_color(l.dim).says(if active.len() == 1 {
-            format!("1 connection to {host}")
-        } else {
-            format!("{} connections to {host}", active.len())
-        }))
+        .child(
+            div()
+                .text_color(l.dim)
+                .says(n!(active.len(), "1 connection to {host}", "{n} connections to {host}")),
+        )
         .children(active.iter().enumerate().map(row))
         .into_any_element()
 }
@@ -369,14 +374,14 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
     let known = |count: fn(&Tracker) -> Option<u32>| swarm.trackers.iter().filter_map(count).max();
     // Trackers usually list the same peers, so the largest count is the best estimate.
     let summary = |connected: u32, all: Option<u32>| match all.filter(|a| *a >= connected) {
-        Some(all) => format!("{connected} connected, {} in total", text::number(all.into())),
-        None => format!("{connected} connected"),
+        Some(all) => t!("{connected} connected, {} in total", text::number(all.into())),
+        None => t!("{connected} connected"),
     };
     let leechers = swarm.connected.saturating_sub(swarm.seeders);
     let totals = vec![
-        ("Seeders", summary(swarm.seeders, known(|t| t.seeders))),
-        ("Leechers", summary(leechers, known(|t| t.leechers))),
-        ("Found", text::count(swarm.found.into(), "address", "addresses")),
+        (t!("Seeders"), summary(swarm.seeders, known(|t| t.seeders))),
+        (t!("Leechers"), summary(leechers, known(|t| t.leechers))),
+        (t!("Found"), n!(swarm.found, "1 address", "{n} addresses")),
     ];
     let note = |s: &'static str| div().text_color(dim).says(s).into_any_element();
 
@@ -390,10 +395,10 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
             }
             (_, Some(seeders), Some(leechers)) => format!(
                 "{}, {}",
-                text::count(seeders.into(), "seeder", "seeders"),
-                text::count(leechers.into(), "leecher", "leechers")
+                n!(seeders, "1 seeder", "{n} seeders"),
+                n!(leechers, "1 leecher", "{n} leechers")
             ),
-            _ => "Not contacted yet".into(),
+            _ => t!("Not contacted yet").into(),
         };
         div()
             .read_as(format!("{name}: {answer}"))
@@ -403,19 +408,19 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
     };
     let mut trackers: Vec<_> = swarm.trackers.iter().map(tracker).collect();
     if trackers.is_empty() {
-        trackers.push(note("No trackers. Peers are found through DHT."));
+        trackers.push(note(t!("No trackers. Peers are found through DHT.")));
     }
 
     let peer = |p: &Peer| {
-        let client = p.client.as_deref().map_or("Unknown client".into(), text::shown);
+        let client = p.client.as_deref().map_or(t!("Unknown client").into(), text::shown);
         let address = text::shown(&p.address);
-        let moved = [("Received", p.received), ("sent", p.sent)];
+        let moved = [(t!("Received"), p.received), (t!("sent"), p.sent)];
         let moved = moved.map(|(what, n)| format!("{what} {}", text::size(n))).join(", ");
-        let speeds = [("down", p.down), ("up", p.up)].map(|(name, n)| (name, text::speed(n)));
+        let speeds = [(t!("down|speed"), p.down), (t!("up|speed"), p.up)].map(|(name, n)| (name, text::speed(n)));
         let said = speeds.clone().map(|(name, n)| format!("{name} {n}")).join(", ");
         div()
             .read_as(format!("{address}, {client}. {moved}, {said}"))
-            .flex()
+            .row()
             .gap(px(10.))
             .child(
                 div()
@@ -425,14 +430,14 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
                     .child(one_line(client).text_color(dim)),
             )
             .child(
-                div().flex_none().flex().flex_col().items_end().children(
+                div().flex_none().flex().flex_col().column_end().children(
                     speeds
                         .into_iter()
                         .zip([p.down, p.up])
                         .filter(|(_, n)| *n > 0)
                         .map(|((name, speed), _)| {
                             div()
-                                .flex()
+                                .row()
                                 .gap(px(6.))
                                 .child(speed)
                                 .child(div().w(px(36.)).text_color(dim).child(name))
@@ -444,14 +449,14 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
     let mut peers: Vec<_> = swarm.peers.iter().map(peer).collect();
     let more = (swarm.connected as usize).saturating_sub(peers.len());
     if more > 0 {
-        let more = format!("{} more", text::number(more as u64));
+        let more = t!("{} more", text::number(more as u64));
         peers.push(div().text_color(dim).says(more).into_any_element());
     }
     if peers.is_empty() {
         let active = d.state == Doing::Running || d.torrent.as_ref().is_some_and(is_seeding);
         peers.push(note(match active {
-            true => "No peers connected.",
-            false => "Peers are shown while the torrent is downloading or seeding.",
+            true => t!("No peers connected."),
+            false => t!("Peers are shown while the torrent is downloading or seeding."),
         }));
     }
     div()
@@ -459,8 +464,8 @@ fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
         .flex_col()
         .gap(px(18.))
         .child(pairs(totals, l))
-        .child(part("Trackers", trackers))
-        .child(part("Connected peers", peers))
+        .child(part(t!("Trackers"), trackers))
+        .child(part(t!("Connected peers"), peers))
         .into_any_element()
 }
 
@@ -470,15 +475,15 @@ fn is_seeding(t: &qldm_ipc::torrent::Torrent) -> bool {
 
 fn history(events: &[qldm_ipc::Event], l: &Look) -> AnyElement {
     let words = |what: Happened| match what {
-        Happened::Added => "Added",
-        Happened::Started => "Started",
-        Happened::Paused => "Paused",
-        Happened::Interrupted => "Interrupted",
-        Happened::Failed => "Failed",
-        Happened::NewAddress => "Link updated",
-        Happened::Fetched => "Transfer complete",
-        Happened::Finished => "Completed",
-        Happened::Other => "Changed",
+        Happened::Added => t!("Added"),
+        Happened::Started => t!("Started"),
+        Happened::Paused => t!("Paused"),
+        Happened::Interrupted => t!("Interrupted"),
+        Happened::Failed => t!("Failed"),
+        Happened::NewAddress => t!("Link updated"),
+        Happened::Fetched => t!("Transfer complete"),
+        Happened::Finished => t!("Completed"),
+        Happened::Other => t!("Changed"),
     };
     let now = text::now();
     div()
@@ -489,7 +494,7 @@ fn history(events: &[qldm_ipc::Event], l: &Look) -> AnyElement {
             let bad = matches!(e.what, Happened::Failed | Happened::Interrupted);
             let detail = e.detail.as_ref().map(|t| format!(", {t}")).unwrap_or_default();
             div()
-                .flex()
+                .row()
                 .gap(px(12.))
                 .read_as(format!("{}{detail}, {}", words(e.what), text::when(e.at, now)))
                 .id(("event", i))
@@ -522,17 +527,17 @@ impl Render for Details {
         let panel = div()
             .id("details")
             .role(Role::Complementary)
-            .aria_label("Details")
+            .aria_label(t!("Details"))
             .size_full()
             .bg(l.up)
-            .when(l.glass, |d| d.rounded_r(CONTENT_ROUND))
-            .border_l_1()
+            .when(l.glass, |d| d.rounded_end(CONTENT_ROUND))
+            .border_start()
             .border_color(l.line);
         let Some(d) = store.focus.and_then(|id| store.state.downloads.get(&id)).cloned() else {
             return panel
                 .p(px(22.))
                 .text_color(l.dim)
-                .child("Select a download to view its details.")
+                .child(t!("Select a download to view its details."))
                 .into_any_element();
         };
         let id = d.id;
@@ -550,7 +555,7 @@ impl Render for Details {
         let name = text::name(&d);
         let kind = Kind::of_download(&d);
         let about: SharedString = match d.total.or((d.state == Doing::Done).then_some(d.done)) {
-            Some(size) => format!("{}, {}", kind.one(&name), text::size(size)).into(),
+            Some(size) => text::list([&kind.one(&name), &text::size(size)]).into(),
             None => kind.one(&name).into(),
         };
         let ratio = store.state.settings.share_ratio;
@@ -561,12 +566,15 @@ impl Render for Details {
                 Some((_, files)) => div().size_full().child(files.clone()).into_any_element(),
                 None => div()
                     .text_color(l.dim)
-                    .says("Fetching the file list from peers.")
+                    .says(t!("Fetching the file list from peers."))
                     .into_any_element(),
             },
             Tab::Peers => match self.swarm.as_ref().filter(|(s, _)| *s == id) {
                 Some((_, found)) => swarm(&d, found, &l),
-                None => div().text_color(l.dim).says("Searching for peers…").into_any_element(),
+                None => div()
+                    .text_color(l.dim)
+                    .says(t!("Searching for peers…"))
+                    .into_any_element(),
             },
             Tab::Progress => progress(&d, ratio, pieces, colour, &l),
             Tab::Connections => connections(&d, &pieces, colour, &l),
@@ -575,15 +583,21 @@ impl Render for Details {
         let store = self.store.clone();
         let button = |act: Act, label: &'static str| Button::new(label, label).on_click(doing(&store, act, id));
         let buttons = match d.state {
-            _ if d.asks => vec![button(Act::Decide, "Confirm…").key()],
-            Doing::Done => vec![button(Act::Open, "Open").key(), button(Act::Reveal, "Show in folder")],
+            _ if d.asks => vec![button(Act::Decide, t!("Confirm…")).key()],
+            Doing::Done => vec![
+                button(Act::Open, t!("Open")).key(),
+                button(Act::Reveal, t!("Show in folder")),
+            ],
             _ if can_resume(&d) => vec![
-                button(Act::Resume, "Resume").key().icon("play"),
-                button(Act::Settle, "Rename or move"),
+                button(Act::Resume, t!("Resume")).key().icon("play"),
+                button(Act::Settle, t!("Rename or move")),
             ],
             _ => vec![
-                button(Act::Pause, "Pause").key().icon("pause").disabled(!can_pause(&d)),
-                button(Act::Settle, "Rename or move"),
+                button(Act::Pause, t!("Pause"))
+                    .key()
+                    .icon("pause")
+                    .disabled(!can_pause(&d)),
+                button(Act::Settle, t!("Rename or move")),
             ],
         };
         let close = self.store.clone();
@@ -596,7 +610,7 @@ impl Render for Details {
             .py(px(18.))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .flex_none()
                     .items_center()
                     .gap(px(12.))
@@ -610,8 +624,8 @@ impl Render for Details {
                             .child(div().truncate().text_color(l.dim).child(about)),
                     )
                     .child(
-                        div().mr(px(-8.)).child(
-                            Button::icon_only("close-details", "close", "Close details")
+                        div().me(px(-8.)).child(
+                            Button::icon_only("close-details", "close", t!("Close details"))
                                 .height(30.)
                                 .on_click(move |_, _, cx: &mut App| close.update(cx, |s, cx| s.close_details(cx))),
                         ),
@@ -630,18 +644,18 @@ impl Render for Details {
                 )
                 .flex_1()
                 .min_h_0()
-                .mr(px(-14.))
-                .pr(px(14.)),
+                .me(px(-14.))
+                .pe(px(14.)),
             )
             .child(
                 div()
-                    .flex()
+                    .row()
                     .flex_none()
                     .gap(px(8.))
                     .children(buttons)
                     .child(div().flex_1())
                     .child(
-                        Button::icon_only("details-more", "more", "More").on_click(move |e, _, cx| {
+                        Button::icon_only("details-more", "more", t!("More")).on_click(move |e, _, cx| {
                             more.update(cx, |s, cx| s.menu(id, e.position(), cx));
                         }),
                     ),

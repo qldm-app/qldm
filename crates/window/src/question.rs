@@ -5,14 +5,16 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 use qldm_ipc::{Decision, Destination, Download, Exception, Reply, Request, State as Doing};
+use qldm_language::{n, t};
 
 use crate::acts::{Act, Wish};
 use crate::files::Files;
 use crate::folder::FolderField;
 use crate::keys;
-use crate::kit::{Button, Says, card, check, field, label, pick, tile, trouble};
+use crate::kit::{Button, Says, card, check, field, label, para, pick, tile, trouble};
 use crate::look::{Type, look};
 use crate::settings::Section;
+use crate::side::Side as _;
 use crate::state::REST;
 use crate::store::{Began, Measured, Store};
 use crate::text::{self, Kind};
@@ -48,13 +50,13 @@ pub struct Question {
 
 fn scope_name(scope: Scope, extension: &str, site: &str) -> String {
     let files = match extension {
-        "" => "files".to_owned(),
-        e => format!("{e} files"),
+        "" => t!("files").to_owned(),
+        e => t!("{e} files"),
     };
     match scope {
-        Scope::KindAndSite => format!("{files} from {site}"),
-        Scope::Site => format!("all files from {site}"),
-        Scope::KindAnywhere => format!("{files} from any site"),
+        Scope::KindAndSite => t!("{files} from {site}"),
+        Scope::Site => t!("all files from {site}"),
+        Scope::KindAnywhere => t!("{files} from any site"),
     }
 }
 
@@ -68,7 +70,7 @@ impl Question {
         };
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Automatic")
+                .placeholder(t!("Automatic"))
                 .default_value(own_name.clone())
         });
         let dir = d.to.as_ref().and_then(|t| t.dir.clone()).unwrap_or(d.dir.clone());
@@ -297,8 +299,8 @@ impl Question {
             }
             match answer {
                 Decision::Cancel if asks => {
-                    let undo = Some(("Undo", Request::Undo { id }));
-                    store.say(format!("{} canceled.", text::shown(name)), undo, cx);
+                    let undo = Some((t!("Undo"), Request::Undo { id }));
+                    store.say(t!("{} canceled.", text::shown(name)), undo, cx);
                 }
                 Decision::Download if asks => {
                     store.choose(id, cx);
@@ -333,15 +335,15 @@ impl Question {
     fn meanwhile(&self, d: &Download, cx: &gpui::App) -> String {
         if !self.asks {
             return match d.state {
-                Doing::Done => "The file is moved when you save.".into(),
-                _ => "The download continues in the background.".into(),
+                Doing::Done => t!("The file is moved when you save.").into(),
+                _ => t!("The download continues in the background.").into(),
             };
         }
         if let (Some(t), None) = (&d.torrent, &d.error) {
-            let others = "Your IP address is visible to other peers.";
+            let others = t!("Your IP address is visible to other peers.");
             return match t.known {
-                true => format!("Not started. {others}"),
-                false => format!("Fetching the file list. {others}"),
+                true => t!("Not started. {others}"),
+                false => t!("Fetching the file list. {others}"),
             };
         }
         let settings = &self.store.read(cx).state.settings;
@@ -350,14 +352,14 @@ impl Question {
         }
         if d.done == 0 {
             return match settings.fetch_while_asking {
-                0 => "The download starts after you confirm.".into(),
-                _ => "Downloading in the background.".into(),
+                0 => t!("The download starts after you confirm.").into(),
+                _ => t!("Downloading in the background.").into(),
             };
         }
         if d.total.is_some_and(|t| d.done >= t) {
-            return "Downloaded in the background. Deleted if you cancel.".into();
+            return t!("Downloaded in the background. Deleted if you cancel.").into();
         }
-        format!(
+        t!(
             "{} downloaded in the background. Deleted if you cancel.",
             text::size(d.done)
         )
@@ -378,12 +380,18 @@ impl Question {
             (name, *s == self.scope)
         });
         let (me, him) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let tick = check("always", "Don't ask again for", self.always, cx, move |on, _, cx| {
-            let _ = me.update(cx, |q, cx| {
-                q.always = on;
-                cx.notify();
-            });
-        });
+        let tick = check(
+            "always",
+            t!("Don't ask again for"),
+            self.always,
+            cx,
+            move |on, _, cx| {
+                let _ = me.update(cx, |q, cx| {
+                    q.always = on;
+                    cx.notify();
+                });
+            },
+        );
         let choices = names.collect();
         let choose = move |i: usize, _: &mut Window, cx: &mut gpui::App| {
             let _ = him.update(cx, |q, cx| {
@@ -392,7 +400,7 @@ impl Question {
             });
         };
         div()
-            .flex()
+            .row()
             .items_center()
             .gap(px(8.))
             .mt(px(16.))
@@ -400,7 +408,7 @@ impl Question {
             .child(tick.flex_none())
             .child(pick(
                 "scope",
-                "Don't ask again for",
+                t!("Don't ask again for"),
                 scope_name(self.scope, &extension, &site),
                 choices,
                 cx,
@@ -416,18 +424,18 @@ impl Question {
         let store = self.store.clone();
         Some(
             div()
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(10.))
                 .mt(px(14.))
-                .pl(px(13.))
-                .pr(px(7.))
+                .ps(px(13.))
+                .pe(px(7.))
                 .py(px(6.))
                 .rounded(px(10.))
                 .bg(l.tint(l.warn, 0.13))
-                .child(div().flex_1().says(format!("Already downloaded: {}.", day)))
+                .child(div().flex_1().says(t!("Already downloaded: {}.", day)))
                 .child(
-                    Button::new("open-same", "Open file")
+                    Button::new("open-same", t!("Open file"))
                         .height(30.)
                         .on_click(move |_, _, cx| store.update(cx, |s, cx| s.act(Act::Open, vec![id], cx))),
                 ),
@@ -440,11 +448,11 @@ impl Render for Question {
         let l = look(cx).clone();
         let torrent = self.download(cx).is_some_and(|d| d.torrent.is_some());
         let title = if self.asks && torrent {
-            "Download torrent"
+            t!("Download torrent")
         } else if self.asks {
-            "Download file"
+            t!("Download file")
         } else {
-            "Rename or move"
+            t!("Rename or move")
         };
         let Some(d) = self.download(cx).cloned() else {
             return card(title, 520., window, cx);
@@ -457,14 +465,14 @@ impl Render for Question {
         let name = text::name(&d);
         let kind = Kind::of_download(&d);
         let size = match self.files.as_ref().map(|f| f.read(cx).size()).or(d.total) {
-            Some(t) if d.about => format!("about {}", text::size(t)),
+            Some(t) if d.about => t!("about {}", text::size(t)),
             Some(t) => text::size(t),
-            None => "unknown size".into(),
+            None => t!("unknown size").into(),
         };
         let about = match &d.torrent {
-            Some(t) if !t.known => "Searching for peers…".into(),
-            Some(_) => format!("{}, {size}", kind.one(&name)),
-            None => format!("{}, {size}, from {}", kind.one(&name), text::source(&d)),
+            Some(t) if !t.known => t!("Searching for peers…").into(),
+            Some(_) => text::list([&kind.one(&name), &size]),
+            None => text::list([&kind.one(&name), &size, &t!("from {}", text::source(&d))]),
         };
         let line = l.clone();
         let decide = |answer| cx.listener(move |q: &mut Self, _: &gpui::ClickEvent, _, cx| q.answer(answer, cx));
@@ -506,7 +514,7 @@ impl Render for Question {
                     .pb(px(20.))
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .items_center()
                             .gap(px(14.))
                             .child(tile(kind.icon(), colour, 52., cx))
@@ -515,21 +523,22 @@ impl Render for Question {
                                     .flex_1()
                                     .min_w_0()
                                     .read_as(format!("{name}: {about}"))
-                                    .child(div().title(20.).line_height(px(28.)).child(title))
+                                    .child(div().title(20.).line_height(px(28.)).child(para(title)))
                                     .child(div().truncate().text_color(l.dim).child(about)),
                             ),
                     )
                     .children(self.known(cx))
-                    .child(label("Name", cx).pt(px(15.)))
-                    .child(field("Name", &self.name, window, cx))
+                    .child(label(t!("Name"), cx).pt(px(15.)))
+                    .child(field(t!("Name"), &self.name, window, cx))
                     .child(div().pt(px(15.)).child(self.folder.clone()))
                     .children(self.files.clone().map(|f| div().pt(px(15.)).child(f)))
                     .when(self.asks && !torrent, |c| c.child(self.always_row(&d, cx)))
                     .children((!others.is_empty()).then(|| {
-                        let name = match others.len() {
-                            1 => "Apply to 1 more pending download".to_owned(),
-                            n => format!("Apply to {n} more pending downloads"),
-                        };
+                        let name = n!(
+                            others.len(),
+                            "Apply to 1 more pending download",
+                            "Apply to {n} more pending downloads"
+                        );
                         let me = cx.entity().downgrade();
                         let tick = check("for-all", name, self.for_all, cx, move |on, _, cx| {
                             let _ = me.update(cx, |q, cx| {
@@ -537,16 +546,16 @@ impl Render for Question {
                                 cx.notify();
                             });
                         });
-                        div().flex().mt(px(12.)).text_color(l.dim).child(tick)
+                        div().row().mt(px(12.)).text_color(l.dim).child(tick)
                     }))
                     .children(trouble(self.trouble.as_ref(), cx))
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .gap(px(8.))
                             .mt(px(18.))
                             .child(
-                                Button::new("yes", if self.asks { "Download" } else { "Save" })
+                                Button::new("yes", if self.asks { t!("Download") } else { t!("Save") })
                                     .key()
                                     .wide(26.)
                                     .disabled(self.sent || nothing)
@@ -554,18 +563,18 @@ impl Render for Question {
                             )
                             .when(self.asks, |r| {
                                 r.child(
-                                    Button::new("later", "Download later")
+                                    Button::new("later", t!("Download later"))
                                         .disabled(self.sent || nothing)
                                         .on_click(later),
                                 )
                             })
                             .child(div().flex_1())
-                            .child(Button::new("no", "Cancel").quiet().on_click(no)),
+                            .child(Button::new("no", t!("Cancel")).quiet().on_click(no)),
                     ),
             )
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(12.))
                     .px(px(24.))
@@ -580,7 +589,7 @@ impl Render for Question {
                     .child(div().flex_1().min_w_0().says(meanwhile))
                     .when(first, |r| {
                         r.child(
-                            Button::new("when", "Settings…")
+                            Button::new("when", t!("Settings…"))
                                 .quiet()
                                 .height(24.)
                                 .on_click(to_settings),

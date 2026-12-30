@@ -8,7 +8,7 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Icon, MenuItem, ToolTip};
 
-use crate::app::{App, Event, MENU, Tell};
+use crate::app::{App, Event, Tell};
 use crate::single::Order;
 
 pub fn run(make: impl FnOnce(Tell) -> Result<Option<App>, String>) -> Result<(), String> {
@@ -72,14 +72,14 @@ impl ksni::Tray for Item {
     }
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut items = Vec::new();
-        for (i, group) in MENU.iter().enumerate() {
+        for (i, group) in crate::app::menu().iter().enumerate() {
             if i > 0 {
                 items.push(MenuItem::Separator);
             }
-            for (choice, label) in *group {
+            for (choice, label) in group.iter().copied() {
                 items.push(MenuItem::Standard(StandardItem {
-                    label: (*label).into(),
-                    activate: Box::new(|item: &mut Item, _| (item.tell)(Event::Menu(*choice))),
+                    label: label.into(),
+                    activate: Box::new(|item: &mut Item, _| (item.tell)(Event::Menu(choice))),
                     ..Default::default()
                 }));
             }
@@ -118,6 +118,10 @@ impl Tray {
 
     pub fn is_there(&self) -> bool {
         self.there.load(SeqCst)
+    }
+
+    pub fn translate(&self) {
+        self.item.update(|_| ());
     }
 
     pub fn say(&self, text: String) {

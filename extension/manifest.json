@@ -15,11 +15,11 @@
   },
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
-  "background": { "service_worker": "background.js", "scripts": ["sites.js", "background.js"] },
+  "background": { "service_worker": "background.js", "scripts": ["texts.js", "sites.js", "background.js"] },
   "permissions": ["contextMenus", "cookies", "downloads", "nativeMessaging", "scripting", "storage", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["page.js"], "run_at": "document_start", "all_frames": true },
-    { "matches": ["http://*/*", "https://*/*"], "js": ["site-page.js", "video.js"], "run_at": "document_start", "all_frames": true }
+    { "matches": ["http://*/*", "https://*/*"], "js": ["texts.js", "site-page.js", "video.js"], "run_at": "document_start", "all_frames": true }
   ]
 }

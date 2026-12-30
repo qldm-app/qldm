@@ -1,5 +1,6 @@
 //! Small progress window in the corner of the screen.
 
+use qldm_language::{n, t};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -14,6 +15,7 @@ use crate::desk::SMALL;
 use crate::kit::{self, Button, Says, one_line, tile};
 use crate::look::{self, Look, Type, look};
 use crate::places::{self, Pane, Where};
+use crate::side::Side as _;
 use crate::state::{Group, REST};
 use crate::store::{Measured, Store};
 use crate::strip::{bar, strip};
@@ -162,9 +164,9 @@ impl Capsule {
             _ => ("list", l.dim),
         };
         let words = match state {
-            Doing::Done => format!("{} completed", text::count(g.done as u64, "video", "videos")),
-            Doing::Paused => format!("Paused, {}", g.amount()),
-            _ if g.speed > 0 => format!("{}, {}", g.amount(), text::speed(g.speed)),
+            Doing::Done => n!(g.done, "1 video completed", "{n} videos completed"),
+            Doing::Paused => t!("Paused, {}", g.amount()),
+            _ if g.speed > 0 => text::list([&g.amount(), &text::speed(g.speed)]),
             _ => g.amount(),
         };
         let key = |name: &'static str| SharedString::from(format!("{name} {}", g.url));
@@ -180,9 +182,9 @@ impl Capsule {
         };
         let button = match (state, g.last_done) {
             (Doing::Done, Some(id)) => {
-                Some(Button::new(key("reveal"), "Show in folder").on_click(doing(Act::Reveal, vec![id])))
+                Some(Button::new(key("reveal"), t!("Show in folder")).on_click(doing(Act::Reveal, vec![id])))
             }
-            (Doing::Failed, _) => Some(Button::new(key("look"), "Show details").on_click(show)),
+            (Doing::Failed, _) => Some(Button::new(key("look"), t!("Show details")).on_click(show)),
             _ => None,
         };
         let pause = (!ended).then(|| {
@@ -194,7 +196,7 @@ impl Capsule {
             Button::icon_only(key("pause"), act.icon(), act.label()).on_click(doing(act, g.ids.clone()))
         });
         div()
-            .flex()
+            .row()
             .items_start()
             .gap(px(13.))
             .child(tile(picture, colour, 40., cx))
@@ -209,7 +211,7 @@ impl Capsule {
                         d.child(div().mt(px(4.)).child(bar))
                     })
                     .child(div().mt(px(if ended { 1. } else { 5. })).text_color(l.dim).child(words))
-                    .children(button.map(|b| div().flex().mt(px(9.)).child(b))),
+                    .children(button.map(|b| div().row().mt(px(9.)).child(b))),
             )
             .children(pause.map(|p| div().flex_none().self_center().child(p)))
             .into_any_element()
@@ -238,23 +240,23 @@ impl Capsule {
                 let took = d.finished_at.map(|end| (end - d.added_at) as f64).filter(|t| *t >= 1.0);
                 let folder = crate::folder::base_name(&d.dir);
                 let words = match took {
-                    Some(t) => format!("{size} in {}, to {folder}", text::duration(t)),
-                    None => format!("{size}, to {folder}"),
+                    Some(t) => t!("{size} in {}, to {folder}", text::duration(t)),
+                    None => t!("{size}, to {folder}"),
                 };
                 match crate::acts::sharing(&d) {
-                    Some(Sharing::UntilEnough | Sharing::UntilStopped) => format!("{words}. Seeding."),
+                    Some(Sharing::UntilEnough | Sharing::UntilStopped) => t!("{words}. Seeding."),
                     _ => words,
                 }
             }
             Doing::Failed => text::trouble(&d).0,
-            Doing::Paused => "Paused".into(),
-            Doing::Queued => "Queued".into(),
+            Doing::Paused => t!("Paused").into(),
+            Doing::Queued => t!("Queued").into(),
             Doing::Running => {
                 let mut parts: Vec<String> = text::percent(&d).into_iter().collect();
                 if d.speed > 0 {
                     parts.push(text::speed(d.speed));
                 }
-                parts.extend(text::left(&d).map(|t| format!("{} left", text::duration(t))));
+                parts.extend(text::left(&d).map(|t| t!("{} left", text::duration(t))));
                 if let Some(step) = text::torrent_step(&d) {
                     parts.push(step.into());
                 }
@@ -262,7 +264,7 @@ impl Capsule {
                     parts.push(if d.done > 0 {
                         text::size(d.done)
                     } else {
-                        "Connecting".into()
+                        t!("Connecting").into()
                     });
                 }
                 parts.join(", ")
@@ -273,32 +275,34 @@ impl Capsule {
             store.update(cx, |_, cx| cx.emit(Wish::Details(id)));
         };
         let ended = matches!(d.state, Doing::Done | Doing::Failed);
-        let buttons = div().flex().gap(px(8.)).mt(px(9.));
+        let buttons = div().row().gap(px(8.)).mt(px(9.));
         let buttons = match d.state {
             Doing::Done => Some(
                 buttons
                     .child(
-                        Button::new(("open", id as usize), "Open")
+                        Button::new(("open", id as usize), t!("Open"))
                             .key()
                             .on_click(act(Act::Open)),
                     )
-                    .child(Button::new(("reveal", id as usize), "Show in folder").on_click(act(Act::Reveal))),
+                    .child(Button::new(("reveal", id as usize), t!("Show in folder")).on_click(act(Act::Reveal))),
             ),
-            Doing::Failed => Some(buttons.child(Button::new(("look", id as usize), "Show details").on_click(shown))),
+            Doing::Failed => {
+                Some(buttons.child(Button::new(("look", id as usize), t!("Show details")).on_click(shown)))
+            }
             _ => None,
         };
         let pause = (!ended).then(|| {
             let (picture, say, does) = if can_pause(&d) {
-                ("pause", "Pause", Act::Pause)
+                ("pause", t!("Pause"), Act::Pause)
             } else {
-                ("play", "Resume", Act::Resume)
+                ("play", t!("Resume"), Act::Resume)
             };
             Button::icon_only(("pause", id as usize), picture, say).on_click(act(does))
         });
         let pieces = self.store.read(cx).state.pieces.get(&id);
         Some(
             div()
-                .flex()
+                .row()
                 .items_start()
                 .gap(px(13.))
                 .child(tile(picture, tint, 40., cx))
@@ -337,20 +341,20 @@ impl Render for Capsule {
                 .id(("toast", t.number))
                 .role(Role::Alert)
                 .aria_label(t.text.clone())
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(12.))
                 .child(div().flex_1().min_w_0().child(t.text))
                 .children(button)
         });
         let ruler = kit::ruler(Self::measured, cx);
-        let close = Button::icon_only("close", "close", "Hide window")
+        let close = Button::icon_only("close", "close", t!("Hide window"))
             .height(24.)
             .on_click(|_, window, _| window.remove_window());
         div()
             .id("capsule")
             .role(Role::Dialog)
-            .aria_label("Downloads")
+            .aria_label(t!("Downloads"))
             .size_full()
             .relative()
             .children(look::ground(window, cx))
@@ -369,17 +373,17 @@ impl Render for Capsule {
                     .flex()
                     .flex_col()
                     .gap(px(15.))
-                    .pl(px(16.))
+                    .ps(px(16.))
                     // Room for the close button.
-                    .pr(px(34.))
+                    .pe(px(34.))
                     .py(px(15.))
                     .children(toast)
                     .children(lanes)
                     .when(more > 0, |d| {
-                        d.child(div().text_color(l.dim).child(format!("and {more} more")))
+                        d.child(div().text_color(l.dim).child(t!("and {more} more")))
                     })
                     .child(ruler.absolute().top_0().left_0().size_full()),
             )
-            .child(div().absolute().top(px(5.)).right(px(5.)).occlude().child(close))
+            .child(div().absolute().top(px(5.)).end(px(5.)).occlude().child(close))
     }
 }

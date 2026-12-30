@@ -1,5 +1,6 @@
 //! The *Active* page.
 
+use qldm_language::{n, t};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,7 @@ use crate::current::Current;
 use crate::kit::{self, Button, Says, heading, icon, one_line, still, tile};
 use crate::look::{SIDE, Type, look};
 use crate::settings::Section;
+use crate::side::Side as _;
 use crate::stack::{Seen, Stack};
 use crate::state::{Group, Live, REST};
 use crate::store::{Measured, Store};
@@ -136,7 +138,7 @@ impl Render for Head {
             true => (18., 48., 20.),
             false => (24., 68., 25.),
         };
-        let box_ = div().absolute().left(SIDE).top(px(top)).flex().flex_col();
+        let box_ = div().absolute().start(SIDE).top(px(top)).flex().flex_col();
         let giving = state.giving();
         if running == 0 {
             let waiting = state
@@ -146,13 +148,13 @@ impl Render for Head {
                 .count();
             let (title, line) = match &state.live {
                 Live::Connecting => ("", String::new()),
-                Live::Stopped => ("Stopped", "The download service is not running.".into()),
-                Live::Trouble(why) => ("Not connected", why.clone()),
-                Live::Yes if giving > 0 => ("Seeding", format!("Uploading at {}.", text::speed(giving))),
-                Live::Yes if waiting > 0 => ("Queued", "The next download starts automatically.".into()),
+                Live::Stopped => (t!("Stopped"), t!("The download service is not running.").into()),
+                Live::Trouble(why) => (t!("Not connected"), why.clone()),
+                Live::Yes if giving > 0 => (t!("Seeding"), t!("Uploading at {}.", text::speed(giving))),
+                Live::Yes if waiting > 0 => (t!("Queued"), t!("The next download starts automatically.").into()),
                 Live::Yes => (
-                    "No active downloads",
-                    "Paste a link, or start a download in your browser.".into(),
+                    t!("No active downloads"),
+                    t!("Paste a link, or start a download in your browser.").into(),
                 ),
             };
             let said = format!("{title}. {line}");
@@ -164,8 +166,8 @@ impl Render for Head {
                 };
                 div()
                     .mt(px(12.))
-                    .flex()
-                    .child(Button::new("start", "Start").key().on_click(start))
+                    .row()
+                    .child(Button::new("start", t!("Start")).key().on_click(start))
             });
             return box_
                 .child(
@@ -179,16 +181,12 @@ impl Render for Head {
                 .children(start);
         }
         let (number, unit) = text::speed_parts(self.speed as u64);
-        let mut line = if running == 1 {
-            "1 download".into()
-        } else {
-            format!("{running} downloads")
-        };
+        let mut line = n!(running, "1 download", "{n} downloads");
         if let Some(left) = state.left() {
-            line += &format!(", about {} left", text::duration(left));
+            line = text::list([&line, &t!("about {} left", text::duration(left))]);
         }
         if giving > 0 {
-            line += &format!(", uploading {}", text::speed(giving));
+            line = text::list([&line, &t!("uploading {}", text::speed(giving))]);
         }
         let said: SharedString = format!("{number} {unit}, {line}").into();
         box_.child(
@@ -196,7 +194,7 @@ impl Render for Head {
                 .id("speed")
                 .role(Role::Status)
                 .aria_label(said)
-                .flex()
+                .row()
                 .items_end()
                 .gap(px(8.))
                 .child(div().title(big).line_height(px(big)).child(number))
@@ -440,8 +438,8 @@ impl List {
             (Row::Waiting(_), Some(d)) => {
                 let trying = d.error.is_some();
                 let when = match d.retry_at.filter(|_| trying) {
-                    Some(at) => format!("Retry {}", text::when(at, text::now())),
-                    None if trying => "Retrying".into(),
+                    Some(at) => t!("Retry {}", text::when(at, text::now())),
+                    None if trying => t!("Retrying").into(),
                     None => text::source(&d),
                 };
                 let id = d.id;
@@ -457,32 +455,32 @@ impl List {
             }
             (Row::Paused(_), Some(d)) => {
                 let part = text::percent(&d).filter(|_| d.done > 0);
-                self.plain(&d, None, part.unwrap_or_else(|| "Not started".into()), cx)
+                self.plain(&d, None, part.unwrap_or_else(|| t!("Not started").into()), cx)
             }
             (Row::Shared(_), Some(d)) => self.shared(&d, cx),
             (Row::Member(_), Some(d)) => {
-                let state = if can_pause(&d) { "Queued" } else { "Paused" };
+                let state = if can_pause(&d) { t!("Queued") } else { t!("Paused") };
                 let part = text::percent(&d)
                     .filter(|_| d.done > 0)
-                    .map(|p| format!("{state}, {p}"));
-                let line = div().size_full().pl(px(24.));
+                    .map(|p| text::list([state, &p]));
+                let line = div().size_full().ps(px(24.));
                 line.child(self.plain(&d, None, part.unwrap_or_else(|| state.into()), cx))
                     .into_any_element()
             }
-            (Row::Lists, _) => heading("Playlists", None, cx).into_any_element(),
+            (Row::Lists, _) => heading(t!("Playlists"), None, cx).into_any_element(),
             (Row::Group(url), _) => {
                 let group = self.groups.iter().find(|g| g.url == **url)?.clone();
                 self.group(&group, cx)
             }
             (Row::Sharing, _) => {
                 let limit = match state.settings.upload_limit {
-                    0 => "none".into(),
+                    0 => t!("none").into(),
                     limit => crate::small::limit_name(limit),
                 };
                 let to_settings = |s: &mut Store, cx: &mut Context<Store>| s.go_to(Section::Torrents, cx);
-                let label = format!("Upload limit: {limit}");
+                let label = t!("Upload limit: {limit}");
                 heading(
-                    "Seeding",
+                    t!("Seeding"),
                     Some(link("upload-limit", label, handle, to_settings, cx)),
                     cx,
                 )
@@ -492,13 +490,13 @@ impl List {
             (Row::Running, _) => {
                 let limit = state.settings.rate_limit;
                 let limit = if limit == 0 {
-                    "none".into()
+                    t!("none").into()
                 } else {
                     text::speed(limit.into())
                 };
-                let label = format!("Speed limit: {limit}");
+                let label = t!("Speed limit: {limit}");
                 heading(
-                    "Downloading",
+                    t!("Downloading"),
                     Some(link(
                         "limit",
                         label,
@@ -514,16 +512,16 @@ impl List {
                 .into_any_element()
             }
             (Row::Next, _) => {
-                let label = format!("Max. {} active", state.settings.max_active);
-                heading("Queue", Some(div().child(label).into_any_element()), cx).into_any_element()
+                let label = t!("Max. {} active", state.settings.max_active);
+                heading(t!("Queue"), Some(div().child(label).into_any_element()), cx).into_any_element()
             }
             (Row::PausedOnes, _) => {
                 let ids: Vec<i64> = state.now(0).paused;
                 heading(
-                    "Paused",
+                    t!("Paused"),
                     Some(link(
                         "resume",
-                        "Resume all".into(),
+                        t!("Resume all").into(),
                         handle,
                         move |s, cx| {
                             s.tell(Request::Resume(qldm_ipc::Which::Ids(ids.clone())), cx);
@@ -535,10 +533,14 @@ impl List {
                 .into_any_element()
             }
             (Row::Finished(today), _) => {
-                let label = if *today { "Completed today" } else { "Completed earlier" };
+                let label = if *today {
+                    t!("Completed today")
+                } else {
+                    t!("Completed earlier")
+                };
                 let to_library = |s: &mut Store, cx: &mut Context<Store>| s.go(crate::store::Page::Library, cx);
                 let first = *today || self.rows.place(&Row::Finished(true)).is_none();
-                let by_type = first.then(|| link("library", "View by type".into(), handle, to_library, cx));
+                let by_type = first.then(|| link("library", t!("View by type").into(), handle, to_library, cx));
                 heading(label, by_type, cx).into_any_element()
             }
             _ => div().into_any_element(),
@@ -585,17 +587,18 @@ impl List {
         let pieces = store.state.pieces.get(&id).cloned();
         let name = text::name(d);
         let amount = match (d.total, d.done) {
-            _ if d.moving => "moving file".into(),
+            _ if d.moving => t!("moving file").into(),
             _ if text::torrent_step(d).is_some() => text::torrent_step(d).unwrap_or_default().into(),
-            _ if d.step == Some(Step::Looking) => "reading page".into(),
-            _ if d.step == Some(Step::Joining) => "merging".into(),
-            (Some(total), done) => format!("{}{}", if d.about { "about " } else { "" }, text::part_of(done, total)),
-            (None, 0) => "connecting".into(),
+            _ if d.step == Some(Step::Looking) => t!("reading page").into(),
+            _ if d.step == Some(Step::Joining) => t!("merging").into(),
+            (Some(total), done) if d.about => t!("about {}", text::part_of(done, total)),
+            (Some(total), done) => text::part_of(done, total),
+            (None, 0) => t!("connecting").into(),
             (None, done) => text::size(done),
         };
         let (number, unit) = text::speed_parts(d.speed);
         let left = match text::left(d) {
-            Some(left) => format!("{} left", text::duration(left)),
+            Some(left) => t!("{} left", text::duration(left)),
             None => String::new(),
         };
         let said = format!("{name}, {amount}, {number} {unit} {left}");
@@ -603,13 +606,13 @@ impl List {
         let handle = self.store.clone();
         let more = {
             let store = handle.clone();
-            Button::icon_only(("more", id as usize), "more", "More")
+            Button::icon_only(("more", id as usize), "more", t!("More"))
                 .height(28.)
                 .on_click(move |e, _, cx| {
                     store.update(cx, |s, cx| s.menu(id, e.position(), cx));
                 })
         };
-        let pause = Button::icon_only(("pause", id as usize), "pause", "Pause")
+        let pause = Button::icon_only(("pause", id as usize), "pause", t!("Pause"))
             .height(28.)
             .disabled(!can_pause(d));
         let buttons = div()
@@ -617,8 +620,8 @@ impl List {
             .right_0()
             .top(px(-5.))
             .h(px(30.))
-            .pl(px(14.))
-            .flex()
+            .ps(px(14.))
+            .row()
             .items_center()
             .gap(px(4.))
             .opacity(0.)
@@ -628,7 +631,7 @@ impl List {
             .child(more);
         let strip = strip(d, pieces.as_ref(), colour, l.track, l.ink, bar);
         self.frame(d, said, cx)
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .child(tile(Kind::of_download(d).icon(), colour, side, cx))
@@ -642,7 +645,7 @@ impl List {
                     .child(
                         div()
                             .relative()
-                            .flex()
+                            .row()
                             .items_center()
                             .justify_between()
                             .gap(px(16.))
@@ -653,7 +656,7 @@ impl List {
                                     .group_hover("row", |s| s.opacity(0.))
                                     .text_color(l.dim)
                                     .whitespace_nowrap()
-                                    .child(format!("{source}, {amount}")),
+                                    .child(text::list([&source, &amount])),
                             )
                             .child(buttons),
                     )
@@ -669,7 +672,7 @@ impl List {
                     .gap(px(1.))
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .items_baseline()
                             .gap(px(4.))
                             .child(div().title(big).line_height(px(row)).child(number))
@@ -717,15 +720,15 @@ impl List {
         };
         let unfold_too = unfold.clone();
         let (arrow, label) = match is_open {
-            true => ("up", "Hide videos"),
-            false => ("down", "Show videos"),
+            true => ("up", t!("Hide videos")),
+            false => ("down", t!("Show videos")),
         };
         let button = |key: &'static str, icon, label| Button::icon_only((key, first), icon, label).height(28.);
         let folder = g.last_done.map(|id| {
             button("group-folder", Act::Reveal.icon(), Act::Reveal.label()).on_click(doing(Act::Reveal, vec![id]))
         });
         let buttons = div()
-            .flex()
+            .row()
             .flex_none()
             .gap(px(2.))
             .children(folder)
@@ -733,8 +736,8 @@ impl List {
             .child(button("group-open", arrow, label).on_click(move |_, _, cx| unfold(cx)));
         let (number, unit) = match (g.running, active) {
             (1.., _) => text::speed_parts(g.speed),
-            (0, true) => ("Queued".into(), "".into()),
-            (0, false) => ("Paused".into(), "".into()),
+            (0, true) => (t!("Queued").into(), "".into()),
+            (0, false) => (t!("Paused").into(), "".into()),
         };
         let colour = if g.running > 0 { l.key } else { l.dim };
         let percent = format!("{:.0} %", (g.progress * 100.).floor());
@@ -768,7 +771,7 @@ impl List {
                     cx.emit(crate::acts::Wish::Menu(e.position, menu_ids.clone()));
                 });
             })
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .child(tile("list", colour, side, cx))
@@ -781,7 +784,7 @@ impl List {
                     .gap(px(gap))
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .items_center()
                             .gap(px(16.))
                             .child(one_line(text::shown(&g.title)).name().flex_1())
@@ -806,7 +809,7 @@ impl List {
                     .child(match g.running {
                         0 => div().line_height(px(row)).child(number),
                         _ => div()
-                            .flex()
+                            .row()
                             .items_baseline()
                             .gap(px(4.))
                             .child(div().title(big).line_height(px(row)).child(number))
@@ -834,7 +837,7 @@ impl List {
         let said = [&*name, &*middle, &*size].map(str::to_owned);
         let said: Vec<String> = said.into_iter().filter(|s| !s.is_empty()).collect();
         self.frame(d, said.join(", "), cx)
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .when_some(front, |f, i| f.child(icon(i, 16., l.faint)))
@@ -851,7 +854,7 @@ impl List {
                     .child(go),
             )
             .child(div().flex_none().text_color(l.dim).whitespace_nowrap().child(middle))
-            .child(div().flex_none().w(px(104.)).text_right().text_color(l.dim).child(size))
+            .child(div().flex_none().w(px(104.)).text_end().text_color(l.dim).child(size))
             .into_any_element()
     }
 
@@ -870,7 +873,7 @@ impl List {
                 .on_click(doing(&self.store, act, d.id))
         };
         let buttons = div()
-            .flex()
+            .row()
             .gap(px(2.))
             .opacity(if chosen { 1. } else { 0. })
             .group_hover("row", |s| s.opacity(1.))
@@ -880,7 +883,7 @@ impl List {
         let said = [&*name, &*amount, &*speed].map(str::to_owned);
         let said: Vec<String> = said.into_iter().filter(|s| !s.is_empty()).collect();
         self.frame(d, said.join(", "), cx)
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .text_color(l.dim)
@@ -892,7 +895,7 @@ impl List {
                 div()
                     .flex_none()
                     .w(px(104.))
-                    .text_right()
+                    .text_end()
                     .whitespace_nowrap()
                     .text_color(l.ink)
                     .child(speed),
@@ -907,9 +910,9 @@ impl List {
         let time = text::when(d.finished_at.unwrap_or(d.added_at), text::now());
         let page = text::is_page(d);
         let middle = if gone {
-            "Moved or deleted".into()
+            t!("Moved or deleted").into()
         } else if page {
-            "Web page instead of file".into()
+            t!("Web page instead of file").into()
         } else {
             text::size(d.done)
         };
@@ -920,7 +923,7 @@ impl List {
                 .on_click(doing(&self.store, act, d.id))
         };
         let buttons = div()
-            .flex()
+            .row()
             .gap(px(2.))
             .opacity(if chosen { 1. } else { 0. })
             .group_hover("row", |s| s.opacity(1.));
@@ -928,7 +931,7 @@ impl List {
             b.child(open(Act::Open, "open")).child(open(Act::Reveal, "reveal"))
         });
         self.frame(d, format!("{name}, {middle}, {time}"), cx)
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .text_color(l.dim)
@@ -940,14 +943,7 @@ impl List {
             .child(one_line(text::shown(&name)).flex_1())
             .child(buttons)
             .child(div().flex_none().whitespace_nowrap().child(middle))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(104.))
-                    .text_right()
-                    .whitespace_nowrap()
-                    .child(time),
-            )
+            .child(div().flex_none().w(px(104.)).text_end().whitespace_nowrap().child(time))
             .into_any_element()
     }
 }
@@ -968,7 +964,7 @@ fn link(
         .tab_index(0)
         .cursor_pointer()
         .px(px(6.))
-        .mr(px(-6.))
+        .me(px(-6.))
         .rounded(px(6.))
         .hover(move |s| s.text_color(ink))
         .focus_visible(move |s| s.text_color(ink).underline())
@@ -983,12 +979,16 @@ fn need(d: &Download, store: &Entity<Store>, cx: &App) -> AnyElement {
     let name = text::name(d);
     let key = |k: &'static str| (k, id as usize);
     let (words, buttons) = if d.asks {
-        let size = d.total.map(|t| format!("{}, ", text::size(t))).unwrap_or_default();
+        let size = d.total.map(text::size).unwrap_or_default();
         let from = match &d.torrent {
-            Some(_) => "torrent".into(),
-            None => format!("from {}", text::host(&d.url)),
+            Some(_) => t!("Torrent").into(),
+            None => t!("from {}", text::host(&d.url)),
         };
-        let words = format!("Waiting for confirmation. {size}{from}, to {}.", d.dir.display());
+        let words = t!(
+            "Waiting for confirmation. {}, to {}.",
+            text::list([&size, &from]),
+            text::shown(&d.dir.display().to_string())
+        );
         let answer = |answer: Decision| {
             let store = store.clone();
             let place = Destination::default();
@@ -1002,8 +1002,8 @@ fn need(d: &Download, store: &Entity<Store>, cx: &App) -> AnyElement {
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| store.update(cx, |s, cx| s.tell(request.clone(), cx))
         };
         let buttons = vec![
-            Button::new(key("yes"), "Download").on_click(answer(Decision::Download)),
-            Button::new(key("choose"), "Options…")
+            Button::new(key("yes"), t!("Download")).on_click(answer(Decision::Download)),
+            Button::new(key("choose"), t!("Options…"))
                 .quiet()
                 .on_click(doing(store, Act::Decide, id)),
         ];
@@ -1012,12 +1012,12 @@ fn need(d: &Download, store: &Entity<Store>, cx: &App) -> AnyElement {
         let (words, remedy) = text::trouble(d);
         let button = match remedy {
             Remedy::Page if page_of(d).is_some() => {
-                Button::new(key("page"), "Open page").on_click(doing(store, Act::Page, id))
+                Button::new(key("page"), t!("Open page")).on_click(doing(store, Act::Page, id))
             }
-            Remedy::Page => Button::new(key("link"), "Update link…").on_click(doing(store, Act::Readdress, id)),
-            Remedy::Folder => Button::new(key("folder"), "Change folder…").on_click(doing(store, Act::Settle, id)),
-            Remedy::SignIn => Button::new(key("sign-in"), "Sign in…").on_click(doing(store, Act::SignIn, id)),
-            Remedy::Retry => Button::new(key("again"), "Retry").on_click(doing(store, Act::Resume, id)),
+            Remedy::Page => Button::new(key("link"), t!("Update link…")).on_click(doing(store, Act::Readdress, id)),
+            Remedy::Folder => Button::new(key("folder"), t!("Change folder…")).on_click(doing(store, Act::Settle, id)),
+            Remedy::SignIn => Button::new(key("sign-in"), t!("Sign in…")).on_click(doing(store, Act::SignIn, id)),
+            Remedy::Retry => Button::new(key("again"), t!("Retry")).on_click(doing(store, Act::Resume, id)),
         };
         (words, vec![button])
     };
@@ -1029,7 +1029,7 @@ fn need(d: &Download, store: &Entity<Store>, cx: &App) -> AnyElement {
         .aria_label(format!("{name}. {words}"))
         .size_full()
         .px(px(14.))
-        .flex()
+        .row()
         .items_center()
         .gap(px(14.))
         .rounded(l.round(12.))
@@ -1085,8 +1085,8 @@ impl Render for List {
                 rows.push(
                     div()
                         .absolute()
-                        .left(side)
-                        .right(side)
+                        .start(side)
+                        .end(side)
                         .top(px(seen.top))
                         .h(px(seen.height))
                         .opacity(seen.there)
@@ -1098,7 +1098,7 @@ impl Render for List {
         let list = div()
             .id("now-list")
             .role(Role::List)
-            .aria_label("Downloads")
+            .aria_label(t!("Downloads"))
             .key_context("Downloads")
             .track_focus(&self.focus)
             .size_full()

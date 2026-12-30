@@ -22,6 +22,8 @@ If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the W
 | `crates/sockets` | Sockets of `librqbit` with network adapter selection on Windows |
 | `crates/daemon` | Background service (`qldmd`): queue, database, updates |
 | `crates/ipc` | IPC protocol and client |
+| `crates/language`, `crates/language-macro` | Translations: the macros `t!` and `n!` |
+| `languages` | One file per language: English text → translation |
 | `crates/window` | User interface (`qldm-window`) |
 | `crates/desktop` | Tray icon and notifications (`qldm-desktop`) |
 | `crates/system` | Integration into Windows and Linux (`src/linux`) |
@@ -85,6 +87,12 @@ QLDM_COMPONENTS=<folder> cargo test -p qldm-video --test real -- --ignored
 ```
 
 Torrent tests do not access the network. `QLDM_TORRENT_PEERS` restricts the service to the given local peers.
+
+## Translations
+
+`languages/<code>.json` maps the English texts to the translations. Texts with a number are lists, one entry per plural form. Text after `|` in a key is a note
+for the translator. `node tools/languages.mjs` sorts the files, checks the placeholders and writes the texts of the browser extension;
+`node tools/languages.mjs --missing <code>` lists the missing texts.
 
 ## Pull requests
 

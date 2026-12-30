@@ -9,30 +9,31 @@
     <header>
       <img src="icons/32.png" alt="" width="24" height="24">
       <h1 id="name"></h1>
-      <p id="state" role="status">Connecting…</p>
+      <p id="state" role="status" data-t>Connecting…</p>
     </header>
     <section id="videos" hidden>
-      <button id="look">Find videos on this page</button>
-      <ul id="found" aria-label="Played on this page"></ul>
+      <button id="look" data-t>Find videos on this page</button>
+      <ul id="found" data-label="Played on this page"></ul>
       <p id="video-error" class="hint bad" role="alert" hidden></p>
-      <label><input type="checkbox" id="button"> Show download button on videos</label>
-      <label id="button-site-row" hidden><input type="checkbox" id="button-site"> <span>Show on <b id="button-site-name"></b></span></label>
+      <label data-t><input type="checkbox" id="button"> Show download button on videos</label>
+      <label id="button-site-row" hidden><input type="checkbox" id="button-site"> <span><span data-t>Show on this site:</span> <b id="button-site-name"></b></span></label>
     </section>
-    <section id="running" aria-label="Running downloads" hidden></section>
+    <section id="running" data-label="Active downloads" hidden></section>
     <section>
-      <label><input type="checkbox" id="enabled"> Capture browser downloads</label>
-      <label id="site-row" hidden><input type="checkbox" id="site"> <span>Capture on <b id="site-name"></b></span></label>
-      <label>Minimum file size <input type="number" id="min" min="0" step="0.5"> MB</label>
+      <label data-t><input type="checkbox" id="enabled"> Capture browser downloads</label>
+      <label id="site-row" hidden><input type="checkbox" id="site"> <span><span data-t>Capture on this site:</span> <b id="site-name"></b></span></label>
+      <label><span data-t>Minimum file size</span> <input type="number" id="min" min="0" step="0.5"> MB</label>
       <details>
-        <summary>Excluded sites</summary>
-        <textarea id="excluded" rows="4" aria-label="Excluded sites, one on each line" placeholder="example.com"></textarea>
+        <summary data-t>Excluded sites</summary>
+        <textarea id="excluded" rows="4" data-label="Excluded sites, one on each line" placeholder="example.com"></textarea>
       </details>
-      <p class="hint">Hold Alt while clicking a link to download it with the browser.</p>
+      <p class="hint" data-t>Hold Alt while clicking a link to download it with the browser.</p>
     </section>
     <section>
-      <h2>Recent activity</h2>
+      <h2 data-t>Recent activity</h2>
       <ul id="log"></ul>
     </section>
+    <script src="texts.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -1,5 +1,6 @@
 //! The list of downloads as the window shows it.
 
+use qldm_language::t;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use qldm_ipc::{Changes, Download, Piece, Release, Settings, State as Doing};
@@ -81,11 +82,11 @@ impl Group {
 
     /// Such as `4 of 6 completed, 1 failed`.
     pub fn amount(&self) -> String {
-        let failed = match self.failed {
-            0 => String::new(),
-            n => format!(", {n} failed"),
-        };
-        format!("{} of {} completed{failed}", self.done, self.all())
+        let done = t!("{} of {} completed", self.done, self.all());
+        match self.failed {
+            0 => done,
+            n => crate::text::list([&done, &t!("{n} failed")]),
+        }
     }
 }
 

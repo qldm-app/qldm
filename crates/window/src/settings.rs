@@ -1,5 +1,6 @@
 //! The *Settings* page.
 
+use qldm_language::{n, t};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -20,8 +21,9 @@ use qldm_system::prefs::{After, Prefs, Theme};
 use serde_json::{Value, json};
 
 use crate::combo::{self, combo, count};
-use crate::kit::{self, Button, Says, chip, field, icon, option, pick, switch};
+use crate::kit::{self, Button, Says, chip, field, icon, option, para, pick, switch};
 use crate::look::{self, Type, look};
+use crate::side::Side as _;
 use crate::small::limit_name;
 use crate::store::{Page, Store};
 use crate::system::Document;
@@ -41,18 +43,20 @@ pub enum Section {
     About,
 }
 
-const SECTIONS: [(Section, &str, &str); 10] = [
-    (Section::Downloads, "General", "settings"),
-    (Section::Asking, "Confirmation", "ask"),
-    (Section::Storage, "Storage", "disk"),
-    (Section::Network, "Network", "net"),
-    (Section::Videos, "Videos", "film"),
-    (Section::Torrents, "Torrents", "share"),
-    (Section::Browsers, "Browsers", "prog"),
-    (Section::Appearance, "Appearance", "eye"),
-    (Section::Notifications, "Notifications", "bell"),
-    (Section::About, "About", "info"),
-];
+fn sections() -> [(Section, &'static str, &'static str); 10] {
+    [
+        (Section::Downloads, t!("General"), "settings"),
+        (Section::Asking, t!("Confirmation"), "ask"),
+        (Section::Storage, t!("Storage"), "disk"),
+        (Section::Network, t!("Network"), "net"),
+        (Section::Videos, t!("Videos"), "film"),
+        (Section::Torrents, t!("Torrents"), "share"),
+        (Section::Browsers, t!("Browsers"), "prog"),
+        (Section::Appearance, t!("Appearance"), "eye"),
+        (Section::Notifications, t!("Notifications"), "bell"),
+        (Section::About, t!("About"), "info"),
+    ]
+}
 
 type Change = Box<dyn FnOnce(&mut Vec<Category>)>;
 
@@ -96,7 +100,7 @@ fn line(
         format!("{title}. {text}").into()
     };
     div()
-        .flex()
+        .row()
         .items_center()
         .gap(px(20.))
         .max_w(px(WIDE))
@@ -109,8 +113,8 @@ fn line(
                 .flex_1()
                 .min_w_0()
                 .read_as(said)
-                .child(div().text_size(px(14.)).strong().child(title))
-                .when(!text.is_empty(), |d| d.child(div().text_color(l.dim).child(text))),
+                .child(div().text_size(px(14.)).strong().child(para(title)))
+                .when(!text.is_empty(), |d| d.child(div().text_color(l.dim).child(para(text)))),
         )
         .child(div().flex_none().child(control))
         .into_any_element()
@@ -160,13 +164,13 @@ fn report(store: &Store) -> String {
     errors.sort();
     errors.dedup();
     let mut lines = vec![
-        format!(
+        t!(
             "QLDM {} on {} {}",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH
         ),
-        format!(
+        t!(
             "Downloads: {} running, {} queued, {} paused, {} failed, {} completed",
             count(qldm_ipc::State::Running),
             count(qldm_ipc::State::Queued),
@@ -174,19 +178,18 @@ fn report(store: &Store) -> String {
             count(qldm_ipc::State::Failed),
             count(qldm_ipc::State::Done)
         ),
-        format!(
+        t!(
             "Active {}, connections {}, per server {}, limit {}, temp folder {:?}, confirmation {:?}",
-            s.max_active, s.connections, s.connections_per_host, s.rate_limit, s.work, s.ask
+            s.max_active,
+            s.connections,
+            s.connections_per_host,
+            s.rate_limit,
+            s.work,
+            s.ask
         ),
     ];
     let harmless = |e: &&str| !e.contains(['/', '\\']);
-    lines.extend(
-        errors
-            .into_iter()
-            .filter(harmless)
-            .take(10)
-            .map(|e| format!("Error: {e}")),
-    );
+    lines.extend(errors.into_iter().filter(harmless).take(10).map(|e| t!("Error: {e}")));
     lines.join("\n")
 }
 
@@ -431,7 +434,7 @@ impl SettingsPage {
             this.folder(cx, |this, dir, cx| this.change("download_dir", json!(dir), cx));
         });
         let me = cx.entity();
-        let at_start = text::by_system("Start with Windows", "Start at login");
+        let at_start = text::by_system(t!("Start with Windows"), t!("Start at login"));
         let start = switch("autostart", at_start, self.autostart, cx, move |on, _, cx| {
             me.update(cx, |this, cx| {
                 this.autostart = on;
@@ -440,39 +443,50 @@ impl SettingsPage {
                 cx.notify();
             });
         });
-        let folder = Button::new("download-dir", "Change…").height(30.).on_click(change);
+        let folder = Button::new("download-dir", t!("Change…")).height(30.).on_click(change);
+        let language = self.language(cx);
         let mut all = vec![
-            line("Default folder", text::shown(&usual.display().to_string()), folder, cx),
+            language,
+            line(
+                t!("Default folder"),
+                text::shown(&usual.display().to_string()),
+                folder,
+                cx,
+            ),
             self.number(
                 "max_active",
-                "Maximum active downloads",
-                "Further downloads are queued. Browser downloads start immediately.",
+                t!("Maximum active downloads"),
+                t!("Further downloads are queued. Browser downloads start immediately."),
                 (s.max_active, &[1, 2, 3, 4, 5, 8, 10, 20]),
                 (|n| n.to_string(), count(1..=50, "1")),
                 cx,
             ),
             line(
                 at_start,
-                "Starts minimized to the tray and resumes unfinished downloads.",
+                t!("Starts minimized to the tray and resumes unfinished downloads."),
                 start,
                 cx,
             ),
             self.wish(
-                "Keep running when the window is closed",
-                "Quit from the tray icon. When off, closing the window pauses all downloads.",
+                t!("Keep running when the window is closed"),
+                t!("Quit from the tray icon. When off, closing the window pauses all downloads."),
                 prefs.close_to_tray,
                 |p, on| p.close_to_tray = on,
                 cx,
             ),
         ];
         let (set, categories) = (self.set("categories"), usual_categories(&usual));
-        let sort = switch("sort", "Categories", !s.categories.is_empty(), cx, move |on, _, cx| {
-            set(if on { json!(categories) } else { json!([]) }, cx)
-        });
-        all.push(group("Categories", cx));
+        let sort = switch(
+            "sort",
+            t!("Categories"),
+            !s.categories.is_empty(),
+            cx,
+            move |on, _, cx| set(if on { json!(categories) } else { json!([]) }, cx),
+        );
+        all.push(group(t!("Categories"), cx));
         all.push(line(
-            "Save files to category folders",
-            "The folder can be changed for each download.",
+            t!("Save files to category folders"),
+            t!("The folder can be changed for each download."),
             sort,
             cx,
         ));
@@ -484,18 +498,18 @@ impl SettingsPage {
             let add = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| {
                 let mut all = this.store.read(cx).state.settings.categories.clone();
                 all.push(Category {
-                    name: "New".into(),
+                    name: t!("New").into(),
                     dir: dir.clone(),
                     extensions: Vec::new(),
                 });
                 this.change("categories", json!(all), cx);
                 this.edit(all.len() - 1, window, cx);
             });
-            let add = Button::new("add-type", "Add category")
+            let add = Button::new("add-type", t!("Add category"))
                 .icon("add")
                 .quiet()
                 .on_click(add);
-            all.push(div().pt(px(6.)).flex().child(add).into_any_element());
+            all.push(div().pt(px(6.)).row().child(add).into_any_element());
         }
         all
     }
@@ -526,7 +540,7 @@ impl SettingsPage {
             }
         };
         let row = div()
-            .flex()
+            .row()
             .items_center()
             .gap(px(12.))
             .max_w(px(WIDE))
@@ -545,9 +559,9 @@ impl SettingsPage {
                 cx.notify();
             });
             return row
-                .child(field("Category name", name, window, cx).w(px(180.)).flex_none())
-                .child(field("File extensions", ends, window, cx).flex_1().min_w_0())
-                .child(Button::new("save-type", "Save").key().on_click(save))
+                .child(field(t!("Category name"), name, window, cx).w(px(180.)).flex_none())
+                .child(field(t!("File extensions"), ends, window, cx).flex_1().min_w_0())
+                .child(Button::new("save-type", t!("Save")).key().on_click(save))
                 .into_any_element();
         }
         let edit = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| this.edit(i, window, cx));
@@ -585,12 +599,12 @@ impl SettingsPage {
             ),
         )
         .child(
-            Button::icon_only(("type-edit", i), "edit", "Edit category")
+            Button::icon_only(("type-edit", i), "edit", t!("Edit category"))
                 .height(30.)
                 .on_click(edit),
         )
         .child(
-            Button::icon_only(("type-remove", i), "close", "Remove category")
+            Button::icon_only(("type-remove", i), "close", t!("Remove category"))
                 .height(30.)
                 .on_click(remove),
         )
@@ -609,23 +623,23 @@ impl SettingsPage {
         let mut all = vec![
             when(
                 Ask::Always,
-                "Always",
-                "Confirm the name and folder of every browser download.",
+                t!("Always"),
+                t!("Confirm the name and folder of every browser download."),
             ),
             when(
                 Ask::New,
-                "New sites and file types only",
-                "Known combinations are saved to the previously selected folder.",
+                t!("New sites and file types only"),
+                t!("Known combinations are saved to the previously selected folder."),
             ),
             when(
                 Ask::Large,
-                "Large files only",
-                "Smaller files are saved to the default folder.",
+                t!("Large files only"),
+                t!("Smaller files are saved to the default folder."),
             ),
             when(
                 Ask::Never,
-                "Never",
-                "All files are saved to the default or category folder.",
+                t!("Never"),
+                t!("All files are saved to the default or category folder."),
             ),
             div().h(px(14.)).into_any_element(),
         ];
@@ -633,15 +647,15 @@ impl SettingsPage {
             let set = self.set("ask_above");
             let pick = combo(
                 "ask_above",
-                "Size threshold",
+                t!("Size threshold"),
                 (s.ask_above, &[MB, 10 * MB, 50 * MB, 100 * MB, 500 * MB, 1024 * MB]),
                 text::size,
                 combo::size,
                 move |v, cx| set(json!(v), cx),
             );
             all.push(line(
-                "Size threshold",
-                "Files of unknown size also require confirmation.",
+                t!("Size threshold"),
+                t!("Files of unknown size also require confirmation."),
                 pick,
                 cx,
             ));
@@ -649,64 +663,71 @@ impl SettingsPage {
         let set = self.set("fetch_while_asking");
         let fetch = switch(
             "fetch",
-            "Download while waiting for confirmation",
+            t!("Download while waiting for confirmation"),
             s.fetch_while_asking > 0,
             cx,
             move |on, _, cx| set(json!(if on { 256 * MB } else { 0 }), cx),
         );
         all.push(line(
-            "Download while waiting for confirmation",
-            "Keeps one-time links from expiring. Pauses at 256 MB until you confirm.",
+            t!("Download while waiting for confirmation"),
+            t!("Keeps one-time links from expiring. Pauses at 256 MB until you confirm."),
             fetch,
             cx,
         ));
         let store = self.store.clone();
         let afters = [
-            (After::Progress, "Progress window"),
-            (After::Nothing, "Nothing"),
-            (After::Main, "Main window"),
+            (After::Progress, t!("Progress window")),
+            (After::Nothing, t!("Nothing")),
+            (After::Main, t!("Main window")),
         ];
         let name = |a: After| afters.iter().find(|(b, _)| *b == a).map_or("", |(_, n)| n);
         let choices = afters.iter().map(|(a, n)| ((*n).into(), *a == prefs.after)).collect();
         let after = pick(
             "after",
-            "After confirming",
+            t!("After confirming"),
             name(prefs.after),
             choices,
             cx,
             move |i, _, cx| store.update(cx, |s, cx| s.prefer(|p| p.after = afters[i].0, cx)),
         );
-        all.push(line("After confirming", "", after, cx));
+        all.push(line(t!("After confirming"), "", after, cx));
         let store = self.store.clone();
-        let ends = ["Completion window", "System notification", "Nothing"];
+        let ends = [t!("Completion window"), t!("System notification"), t!("Nothing")];
         let now = match (prefs.notify_finished, prefs.finished_card) {
             (false, _) => 2,
             (_, true) => 0,
             _ => 1,
         };
         let choices = ends.iter().enumerate().map(|(i, n)| ((*n).into(), i == now)).collect();
-        let done = pick("finished", "When completed", ends[now], choices, cx, move |i, _, cx| {
-            store.update(cx, |s, cx| {
-                s.prefer(|p| (p.notify_finished, p.finished_card) = (i != 2, i == 0), cx)
-            })
-        });
-        all.push(line("When completed", "", done, cx));
-        all.push(group("Exceptions", cx));
+        let done = pick(
+            "finished",
+            t!("When completed"),
+            ends[now],
+            choices,
+            cx,
+            move |i, _, cx| {
+                store.update(cx, |s, cx| {
+                    s.prefer(|p| (p.notify_finished, p.finished_card) = (i != 2, i == 0), cx)
+                })
+            },
+        );
+        all.push(line(t!("When completed"), "", done, cx));
+        all.push(group(t!("Exceptions"), cx));
         if s.ask_except.is_empty() {
             all.push(words(
-                "Select “Don't ask again for” when confirming a download to add an exception.",
+                t!("Select “Don't ask again for” when confirming a download to add an exception."),
                 cx,
             ));
         }
         for (i, e) in s.ask_except.iter().enumerate() {
             let files = match &e.extension {
-                Some(end) => format!("{end} files"),
-                None => "All files".into(),
+                Some(end) => t!("{end} files"),
+                None => t!("All files").into(),
             };
-            let from = e.site.as_ref().map_or("any site".into(), |s| text::shown(s));
+            let from = e.site.as_ref().map_or(t!("any site").into(), |s| text::shown(s));
             let to = match &e.dir {
-                Some(d) => format!("Save to {}", text::shown(&d.display().to_string())),
-                None => "Save to the default folder".into(),
+                Some(d) => t!("Save to {}", text::shown(&d.display().to_string())),
+                None => t!("Save to the default folder").into(),
             };
             let remove = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
                 let mut all = this.store.read(cx).state.settings.ask_except.clone();
@@ -715,8 +736,8 @@ impl SettingsPage {
                     this.change("ask_except", json!(all), cx);
                 }
             });
-            let remove = Button::new(("except", i), "Remove").height(30.).on_click(remove);
-            all.push(line(format!("{files} from {from}"), to, remove, cx));
+            let remove = Button::new(("except", i), t!("Remove")).height(30.).on_click(remove);
+            all.push(line(t!("{files} from {from}"), to, remove, cx));
         }
         all
     }
@@ -758,14 +779,10 @@ impl SettingsPage {
                     .rounded(l.round(12.))
                     .rim(&l)
                     .bg(l.up)
+                    .child(div().strong().child(t!("Drive {}", name.trim_end_matches(['\\', '/']))))
                     .child(
                         div()
-                            .strong()
-                            .child(format!("Drive {}", name.trim_end_matches(['\\', '/']))),
-                    )
-                    .child(
-                        div()
-                            .flex()
+                            .row()
                             .gap(px(2.))
                             .h(px(9.))
                             .mt(px(10.))
@@ -775,7 +792,7 @@ impl SettingsPage {
                             .when(busy > 0., |d| d.child(bar(busy, l.colours[0])))
                             .child(div().h_full().flex_1().rounded(px(2.5)).bg(l.track)),
                     )
-                    .child(div().text_color(l.dim).child(format!(
+                    .child(div().text_color(l.dim).child(t!(
                         "{} in use, {} free",
                         text::size(work),
                         text::size(room.free)
@@ -798,7 +815,7 @@ impl SettingsPage {
         };
         let mut all = vec![
             div()
-                .flex()
+                .row()
                 .flex_wrap()
                 .gap(px(14.))
                 .max_w(px(WIDE))
@@ -807,54 +824,53 @@ impl SettingsPage {
                 .into_any_element(),
             place(
                 WorkPlace::SameDrive,
-                "Same drive as the destination",
-                "Completed files are moved instantly, without copying.",
+                t!("Same drive as the destination"),
+                t!("Completed files are moved instantly, without copying."),
             ),
             place(
                 WorkPlace::OneFolder,
-                "Custom folder",
-                "Files for other drives are copied on completion and temporarily need twice the space.",
+                t!("Custom folder"),
+                t!("Files for other drives are copied on completion and temporarily need twice the space."),
             ),
             place(
                 WorkPlace::Destination,
-                "Destination folder",
-                "Uses a hidden subfolder of the destination.",
+                t!("Destination folder"),
+                t!("Uses a hidden subfolder of the destination."),
             ),
             div().h(px(14.)).into_any_element(),
         ];
         if let Some(dir) = s.work_dir.as_ref().filter(|_| s.work == WorkPlace::OneFolder) {
             let change = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| this.choose_work_dir(cx));
-            let change = Button::new("work-dir", "Change…").height(30.).on_click(change);
-            let text = format!("{}. Applies to new downloads.", dir.display());
-            all.push(line("Temporary folder", text, change, cx));
+            let change = Button::new("work-dir", t!("Change…")).height(30.).on_click(change);
+            let text = t!("{}. Applies to new downloads.", dir.display());
+            all.push(line(t!("Temporary folder"), text, change, cx));
         }
         all.push(self.number(
             "keep_leftovers",
-            "Keep leftover files",
-            "Files of downloads that are still in the list are never deleted.",
+            t!("Keep leftover files"),
+            t!("Files of downloads that are still in the list are never deleted."),
             (s.keep_leftovers, &[0, 7, 30, 90]),
             (
                 |n| match n {
-                    0 => "Always".into(),
-                    n => format!("{n} days"),
+                    0 => t!("Always").into(),
+                    n => n!(n, "1 day", "{n} days"),
                 },
-                count(0..=3650, "Always"),
+                count(0..=3650, t!("Always")),
             ),
             cx,
         ));
         let size: u64 = self.leftovers.iter().map(|f| f.size).sum();
         let (said, some) = match self.leftovers.len() {
-            0 => ("None.".into(), false),
-            1 => (format!("1 item, {}.", text::size(size)), true),
-            n => (format!("{n} items, {}.", text::size(size)), true),
+            0 => (t!("None.").into(), false),
+            n => (n!(n, "1 item, {}.", "{n} items, {}.", text::size(size)), true),
         };
         let look_at = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
             this.looking = !this.looking;
             cx.notify();
         });
-        let label = if self.looking { "Hide" } else { "Review…" };
+        let label = if self.looking { t!("Hide") } else { t!("Review…") };
         let button = Button::new("leftovers", label).disabled(!some).on_click(look_at);
-        all.push(line("Leftover files", said, button, cx));
+        all.push(line(t!("Leftover files"), said, button, cx));
         if self.looking && some {
             let rows = self.leftovers.clone();
             all.extend(rows.iter().enumerate().map(|(i, f)| self.leftover(i, f, cx)));
@@ -862,8 +878,8 @@ impl SettingsPage {
             let delete = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
                 this.clean(Request::RemoveLeftovers(folders.clone()), cx);
             });
-            let button = Button::new("delete-leftovers", "Delete all").on_click(delete);
-            all.push(div().px(px(16.)).pt(px(10.)).flex().child(button).into_any_element());
+            let button = Button::new("delete-leftovers", t!("Delete all")).on_click(delete);
+            all.push(div().px(px(16.)).pt(px(10.)).row().child(button).into_any_element());
         }
         all
     }
@@ -878,12 +894,12 @@ impl SettingsPage {
             this.clean(Request::RemoveLeftovers(vec![gone.clone()]), cx);
         });
         div()
-            .flex()
+            .row()
             .items_center()
             .gap(px(12.))
             .max_w(px(WIDE))
-            .pl(px(32.))
-            .pr(px(16.))
+            .ps(px(32.))
+            .pe(px(16.))
             .py(px(6.))
             .child(
                 div()
@@ -896,9 +912,13 @@ impl SettingsPage {
                 text::size(f.size),
                 text::when(f.since, text::now())
             )))
-            .child(Button::new(("adopt", i), "Restore to list").height(30.).on_click(adopt))
             .child(
-                Button::new(("delete", i), "Delete")
+                Button::new(("adopt", i), t!("Restore to list"))
+                    .height(30.)
+                    .on_click(adopt),
+            )
+            .child(
+                Button::new(("delete", i), t!("Delete"))
                     .quiet()
                     .height(30.)
                     .on_click(delete),
@@ -934,34 +954,34 @@ impl SettingsPage {
         vec![
             self.number(
                 "rate_limit",
-                "Speed limit",
-                "Applies to all downloads combined.",
+                t!("Speed limit"),
+                t!("Applies to all downloads combined."),
                 (s.rate_limit, &[0, M / 2, M, 2 * M, 5 * M, 10 * M, 25 * M]),
                 (limit_name, combo::speed),
                 cx,
             ),
             self.number(
                 "connections",
-                "Connections per download",
-                "Automatic adjusts the number while downloading.",
+                t!("Connections per download"),
+                t!("Automatic adjusts the number while downloading."),
                 (s.connections, &[0, 1, 2, 4, 8, 16, 32]),
-                (name("Automatic"), count(0..=32, "Automatic")),
+                (name(t!("Automatic")), count(0..=32, t!("Automatic"))),
                 cx,
             ),
             self.number(
                 "connections_per_host",
-                "Connections per server",
-                "Applies to all downloads combined. Some servers reject too many connections.",
+                t!("Connections per server"),
+                t!("Applies to all downloads combined. Some servers reject too many connections."),
                 (s.connections_per_host, &[0, 4, 8, 16, 32, 64]),
-                (name("No limit"), count(0..=256, "No limit")),
+                (name(t!("No limit")), count(0..=256, t!("No limit"))),
                 cx,
             ),
             self.number(
                 "retries",
-                "Retries after a connection error",
-                "The delay increases with each retry.",
+                t!("Retries after a connection error"),
+                t!("The delay increases with each retry."),
                 (s.retries, &[0, 1, 3, 5, 10, 50]),
-                (name("None"), count(0..=1000, "None")),
+                (name(t!("None")), count(0..=1000, t!("None"))),
                 cx,
             ),
         ]
@@ -978,7 +998,7 @@ impl SettingsPage {
         let to = self.store.clone();
         let quality = pick(
             "video-quality",
-            "Preferred quality",
+            t!("Preferred quality"),
             now,
             choices,
             cx,
@@ -988,31 +1008,31 @@ impl SettingsPage {
             },
         );
         vec![line(
-            "Preferred quality",
-            "The last selected quality is remembered.",
+            t!("Preferred quality"),
+            t!("The last selected quality is remembered."),
             quality,
             cx,
         )]
     }
 
     fn adapter(&self, now: Option<&str>, cx: &App) -> AnyElement {
-        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, "Any".into())];
+        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, t!("Any").into())];
         for a in &self.adapters {
             let shown = format!("{} ({})", text::shown(&a.name), a.address);
             choices.push((Some(a.name.clone()), shown.into()));
         }
         if let Some(name) = now.filter(|n| !self.adapters.iter().any(|a| a.name == *n)) {
-            let shown = format!("{} (not connected)", text::shown(name));
+            let shown = t!("{} (not connected)", text::shown(name));
             choices.push((Some(name.to_owned()), shown.into()));
         }
         let chosen = choices.iter().find(|(name, _)| name.as_deref() == now);
         let shown = chosen.map(|(_, shown)| shown.clone()).unwrap_or_default();
         let all = choices.iter().map(|(name, s)| (s.clone(), name.as_deref() == now));
         let (all, set) = (all.collect(), self.set("torrent_adapter"));
-        let title = "Network adapter";
+        let title = t!("Network adapter");
         line(
             title,
-            "Torrents use only this adapter. If it is your VPN, they stop when the VPN is disconnected.",
+            t!("Torrents use only this adapter. If it is your VPN, they stop when the VPN is disconnected."),
             pick("torrent_adapter", title, shown, all, cx, move |i, _, cx| {
                 set(json!(choices[i].0), cx)
             }),
@@ -1021,14 +1041,19 @@ impl SettingsPage {
     }
 
     fn proxy(&self, now: Option<&str>, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let title = "SOCKS5 proxy";
-        let about = "Torrents connect only through this proxy.";
+        let title = t!("SOCKS5 proxy");
+        let about = t!("Torrents connect only through this proxy.");
         let Some(fields) = &self.proxy else {
             let edit = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, window, cx| this.edit_proxy(window, cx));
-            let says = now.map_or(about.into(), |p| {
-                format!("{} is used for all torrents.", text::shown(p))
-            });
-            let button = Button::new("proxy", if now.is_some() { "Change…" } else { "Set up…" });
+            let says = now.map_or(about.into(), |p| t!("{} is used for all torrents.", text::shown(p)));
+            let button = Button::new(
+                "proxy",
+                if now.is_some() {
+                    t!("Change…")
+                } else {
+                    t!("Set up…")
+                },
+            );
             return vec![line(title, says, button.height(30.).on_click(edit), cx)];
         };
         let save = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
@@ -1040,7 +1065,7 @@ impl SettingsPage {
                 .unwrap_or(address)
                 .trim_end_matches('/');
             if !address.is_empty() && !is_host_and_port(address) {
-                let why = "Enter the proxy as host and port, such as 127.0.0.1:1080.";
+                let why = t!("Enter the proxy as host and port, such as 127.0.0.1:1080.");
                 this.store.update(cx, |s, cx| s.say(why, None, cx));
                 return;
             }
@@ -1058,20 +1083,20 @@ impl SettingsPage {
             cx.notify();
         });
         let [address, user, password] = fields;
-        let row = || div().flex().gap(px(10.)).max_w(px(WIDE)).px(px(16.)).pb(px(12.));
+        let row = || div().row().gap(px(10.)).max_w(px(WIDE)).px(px(16.)).pb(px(12.));
         let buttons = row()
-            .child(Button::new("save-proxy", "Save").key().on_click(save))
-            .child(Button::new("cancel-proxy", "Cancel").on_click(cancel))
+            .child(Button::new("save-proxy", t!("Save")).key().on_click(save))
+            .child(Button::new("cancel-proxy", t!("Cancel")).on_click(cancel))
             .when(now.is_some(), |d| {
-                d.child(Button::new("remove-proxy", "Remove").quiet().on_click(remove))
+                d.child(Button::new("remove-proxy", t!("Remove")).quiet().on_click(remove))
             });
-        let says = "DHT, UDP trackers and incoming connections are turned off while a proxy is used.";
+        let says = t!("DHT, UDP trackers and incoming connections are turned off while a proxy is used.");
         vec![
             line(title, format!("{about} {says}"), div(), cx),
             row()
-                .child(field("Proxy address", address, window, cx).flex_1().min_w_0())
-                .child(field("User name", user, window, cx).w(px(180.)).flex_none())
-                .child(field("Password", password, window, cx).w(px(180.)).flex_none())
+                .child(field(t!("Proxy address"), address, window, cx).flex_1().min_w_0())
+                .child(field(t!("User name"), user, window, cx).w(px(180.)).flex_none())
+                .child(field(t!("Password"), password, window, cx).w(px(180.)).flex_none())
                 .into_any_element(),
             buttons.into_any_element(),
         ]
@@ -1100,11 +1125,11 @@ impl SettingsPage {
         let fields = [
             input(
                 s.torrent_proxy.unwrap_or_default(),
-                "Host and port, e.g. 127.0.0.1:1080",
+                t!("Host and port, e.g. 127.0.0.1:1080"),
                 false,
             ),
-            input(s.torrent_proxy_user, "User name", false),
-            input(s.torrent_proxy_password, "Password", true),
+            input(s.torrent_proxy_user, t!("User name"), false),
+            input(s.torrent_proxy_password, t!("Password"), true),
         ];
         fields[0].update(cx, |i, cx| i.focus(window, cx));
         self.proxy = Some(fields);
@@ -1117,13 +1142,15 @@ impl SettingsPage {
         let (share, let_in, encrypt) = (self.set("share"), self.set("let_in"), self.set("encrypt"));
         let mut lines = vec![
             words(
-                "Torrents upload data to other peers while downloading. As with every torrent client, other peers can see your IP address. To hide it, use a VPN or a proxy.",
+                t!(
+                    "Torrents upload data to other peers while downloading. As with every torrent client, other peers can see your IP address. To hide it, use a VPN or a proxy."
+                ),
                 cx,
             ),
             line(
-                "Seed completed torrents",
-                "Seeding can also be started or stopped for each torrent.",
-                switch("share", "Seed completed torrents", s.share, cx, move |on, _, cx| {
+                t!("Seed completed torrents"),
+                t!("Seeding can also be started or stopped for each torrent."),
+                switch("share", t!("Seed completed torrents"), s.share, cx, move |on, _, cx| {
                     share(on.into(), cx)
                 }),
                 cx,
@@ -1131,17 +1158,17 @@ impl SettingsPage {
         ];
         if s.share {
             let say = |ratio: f64| match ratio {
-                0. => "No limit".to_owned(),
+                0. => t!("No limit").to_owned(),
                 1. => "1.0".into(),
                 r if r * 10. == (r * 10.).round() => format!("{r:.1}"),
                 r => r.to_string(),
             };
             let set = self.set("share_ratio");
-            let title = "Seed ratio limit";
+            let title = t!("Seed ratio limit");
             let set = move |ratio: f64, cx: &mut App| set(ratio.into(), cx);
             lines.push(line(
                 title,
-                "Seeding stops when uploaded data reaches this multiple of the torrent size.",
+                t!("Seeding stops when uploaded data reaches this multiple of the torrent size."),
                 combo(
                     "share_ratio",
                     title,
@@ -1155,16 +1182,16 @@ impl SettingsPage {
         }
         lines.push(self.number(
             "upload_limit",
-            "Upload limit",
-            "Applies to all torrents combined.",
+            t!("Upload limit"),
+            t!("Applies to all torrents combined."),
             (s.upload_limit, &[0, M / 10, M / 4, M / 2, M, 2 * M, 5 * M]),
             (limit_name, combo::speed),
             cx,
         ));
         lines.push(line(
-            "Encrypt connections",
-            "Avoids throttling by some networks. Falls back to unencrypted if a peer does not support it.",
-            switch("encrypt", "Encrypt connections", s.encrypt, cx, move |on, _, cx| {
+            t!("Encrypt connections"),
+            t!("Avoids throttling by some networks. Falls back to unencrypted if a peer does not support it."),
+            switch("encrypt", t!("Encrypt connections"), s.encrypt, cx, move |on, _, cx| {
                 encrypt(on.into(), cx)
             }),
             cx,
@@ -1172,17 +1199,17 @@ impl SettingsPage {
         lines.push(self.adapter(s.torrent_adapter.as_deref(), cx));
         lines.extend(self.proxy(s.torrent_proxy.as_deref(), window, cx));
         lines.push(line(
-            "Allow incoming connections",
+            t!("Allow incoming connections"),
             match s.torrent_proxy {
-                Some(_) => "Not possible while a proxy is used.",
+                Some(_) => t!("Not possible while a proxy is used."),
                 None => text::by_system(
-                    "Improves the connection to peers. Windows may ask for firewall access.",
-                    "Improves the connection to peers. If a firewall is active, it must allow the port.",
+                    t!("Improves the connection to peers. Windows may ask for firewall access."),
+                    t!("Improves the connection to peers. If a firewall is active, it must allow the port."),
                 ),
             },
             switch(
                 "let_in",
-                "Allow incoming connections",
+                t!("Allow incoming connections"),
                 s.let_in,
                 cx,
                 move |on, _, cx| let_in(on.into(), cx),
@@ -1192,18 +1219,18 @@ impl SettingsPage {
         if s.let_in {
             lines.push(self.number(
                 "torrent_port",
-                "Port",
-                "Needed only for manual port forwarding.",
+                t!("Port"),
+                t!("Needed only for manual port forwarding."),
                 (s.torrent_port.into(), &[0, 6881, 51413]),
                 (
                     |port| {
                         if port == 0 {
-                            "Automatic".into()
+                            t!("Automatic").into()
                         } else {
                             port.to_string()
                         }
                     },
-                    count(0..=65535, "Automatic"),
+                    count(0..=65535, t!("Automatic")),
                 ),
                 cx,
             ));
@@ -1214,13 +1241,13 @@ impl SettingsPage {
         };
         let (says, button) = match self.opens_torrents {
             true => (
-                "QLDM is the default app.",
-                text::by_system("Windows settings…", "Set again"),
+                t!("QLDM is the default app."),
+                text::by_system(t!("Windows settings…"), t!("Set again")),
             ),
-            false => ("QLDM is not the default app.", "Set as default…"),
+            false => (t!("QLDM is not the default app."), t!("Set as default…")),
         };
         lines.push(line(
-            "Magnet links and .torrent files",
+            t!("Magnet links and .torrent files"),
             says,
             Button::new("choose-torrents", button).on_click(choose),
             cx,
@@ -1239,13 +1266,13 @@ impl SettingsPage {
             let repair = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
                 this.store.update(cx, |s, cx| s.let_system(cx, |s| s.set_up_browsers()));
             });
-            let repair = Button::new("repair", "Repair").key().on_click(repair);
-            let why = "The browsers use another copy of QLDM, or none.";
-            all.push(line("Browser integration is not registered", why, repair, cx));
+            let repair = Button::new("repair", t!("Repair")).key().on_click(repair);
+            let why = t!("The browsers use another copy of QLDM, or none.");
+            all.push(line(t!("Browser integration is not registered"), why, repair, cx));
         }
         if browsers.is_empty() {
             all.push(words(
-                "No supported browser was found. QLDM works with Firefox and all browsers based on Chromium or Firefox.",
+                t!("No supported browser was found. QLDM works with Firefox and all browsers based on Chromium or Firefox."),
                 cx,
             ));
         }
@@ -1254,8 +1281,8 @@ impl SettingsPage {
             let (name, state) = (
                 b.name,
                 match b.seen {
-                    Some(at) => format!("Connected, last used {}", text::when(at as i64, text::now())),
-                    None => "Not connected".into(),
+                    Some(at) => t!("Connected, last used {}", text::when(at as i64, text::now())),
+                    None => t!("Not connected").into(),
                 },
             );
             let toggle = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
@@ -1263,9 +1290,9 @@ impl SettingsPage {
                 cx.notify();
             });
             let label = match (open, b.store.is_some()) {
-                (true, _) => "Hide",
-                (false, true) => "Set up manually",
-                (false, false) => "Set up",
+                (true, _) => t!("Hide"),
+                (false, true) => t!("Set up manually"),
+                (false, false) => t!("Set up"),
             };
             let button = Button::new(name, label).about(name).height(30.);
             let button = if (b.seen.is_none() && b.store.is_none()) || open {
@@ -1274,7 +1301,7 @@ impl SettingsPage {
                 button.quiet()
             };
             let control = div()
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(12.))
                 .when(b.seen.is_some(), |d| d.child(icon("ok", 20., l.colours[1])))
@@ -1284,7 +1311,7 @@ impl SettingsPage {
                         store.update(cx, |s, cx| s.let_system(cx, move |s| s.open_browser(name)));
                     };
                     d.child(
-                        Button::new(("add", name.len()), "Add extension")
+                        Button::new(("add", name.len()), t!("Add extension"))
                             .about(name)
                             .key()
                             .height(30.)
@@ -1298,7 +1325,10 @@ impl SettingsPage {
             }
         }
         all.push(words("", cx));
-        all.push(words("To exclude a site, open it and click the extension icon.", cx));
+        all.push(words(
+            t!("To exclude a site, open it and click the extension icon."),
+            cx,
+        ));
         all
     }
 
@@ -1309,7 +1339,7 @@ impl SettingsPage {
             let store = self.store.clone();
             Button::new(id, label).height(28.).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                store.update(cx, |s, cx| s.say("Copied.", None, cx));
+                store.update(cx, |s, cx| s.say(t!("Copied."), None, cx));
             })
         };
         let path = self
@@ -1318,40 +1348,40 @@ impl SettingsPage {
             .map(|e| if firefox { e.join("manifest.json") } else { e.clone() });
         let path = path.map(|p| p.display().to_string());
         let (name, store) = (b.name, self.store.clone());
-        let open = Button::new("open-browser", format!("Open {name}"))
+        let open = Button::new("open-browser", t!("Open {name}"))
             .height(28.)
             .on_click(move |_, _, cx| store.update(cx, |s, cx| s.let_system(cx, move |s| s.open_browser(name))));
         let mut steps: Vec<(String, Option<AnyElement>)> = vec![(
-            format!("Open {name} and go to {}.", b.page),
+            t!("Open {name} and go to {}.", b.page),
             Some(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
-                    .child(copy("copy-page", "Copy address", b.page.into()))
+                    .child(copy("copy-page", t!("Copy address"), b.page.into()))
                     .child(open)
                     .into_any_element(),
             ),
         )];
         if !firefox {
-            steps.push(("Turn on “Developer mode”.".into(), None));
+            steps.push((t!("Turn on “Developer mode”.").into(), None));
         }
         let how = if firefox {
-            "Click “Load Temporary Add-on…” and select"
+            t!("Click “Load Temporary Add-on…” and select")
         } else {
-            "Click “Load unpacked” and select"
+            t!("Click “Load unpacked” and select")
         };
         steps.push(match &path {
             Some(p) => (
                 format!("{how} {p}"),
-                Some(copy("copy-path", "Copy path", p.clone()).into_any_element()),
+                Some(copy("copy-path", t!("Copy path"), p.clone()).into_any_element()),
             ),
-            None => ("The extension folder is missing. Reinstall QLDM.".into(), None),
+            None => (t!("The extension folder is missing. Reinstall QLDM.").into(), None),
         });
-        steps.push(("The status above changes to “Connected”.".into(), None));
+        steps.push((t!("The status above changes to “Connected”.").into(), None));
         let why = match firefox {
-            true => "Firefox removes temporary add-ons when it closes.",
-            false if b.store.is_some() => "Only needed if the browser cannot use its store.",
-            false => "The extension is not available in the browser's store yet.",
+            true => t!("Firefox removes temporary add-ons when it closes."),
+            false if b.store.is_some() => t!("Only needed if the browser cannot use its store."),
+            false => t!("The extension is not available in the browser's store yet."),
         };
         div()
             .max_w(px(WIDE))
@@ -1363,11 +1393,11 @@ impl SettingsPage {
             .child(div().text_color(l.dim).says(why))
             .children(steps.into_iter().enumerate().map(|(i, (text, buttons))| {
                 div()
-                    .flex()
+                    .row()
                     .gap(px(12.))
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .flex_none()
                             .items_center()
                             .justify_center()
@@ -1382,27 +1412,67 @@ impl SettingsPage {
                             .flex_1()
                             .min_w_0()
                             .child(div().says(text))
-                            .children(buttons.map(|b| div().flex().pt(px(6.)).child(b))),
+                            .children(buttons.map(|b| div().row().pt(px(6.)).child(b))),
                     )
             }))
             .into_any_element()
     }
 
+    fn language(&self, cx: &mut Context<Self>) -> AnyElement {
+        let store = self.store.clone();
+        let now = store.read(cx).prefs.language.clone();
+        let mut all: Vec<_> = qldm_language::ALL.iter().collect();
+        all.sort_by_key(|l| l.name.to_lowercase());
+        let codes: Vec<Option<String>> = [None]
+            .into_iter()
+            .chain(all.iter().map(|l| Some(l.code.into())))
+            .collect();
+        let system = format!("{} ({})", t!("System default"), qldm_language::of_system().name);
+        let names = [system].into_iter().chain(all.iter().map(|l| l.name.to_owned()));
+        let choices: Vec<_> = names
+            .zip(&codes)
+            .map(|(name, code)| (name.into(), *code == now))
+            .collect();
+        let chosen = choices
+            .iter()
+            .find(|(_, on)| *on)
+            .or(choices.first())
+            .map(|(name, _): &(gpui::SharedString, bool)| name.clone());
+        let pick = pick(
+            "language",
+            t!("Language"),
+            chosen.unwrap_or_default(),
+            choices,
+            cx,
+            move |i, window, cx| {
+                let code = codes[i].clone();
+                store.update(cx, |s, cx| s.prefer(|p| p.language = code, cx));
+                look::choose(&store.read(cx).prefs.clone(), window.appearance(), cx);
+            },
+        );
+        line(
+            t!("Language"),
+            t!("Translated by machine. Corrections are welcome on GitHub."),
+            pick,
+            cx,
+        )
+    }
+
     fn appearance(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let prefs = self.store.read(cx).prefs.clone();
         let themes = [
-            (Theme::System, "System default"),
-            (Theme::Light, "Light"),
-            (Theme::Dark, "Dark"),
+            (Theme::System, t!("System default")),
+            (Theme::Light, t!("Light")),
+            (Theme::Dark, t!("Dark")),
         ];
         let glass = match look::glass_allowed(cx) {
             true if look::can_blur() => {
-                "Makes the windows translucent and blurs what is behind them. Works with both themes."
+                t!("Makes the windows translucent and blurs what is behind them. Works with both themes.")
             }
-            true => "Makes the content of the windows look like glass. Works with both themes.",
+            true => t!("Makes the content of the windows look like glass. Works with both themes."),
             false => text::by_system(
-                "Not available now: transparency effects are turned off in Windows, or battery saver is on.",
-                "Not available now: the power saver is on.",
+                t!("Not available now: transparency effects are turned off in Windows, or battery saver is on."),
+                t!("Not available now: the power saver is on."),
             ),
         };
         let store = self.store.clone();
@@ -1416,30 +1486,30 @@ impl SettingsPage {
         let l = look(cx).clone();
         let transparency = l.glass.then(|| {
             let slider = Slider::new(&self.transparency)
-                .accessibility_label("Transparency")
+                .accessibility_label(t!("Transparency"))
                 .bg(l.key)
                 .text_color(gpui::white());
             let percent = format!("{} %", self.transparency.read(cx).value().end());
             line(
-                "Transparency",
-                "Lower values make the glass more solid. Above 50 %, text can be hard to read on some backgrounds.",
+                t!("Transparency"),
+                t!("Lower values make the glass more solid. Above 50 %, text can be hard to read on some backgrounds."),
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(14.))
                     .child(div().w(px(200.)).child(slider))
-                    .child(div().w(px(44.)).text_right().child(percent)),
+                    .child(div().w(px(44.)).text_end().child(percent)),
                 cx,
             )
         });
         let mut all = vec![
-            line("Theme", "", div().flex().gap(px(7.)).children(chips), cx),
+            line(t!("Theme"), "", div().row().gap(px(7.)).children(chips), cx),
             line(
-                "Glass effect",
+                t!("Glass effect"),
                 glass,
                 switch(
-                    "Glass effect",
-                    "Glass effect",
+                    t!("Glass effect"),
+                    t!("Glass effect"),
                     prefs.glass,
                     cx,
                     move |on, window, cx| {
@@ -1453,18 +1523,18 @@ impl SettingsPage {
         all.extend(transparency);
         all.extend([
             self.wish(
-                "Reduce motion",
+                t!("Reduce motion"),
                 text::by_system(
-                    "Turns off animations. Also applied when Windows requests it or battery saver is on.",
-                    "Turns off animations. Also applied when the desktop requests it or the power saver is on.",
+                    t!("Turns off animations. Also applied when Windows requests it or battery saver is on."),
+                    t!("Turns off animations. Also applied when the desktop requests it or the power saver is on."),
                 ),
                 prefs.less_motion,
                 |p, on| p.less_motion = on,
                 cx,
             ),
             self.wish(
-                "Compact rows",
-                "Shows more downloads at once.",
+                t!("Compact rows"),
+                t!("Shows more downloads at once."),
                 prefs.compact,
                 |p, on| p.compact = on,
                 cx,
@@ -1477,24 +1547,30 @@ impl SettingsPage {
         let p = self.store.read(cx).prefs.clone();
         vec![
             self.wish(
-                "Download completed",
-                "The style is set under Confirmation.",
+                t!("Download completed"),
+                t!("The style is set under Confirmation."),
                 p.notify_finished,
                 |p, on| p.notify_finished = on,
                 cx,
             ),
-            self.wish("Download failed", "", p.notify_failed, |p, on| p.notify_failed = on, cx),
             self.wish(
-                "Browser download added",
-                "Only for downloads that need no confirmation.",
+                t!("Download failed"),
+                "",
+                p.notify_failed,
+                |p, on| p.notify_failed = on,
+                cx,
+            ),
+            self.wish(
+                t!("Browser download added"),
+                t!("Only for downloads that need no confirmation."),
                 p.notify_started,
                 |p, on| p.notify_started = on,
                 cx,
             ),
-            self.wish("Play a sound", "", p.sound, |p, on| p.sound = on, cx),
+            self.wish(t!("Play a sound"), "", p.sound, |p, on| p.sound = on, cx),
             self.wish(
-                "Mute in full-screen mode",
-                "Confirmations are also held back until you leave full-screen mode.",
+                t!("Mute in full-screen mode"),
+                t!("Confirmations are also held back until you leave full-screen mode."),
                 p.quiet_in_full_screen,
                 |p, on| p.quiet_in_full_screen = on,
                 cx,
@@ -1513,7 +1589,7 @@ impl SettingsPage {
                 store.update(cx, |s, cx| s.tell(request, cx));
             }
         };
-        let title = format!("QaisLaib Download Manager (QLDM) {}", env!("CARGO_PKG_VERSION"));
+        let title = t!("QaisLaib Download Manager (QLDM) {}", env!("CARGO_PKG_VERSION"));
         if !release.can_look {
             return vec![line(title, "", div(), cx)];
         }
@@ -1522,27 +1598,27 @@ impl SettingsPage {
         if let Some(newer) = &release.newer {
             let size = newer.size;
             let text = match release.step {
-                Some(ReleaseStep::Fetching { done }) => format!("Downloading, {}.", text::part_of(done, size)),
-                Some(ReleaseStep::Installing) => "Installing. QLDM will restart.".into(),
+                Some(ReleaseStep::Fetching { done }) => t!("Downloading, {}.", text::part_of(done, size)),
+                Some(ReleaseStep::Installing) => t!("Installing. QLDM will restart.").into(),
                 _ if release.can_install => {
-                    format!("{}. Downloads resume after the update.", text::size(size))
+                    t!("{}. Downloads resume after the update.", text::size(size))
                 }
                 _ => text::by_system(
-                    "Portable version: download the update from the website.",
-                    "Download the new package from the website.",
+                    t!("Portable version: download the update from the website."),
+                    t!("Download the new package from the website."),
                 )
                 .into(),
             };
             let page = newer.page.clone();
             let page = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&page);
             let buttons = if release.can_install {
-                let update = Button::new("update", "Update").key().disabled(busy);
+                let update = Button::new("update", t!("Update")).key().disabled(busy);
                 update.on_click(ask(Request::InstallRelease))
             } else {
-                Button::new("update", "Open website").key().on_click(page)
+                Button::new("update", t!("Open website")).key().on_click(page)
             };
             all.push(line(
-                format!("Version {} is available", text::shown(&newer.version)),
+                t!("Version {} is available", text::shown(&newer.version)),
                 text,
                 buttons,
                 cx,
@@ -1551,13 +1627,13 @@ impl SettingsPage {
             all.extend(notes.map(|n| words(text::shown(n), cx)));
         }
         let text = match (release.step, release.looked_at) {
-            (Some(ReleaseStep::Looking), _) => "Checking for updates…".into(),
+            (Some(ReleaseStep::Looking), _) => t!("Checking for updates…").into(),
             (_, Some(at)) if release.newer.is_none() => {
-                format!("Up to date. Last checked: {}.", text::day(at, text::now()))
+                t!("Up to date. Last checked: {}.", text::day(at, text::now()))
             }
             _ => String::new(),
         };
-        let look = Button::new("look-for-release", "Check for updates").height(30.);
+        let look = Button::new("look-for-release", t!("Check for updates")).height(30.);
         all.push(line(
             title,
             text,
@@ -1566,9 +1642,9 @@ impl SettingsPage {
         ));
         if let Some(e) = &release.error {
             let what = if release.newer.is_some() {
-                "Update failed"
+                t!("Update failed")
             } else {
-                "Update check failed"
+                t!("Update check failed")
             };
             all.push(
                 div()
@@ -1583,14 +1659,14 @@ impl SettingsPage {
         let set = self.set("look_for_releases");
         let daily = switch(
             "look-for-releases",
-            "Check for updates automatically",
+            t!("Check for updates automatically"),
             on,
             cx,
             move |on, _, cx| set(on.into(), cx),
         );
         all.push(line(
-            "Check for updates automatically",
-            "Once a day. Updates are installed only after you confirm.",
+            t!("Check for updates automatically"),
+            t!("Once a day. Updates are installed only after you confirm."),
             daily,
             cx,
         ));
@@ -1607,7 +1683,7 @@ impl SettingsPage {
         let copy = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
             let text = report(this.store.read(cx));
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-            this.store.update(cx, |s, cx| s.say("Report copied.", None, cx));
+            this.store.update(cx, |s, cx| s.say(t!("Report copied."), None, cx));
         });
         let quit = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
             this.store.update(cx, |s, cx| s.let_system(cx, |s| s.quit()));
@@ -1615,42 +1691,42 @@ impl SettingsPage {
         let mut all = self.versions(cx);
         all.extend([
             line(
-                "License",
-                "Free software under the MIT License.",
-                document("licenses", "Licenses", Document::Licenses),
+                t!("License"),
+                t!("Free software under the MIT License."),
+                document("licenses", t!("Licenses"), Document::Licenses),
                 cx,
             ),
             line(
-                "Log file",
-                "For troubleshooting.",
-                document("log", "Open", Document::Log).about("log file"),
+                t!("Log file"),
+                t!("For troubleshooting."),
+                document("log", t!("Open"), Document::Log).about(t!("log file")),
                 cx,
             ),
             line(
-                "Data folder",
-                "Contains the download list, settings and log.",
-                document("data", "Open", Document::Data).about("data folder"),
+                t!("Data folder"),
+                t!("Contains the download list, settings and log."),
+                document("data", t!("Open"), Document::Data).about(t!("data folder")),
                 cx,
             ),
             line(
-                "Diagnostic report",
-                "Version, settings and errors. Contains no file names, folders or addresses.",
-                Button::new("report", "Copy").height(30.).on_click(copy),
+                t!("Diagnostic report"),
+                t!("Version, settings and errors. Contains no file names, folders or addresses."),
+                Button::new("report", t!("Copy")).height(30.).on_click(copy),
                 cx,
             ),
             line(
-                "Quit QLDM",
-                "Downloads resume at the next start.",
-                Button::new("quit", "Quit").height(30.).on_click(quit),
+                t!("Quit QLDM"),
+                t!("Downloads resume at the next start."),
+                Button::new("quit", t!("Quit")).height(30.).on_click(quit),
                 cx,
             ),
         ]);
         if !self.components.is_empty() {
-            all.push(group("Included software", cx));
+            all.push(group(t!("Included software"), cx));
         }
         for (i, c) in self.components.iter().enumerate() {
             let site = c.site.clone();
-            let link = Button::new(("component", i), "Website")
+            let link = Button::new(("component", i), t!("Website"))
                 .about(&c.name)
                 .quiet()
                 .height(30.)
@@ -1667,7 +1743,7 @@ impl SettingsPage {
 
     fn list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = look(cx).clone();
-        let rows = SECTIONS.map(|(section, name, picture)| {
+        let rows = sections().map(|(section, name, picture)| {
             let on = section == self.section;
             div()
                 .id(name)
@@ -1676,7 +1752,7 @@ impl SettingsPage {
                 .aria_selected(on)
                 .focusable()
                 .tab_index(0)
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(11.))
                 .h(px(36.))
@@ -1701,7 +1777,7 @@ impl SettingsPage {
         let list = div()
             .id("sections")
             .role(Role::TabList)
-            .aria_label("Settings")
+            .aria_label(t!("Settings"))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -1715,7 +1791,7 @@ impl SettingsPage {
             .flex_none()
             .w(px(212.))
             .h_full()
-            .border_r_1()
+            .border_end()
             .border_color(l.line)
     }
 }
@@ -1724,22 +1800,22 @@ impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
         let (name, about) = match self.section {
-            Section::Downloads => ("General", "Download folder, queue and startup."),
-            Section::Asking => ("Confirmation", "When to confirm downloads from the browser."),
+            Section::Downloads => (t!("General"), t!("Download folder, queue and startup.")),
+            Section::Asking => (t!("Confirmation"), t!("When to confirm downloads from the browser.")),
             Section::Storage => (
-                "Storage",
-                "Unfinished downloads are kept in a temporary folder and moved when complete.",
+                t!("Storage"),
+                t!("Unfinished downloads are kept in a temporary folder and moved when complete."),
             ),
-            Section::Network => ("Network", "Speed, connections and retries."),
-            Section::Videos => ("Videos", "Default quality."),
-            Section::Torrents => ("Torrents", "Seeding and connections."),
+            Section::Network => (t!("Network"), t!("Speed, connections and retries.")),
+            Section::Videos => (t!("Videos"), t!("Default quality.")),
+            Section::Torrents => (t!("Torrents"), t!("Seeding and connections.")),
             Section::Browsers => (
-                "Browsers",
-                "The browser extension sends downloads to QLDM, including those that require a sign-in.",
+                t!("Browsers"),
+                t!("The browser extension sends downloads to QLDM, including those that require a sign-in."),
             ),
-            Section::Appearance => ("Appearance", "Theme and layout."),
-            Section::Notifications => ("Notifications", "Shown while the window is in the background."),
-            Section::About => ("About", "Version, updates, licenses and support."),
+            Section::Appearance => (t!("Appearance"), t!("Theme and layout.")),
+            Section::Notifications => (t!("Notifications"), t!("Shown while the window is in the background.")),
+            Section::About => (t!("About"), t!("Version, updates, licenses and support.")),
         };
         let content = match self.section {
             Section::Downloads => self.downloads(window, cx),
@@ -1760,22 +1836,29 @@ impl Render for SettingsPage {
             .track_scroll(&self.scroll)
             .px(px(28.))
             .pt(px(24.))
-            .pb(px(40.))
+            .pb(px(40.));
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(WIDE))
             .child(div().px(px(16.)).title(28.).line_height(px(38.)).child(name))
             .child(
-                div()
-                    .max_w(px(680.))
-                    .px(px(16.))
-                    .pt(px(4.))
-                    .pb(px(18.))
-                    .text_size(px(14.))
-                    .line_height(px(20.))
-                    .text_color(l.dim)
-                    .child(about),
+                div().row().child(
+                    div()
+                        .max_w(px(680.))
+                        .px(px(16.))
+                        .pt(px(4.))
+                        .pb(px(18.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .text_color(l.dim)
+                        .child(para(about)),
+                ),
             )
             .children(content);
+        let page = page.child(div().row().child(content));
         div()
-            .flex()
+            .row()
             .size_full()
             .child(self.list(cx))
             .child(kit::with_bar(&self.scroll, page).flex_1().min_w_0().h_full())

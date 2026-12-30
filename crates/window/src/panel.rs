@@ -2,6 +2,7 @@
 
 use gpui::{Context, Entity, Role, Subscription, Window, div, prelude::*, px};
 use qldm_ipc::{Request, State as Doing, Which};
+use qldm_language::{n, t};
 
 use crate::acts::{Act, Wish};
 use crate::combo::combo;
@@ -11,6 +12,7 @@ use crate::keys;
 use crate::kit::{self, Button, Says, icon, one_line};
 use crate::look::{self, Look, Type, look};
 use crate::places::{self, Pane, Where};
+use crate::side::Side as _;
 use crate::small::limit_name;
 use crate::state::REST;
 use crate::store::{Measured, Store};
@@ -82,7 +84,7 @@ impl Panel {
         let running = d.state == Doing::Running;
         let right = match d.state {
             Doing::Running if d.speed > 0 => text::speed(d.speed),
-            Doing::Running => "Connecting".into(),
+            Doing::Running => t!("Connecting").into(),
             Doing::Done => text::size(d.total.unwrap_or(d.done)),
             _ => String::new(),
         };
@@ -117,7 +119,7 @@ impl Panel {
                 })
                 .child(
                     div()
-                        .flex()
+                        .row()
                         .items_center()
                         .gap(px(12.))
                         .when(!running, |r| r.child(icon("ok", 16., l.dim)))
@@ -147,7 +149,7 @@ impl Render for Panel {
         let limit = store.state.settings.rate_limit;
         let (number, unit) = text::speed_parts(store.state.speed());
         let unit = match store.state.left() {
-            Some(t) => format!("{unit}, {} left", text::duration(t)),
+            Some(t) => text::list([&unit, &t!("{} left", text::duration(t))]),
             None => unit,
         };
         let any = store.state.downloads.values().any(crate::acts::can_pause);
@@ -163,14 +165,14 @@ impl Render for Panel {
             .collect();
         let head = if flows {
             div()
-                .flex()
+                .row()
                 .items_end()
                 .gap(px(6.))
                 .read_as(format!("{number} {unit}"))
                 .child(div().title(34.).line_height(px(36.)).child(number))
                 .child(div().text_color(l.dim).pb(px(3.)).child(unit))
         } else {
-            let line = if any { "Queued" } else { "No active downloads" };
+            let line = if any { t!("Queued") } else { t!("No active downloads") };
             div().title(24.).line_height(px(36.)).says(line)
         };
         let to = self.store.clone();
@@ -180,12 +182,12 @@ impl Render for Panel {
                 to.update(cx, |s, cx| s.tell(request.clone(), cx))
             }
         };
-        let name = |v: u32| if v == 0 { "No limit".into() } else { limit_name(v) };
+        let name = |v: u32| if v == 0 { t!("No limit").into() } else { limit_name(v) };
         const M: u32 = 1 << 20;
         let (set, open, needs) = (self.store.clone(), self.store.clone(), self.store.clone());
         let limit = combo(
             "limit",
-            "Speed limit",
+            t!("Speed limit"),
             (limit, &[0, M / 2, M, 2 * M, 5 * M, 10 * M]),
             name,
             crate::combo::speed,
@@ -215,7 +217,7 @@ impl Render for Panel {
                             .relative()
                             .h(px(if flows { 104. } else { 66. }))
                             .when(flows, |d| d.child(self.current.clone()))
-                            .child(div().absolute().top(px(18.)).left(px(20.)).child(head)),
+                            .child(div().absolute().top(px(18.)).start(px(20.)).child(head)),
                     )
                     .child(
                         div()
@@ -224,10 +226,7 @@ impl Render for Panel {
                             .gap(px(4.))
                             .px(px(20.))
                             .when(asked > 0, |d| {
-                                let text = match asked {
-                                    1 => "1 download needs attention".to_owned(),
-                                    n => format!("{n} downloads need attention"),
-                                };
+                                let text = n!(asked, "1 download needs attention", "{n} downloads need attention");
                                 let see =
                                     Button::new("needs", text)
                                         .icon("warn")
@@ -239,16 +238,16 @@ impl Render for Panel {
                                             });
                                             window.remove_window();
                                         });
-                                d.child(div().flex().pb(px(6.)).child(see))
+                                d.child(div().row().pb(px(6.)).child(see))
                             })
                             .children(rows)
                             .when(more > 0, |d| {
-                                d.child(div().text_color(l.dim).child(format!("and {more} more")))
+                                d.child(div().text_color(l.dim).child(t!("and {more} more")))
                             }),
                     )
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .items_center()
                             .gap(px(8.))
                             .px(px(20.))
@@ -256,12 +255,12 @@ impl Render for Panel {
                             .pb(px(18.))
                             .map(|d| match (any, stopped) {
                                 (false, true) => d.child(
-                                    Button::new("all", "Resume all")
+                                    Button::new("all", t!("Resume all"))
                                         .icon("play")
                                         .on_click(everything(Request::Resume(Which::All))),
                                 ),
                                 (on, _) => d.child(
-                                    Button::new("all", "Pause all")
+                                    Button::new("all", t!("Pause all"))
                                         .icon("pause")
                                         .disabled(!on)
                                         .on_click(everything(Request::Pause(Which::All))),
@@ -269,7 +268,7 @@ impl Render for Panel {
                             })
                             .child(limit)
                             .child(div().flex_1())
-                            .child(Button::new("open", "Open").quiet().on_click(move |_, window, cx| {
+                            .child(Button::new("open", t!("Open")).quiet().on_click(move |_, window, cx| {
                                 open.update(cx, |_, cx| cx.emit(Wish::Main));
                                 window.remove_window();
                             })),

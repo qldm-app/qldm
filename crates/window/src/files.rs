@@ -1,5 +1,6 @@
 //! File selection for torrents.
 
+use qldm_language::{n, t};
 use std::path::MAIN_SEPARATOR_STR;
 
 use gpui::{Context, Render, Role, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
@@ -8,6 +9,7 @@ use qldm_ipc::torrent::File;
 
 use crate::kit::{check, one_line};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::text;
 
 const ROW: f32 = 30.;
@@ -59,7 +61,7 @@ impl Files {
         let l = look(cx).clone();
         let (f, me) = (&self.files[i], cx.entity().downgrade());
         let name = text::shown(&f.path.to_string_lossy().replace(['/', '\\'], MAIN_SEPARATOR_STR));
-        let row = div().flex().items_center().gap(px(14.)).h(px(ROW)).w_full().pr(px(14.));
+        let row = div().row().items_center().gap(px(14.)).h(px(ROW)).w_full().pe(px(14.));
         let right = |text: String| div().flex_none().text_color(l.dim).whitespace_nowrap().child(text);
         if self.choose {
             let set = move |on: bool, _: &mut Window, cx: &mut gpui::App| {
@@ -73,7 +75,7 @@ impl Files {
         let state = match f.size {
             _ if !f.wanted => "skipped".into(),
             size if f.done >= size => text::size(size),
-            size => format!(
+            size => t!(
                 "{:.0} % of {}",
                 (f.done as f64 / size as f64 * 100.).min(99.),
                 text::size(size)
@@ -122,22 +124,22 @@ impl Render for Files {
             });
         };
         let name = if chosen == count {
-            format!("All {count} files")
+            n!(count, "The only file", "All {n} files")
         } else {
-            format!("{chosen} of {count} files")
+            n!(count, "{chosen} of 1 file", "{chosen} of {n} files")
         };
         div()
             .flex()
             .flex_col()
             .rounded(px(10.))
             .bg(l.bg)
-            .pl(px(12.))
+            .ps(px(12.))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .h(px(36.))
-                    .pr(px(14.))
+                    .pe(px(14.))
                     .border_b_1()
                     .border_color(l.line)
                     .strong()

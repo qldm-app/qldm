@@ -1,5 +1,6 @@
 //! Opens, positions and closes the windows.
 
+use qldm_language::t;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,7 @@ use crate::panel::Panel;
 use crate::places::{self, Pane, Where};
 use crate::question::{Answered, Question};
 use crate::settings::Section;
+use crate::side::Side as _;
 use crate::store::{Began, Eyes, Page, Store};
 use crate::{omni, text};
 
@@ -370,9 +372,9 @@ impl Desk {
         self.asking = true;
         let store = self.store.clone();
         let (title, height) = match &wish {
-            Wish::Video(_) => ("Video", 250.),
-            Wish::Ask(_, ids) if self.is_torrent(ids, cx) => ("Download torrent", 500.),
-            _ => ("Download file", 500.),
+            Wish::Video(_) => (t!("Video"), 250.),
+            Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),
+            _ => (t!("Download file"), 500.),
         };
         let options = bare(WindowKind::Normal, 520., height, title, cx);
         let desk = cx.entity().downgrade();
@@ -408,7 +410,7 @@ impl Desk {
         let open = move |kind: WindowKind, cx: &mut App| {
             let (store, ids, kept) = (store.clone(), ids.clone(), kept.clone());
             let held = !matches!(kind, WindowKind::PopUp | WindowKind::Normal);
-            let options = bare(kind, SMALL, 86., "Downloads", cx);
+            let options = bare(kind, SMALL, 86., t!("Downloads"), cx);
             let make = move |window: &mut Window, cx: &mut App| {
                 dress(&store, window, cx);
                 let capsule = cx.new(|cx| Capsule::new(store, ids, from, window, cx));
@@ -465,7 +467,7 @@ impl Desk {
             return;
         }
         let store = self.store.clone();
-        let options = bare(WindowKind::PopUp, SMALL, 300., "Active downloads", cx);
+        let options = bare(WindowKind::PopUp, SMALL, 300., t!("Active downloads"), cx);
         self.opening += 1;
         let opened = cx.open_window(options, move |window, cx| {
             dress(&store, window, cx);
@@ -680,6 +682,7 @@ impl Render for Whole {
         div()
             .size_full()
             .font_family(cx.theme().font_family.clone())
+            .text_start()
             .child(self.0.clone())
     }
 }

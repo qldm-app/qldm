@@ -1,5 +1,6 @@
 //! Windows notifications.
 
+use qldm_language::t;
 use std::collections::VecDeque;
 
 use windows::Data::Xml::Dom::XmlDocument;
@@ -46,8 +47,14 @@ fn xml(note: &Note, sound: bool) -> String {
         .map(|l| format!("<text>{}</text>", escaped(l)));
     let action = |label: &str, what: &str| format!("<action content=\"{label}\" arguments=\"{what}:{id}\"/>");
     let (click, actions) = match note.about {
-        About::Finished if one.is_some() => ("show", action("Open", "open") + &action("Show in folder", "reveal")),
-        About::Update => ("about", action("Update", "update") + &action("What's new", "about")),
+        About::Finished if one.is_some() => (
+            "show",
+            action(t!("Open"), "open") + &action(t!("Show in folder"), "reveal"),
+        ),
+        About::Update => (
+            "about",
+            action(t!("Update"), "update") + &action(t!("What's new"), "about"),
+        ),
         _ => ("show", String::new()),
     };
     format!(

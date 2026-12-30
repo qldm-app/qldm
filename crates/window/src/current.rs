@@ -1,5 +1,6 @@
 //! Speed graph of the *Active* page.
 
+use qldm_language::t;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -9,6 +10,7 @@ use gpui::{
 
 use crate::flow::Shape;
 use crate::look::{Look, Type, look};
+use crate::side::Side as _;
 use crate::state::COLOURS;
 use crate::store::{Measured, Store};
 use crate::text;
@@ -196,7 +198,7 @@ impl Render for Current {
         div()
             .id("current")
             .role(Role::Image)
-            .aria_label("Speed graph")
+            .aria_label(t!("Speed graph"))
             .size_full()
             .relative()
             .child(
@@ -236,7 +238,7 @@ impl Render for Current {
                         .top(top)
                         .text_color(l.dim)
                         .text_size(px(12.))
-                        .child(format!("Limit {speed}")),
+                        .child(t!("Limit {speed}")),
                 )
             })
             .when_some(label, |d, ((name, speed), at)| {
@@ -253,7 +255,7 @@ impl Render for Current {
                                 d.left(place.x + px(12.))
                             }
                         })
-                        .flex()
+                        .row()
                         .gap(px(10.))
                         .max_w(px(420.))
                         .px(px(12.))

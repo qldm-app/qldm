@@ -1,6 +1,7 @@
 //! Notifications of the Linux desktops.
 
 use notify_rust::{Hint, Notification, Urgency};
+use qldm_language::t;
 
 use crate::notes::{About, Note};
 use crate::shell::APP_ID;
@@ -32,15 +33,15 @@ fn made(note: &Note, sound: bool) -> Notification {
         .urgency(Urgency::Normal);
     match note.about {
         About::Finished if note.one().is_some() => {
-            n.action("default", "Show");
-            n.action("open", "Open").action("reveal", "Show in folder");
+            n.action("default", t!("Show"));
+            n.action("open", t!("Open")).action("reveal", t!("Show in folder"));
         }
         About::Update => {
-            n.action("default", "Show");
-            n.action("update", "Update").action("about", "What's new");
+            n.action("default", t!("Show"));
+            n.action("update", t!("Update")).action("about", t!("What's new"));
         }
         _ => {
-            n.action("default", "Show");
+            n.action("default", t!("Show"));
         }
     }
     match (sound, note.about) {

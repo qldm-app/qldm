@@ -1,5 +1,6 @@
 //! Decides what the user is told.
 
+use qldm_language::{n, t};
 use std::collections::HashMap;
 
 use qldm_ipc::{Changes, Download, Release, State};
@@ -72,14 +73,14 @@ impl Watcher {
         if looking {
             return Vec::new();
         }
-        let note = |list: Vec<&Download>, one: &str, many: &str, about: About| match list[..] {
+        let note = |list: Vec<&Download>, one: &str, many: fn(usize) -> String, about: About| match list[..] {
             [] => None,
             [d] => Some(Note {
                 title: one.into(),
                 text: match (&d.error, d.state) {
                     (Some(e), State::Failed) => format!("{}\n{e}", name(d)),
                     (_, State::Done) if is_page(d) => {
-                        format!("{}\nThe server sent a web page instead of the file.", name(d))
+                        t!("{}\nThe server sent a web page instead of the file.", name(d))
                     }
                     _ => name(d),
                 },
@@ -87,16 +88,31 @@ impl Watcher {
                 about,
             }),
             _ => Some(Note {
-                title: format!("{} {many}", list.len()),
+                title: many(list.len()),
                 text: list.iter().take(3).map(|d| name(d)).collect::<Vec<_>>().join("\n"),
                 ids: list.iter().map(|d| d.id).collect(),
                 about,
             }),
         };
         [
-            note(finished, "Download completed", "downloads completed", About::Finished),
-            note(failed, "Download failed", "downloads failed", About::Other),
-            note(started, "Download started", "downloads started", About::Other),
+            note(
+                finished,
+                t!("Download completed"),
+                |n| n!(n, "1 download completed", "{n} downloads completed"),
+                About::Finished,
+            ),
+            note(
+                failed,
+                t!("Download failed"),
+                |n| n!(n, "1 download failed", "{n} downloads failed"),
+                About::Other,
+            ),
+            note(
+                started,
+                t!("Download started"),
+                |n| n!(n, "1 download started", "{n} downloads started"),
+                About::Other,
+            ),
         ]
         .into_iter()
         .flatten()
@@ -107,7 +123,7 @@ impl Watcher {
         let newer = release.newer.as_ref()?;
         let known = release.step.is_some() || prefs.told_version.as_ref() == Some(&newer.version);
         (!known).then(|| Note {
-            title: format!("QLDM {} is available", newer.version),
+            title: t!("QLDM {} is available", newer.version),
             text: newer.notes.lines().find(|l| !l.is_empty()).unwrap_or_default().into(),
             ids: Vec::new(),
             about: if release.can_install {

@@ -1,0 +1,11 @@
+[package]
+name = "qldm-language-macro"
+description = "The macros for the texts of the QLDM interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true

@@ -6588,6 +6588,7 @@ dependencies = [
  "ksni",
  "notify-rust",
  "qldm-ipc",
+ "qldm-language",
  "qldm-system",
  "serde_json",
  "tao",
@@ -6639,6 +6640,20 @@ dependencies = [
  "sha2 0.10.9",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "qldm-language"
+version = "0.6.1"
+dependencies = [
+ "flate2",
+ "qldm-language-macro",
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
+name = "qldm-language-macro"
+version = "0.6.1"
 
 [[package]]
 name = "qldm-mux"
@@ -6720,6 +6735,7 @@ dependencies = [
  "image",
  "jiff 1.1.1",
  "qldm-ipc",
+ "qldm-language",
  "qldm-system",
  "raw-window-handle",
  "serde_json",

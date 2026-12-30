@@ -1,5 +1,6 @@
 //! What the program does while it is running in the background.
 
+use qldm_language::t;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
@@ -35,11 +36,16 @@ pub enum Choice {
     Quit,
 }
 
-pub const MENU: [&[(Choice, &str)]; 3] = [
-    &[(Choice::Open, "Open QLDM"), (Choice::Add, "Add download…")],
-    &[(Choice::PauseAll, "Pause all"), (Choice::ResumeAll, "Resume all")],
-    &[(Choice::Quit, "Quit")],
-];
+pub fn menu() -> [Vec<(Choice, &'static str)>; 3] {
+    [
+        vec![(Choice::Open, t!("Open QLDM")), (Choice::Add, t!("Add download…"))],
+        vec![
+            (Choice::PauseAll, t!("Pause all")),
+            (Choice::ResumeAll, t!("Resume all")),
+        ],
+        vec![(Choice::Quit, t!("Quit"))],
+    ]
+}
 
 /// Sends an event to the main thread.
 pub type Tell = Arc<dyn Fn(Event) + Send + Sync>;
@@ -91,7 +97,7 @@ pub fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Err(e) => {
-            shell::error_box(&format!("QLDM could not start.\n\n{e}"));
+            shell::error_box(&t!("QLDM could not start.\n\n{e}"));
             ExitCode::FAILURE
         }
     }
@@ -182,6 +188,7 @@ impl App {
     }
 
     pub fn begin(&mut self) {
+        self.prefs();
         self.tray = Tray::new(&self.tell);
         if let Some(order) = self.first.take() {
             self.obey(order);
@@ -197,10 +204,21 @@ impl App {
         });
     }
 
+    fn prefs(&self) -> Prefs {
+        let (prefs, before) = (Prefs::load(), qldm_language::language().code);
+        qldm_language::choose(prefs.language.as_deref());
+        if let Some(tray) = &self.tray
+            && qldm_language::language().code != before
+        {
+            tray.translate();
+        }
+        prefs
+    }
+
     pub fn ask(&mut self, id: Option<i64>) {
         self.questions.extend(id);
         let wait = self.questions.is_empty()
-            || (Prefs::load().quiet_in_full_screen && places::is_screen_taken() && !places::is_browser_in_front());
+            || (self.prefs().quiet_in_full_screen && places::is_screen_taken() && !places::is_browser_in_front());
         if !wait {
             for id in std::mem::take(&mut self.questions) {
                 self.show(Order::Place(id));
@@ -210,7 +228,7 @@ impl App {
     }
 
     fn closed(&mut self) {
-        let prefs = Prefs::load();
+        let prefs = self.prefs();
         let tray = self.tray.as_ref().is_some_and(Tray::is_there);
         // Some Linux desktops have no tray.
         if !prefs.close_to_tray || (cfg!(windows) && !tray) {
@@ -219,11 +237,11 @@ impl App {
         if !prefs.told_about_tray {
             let _ = Prefs::alter(|p| p.told_about_tray = true);
             let note = Note {
-                title: "QLDM is running in the background".into(),
+                title: t!("QLDM is running in the background").into(),
                 text: if tray {
-                    "Downloads continue. Use the tray icon to quit.".into()
+                    t!("Downloads continue. Use the tray icon to quit.").into()
                 } else {
-                    "Downloads continue. To quit, open QLDM and select Quit in the settings.".into()
+                    t!("Downloads continue. To quit, open QLDM and select Quit in the settings.").into()
                 },
                 ids: Vec::new(),
                 about: About::Other,
@@ -284,7 +302,7 @@ impl App {
         }
         match event {
             Event::Changes(changes) => {
-                let prefs = Prefs::load();
+                let prefs = self.prefs();
                 let looking = places::is_window_in_front();
                 for note in self.watcher.notes(&changes, &prefs, looking) {
                     self.notify(&note, &prefs);
@@ -298,8 +316,8 @@ impl App {
                 if let Some(tray) = &self.tray {
                     let text = match self.watcher.busy() {
                         (0, 0) => "QLDM".into(),
-                        (running, 0) => format!("QLDM: {running} downloading"),
-                        (running, queued) => format!("QLDM: {running} downloading, {queued} waiting"),
+                        (running, 0) => t!("QLDM: {running} downloading"),
+                        (running, queued) => t!("QLDM: {running} downloading, {queued} waiting"),
                     };
                     tray.say(text);
                 }
@@ -307,7 +325,7 @@ impl App {
             Event::Order(order) => self.obey(order),
             Event::NoWindow(why) => {
                 std::thread::spawn(move || {
-                    shell::error_box(&format!(
+                    shell::error_box(&t!(
                         "The window could not be opened. Downloads continue in the background.\n\n{why}"
                     ));
                 });
@@ -349,7 +367,7 @@ impl App {
             } else if d.state == State::Done && file.is_file() {
                 shell::open(file.as_os_str())
             } else {
-                Err(std::io::Error::other("The file was moved or deleted."))
+                Err(std::io::Error::other(t!("The file was moved or deleted.")))
             };
             if let Err(e) = result {
                 shell::error_box(&e.to_string());

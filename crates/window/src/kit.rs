@@ -1,5 +1,6 @@
 //! Common controls.
 
+use qldm_language::{is_from_right, is_rtl, t};
 use std::rc::Rc;
 
 use gpui::{
@@ -15,6 +16,7 @@ use gpui_component::{Icon, Selectable, Sizable};
 
 use crate::assets;
 use crate::look::{Look, Type, look};
+use crate::side::Side as _;
 
 pub type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -78,8 +80,39 @@ pub fn trouble(text: Option<&String>, cx: &App) -> Option<impl IntoElement + use
             .aria_label(text.clone())
             .mt(px(14.))
             .text_color(colour)
-            .child(text),
+            .child(para(text)),
     )
+}
+
+/// A text of several lines. GPUI breaks lines from left to right, so the words of other languages are placed one by one;
+/// words of the other direction that follow each other remain together.
+pub fn para(text: impl Into<SharedString>) -> AnyElement {
+    let text = text.into();
+    let words = |text: &str| text.chars().any(is_from_right);
+    if !is_rtl() || !text.trim().contains(' ') || !words(&text) {
+        return text.into_any_element();
+    }
+    let plain: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}'))
+        .collect();
+    let mut units: Vec<(bool, String)> = Vec::new();
+    for word in plain.split_whitespace() {
+        match units.last_mut() {
+            Some((false, unit)) if !words(word) => *unit = format!("{unit} {word}"),
+            _ => units.push((words(word), word.to_owned())),
+        }
+    }
+    let units = units.into_iter().map(|(right, unit)| match right {
+        true => format!("\u{202b}{unit}\u{202c}"),
+        false => unit,
+    });
+    div()
+        .row()
+        .flex_wrap()
+        .gap_x(px(4.))
+        .children(units.map(|unit| div().max_w_full().child(unit)))
+        .into_any_element()
 }
 
 pub fn ruler<V: 'static>(tell: fn(&mut V, f32, &mut Context<V>), cx: &Context<V>) -> Canvas<()> {
@@ -136,14 +169,14 @@ pub fn one_folder() -> PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Choose".into()),
+        prompt: Some(t!("Choose").into()),
     }
 }
 
 impl Says for Div {
     fn says(self, text: impl Into<SharedString>) -> Stateful<Div> {
         let text = text.into();
-        self.read_as(text.clone()).child(text)
+        self.read_as(text.clone()).child(para(text))
     }
 
     fn read_as(self, text: impl Into<SharedString>) -> Stateful<Div> {
@@ -284,7 +317,7 @@ impl RenderOnce for Button {
             .id(self.id)
             .role(Role::Button)
             .aria_label(self.name)
-            .flex()
+            .row()
             .flex_none()
             .items_center()
             .justify_center()
@@ -355,7 +388,7 @@ pub fn chip(
         .role(Role::RadioButton)
         .aria_label(label.clone())
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .flex()
+        .row()
         .flex_none()
         .items_center()
         .gap(px(7.))
@@ -375,14 +408,14 @@ pub fn chip(
         .hover(move |s| s.bg(over))
         .focus_visible(move |s| s.border_color(ring))
         .on_click(click)
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 pub fn tile(name: &'static str, colour: Hsla, size: f32, cx: &App) -> impl IntoElement {
     let l = look(cx);
     let ground = l.tint(colour, 0.2);
     div()
-        .flex()
+        .row()
         .flex_none()
         .items_center()
         .justify_center()
@@ -409,7 +442,7 @@ pub fn heading(text: &'static str, right: Option<AnyElement>, cx: &App) -> gpui:
         .role(Role::Heading)
         .aria_label(text)
         .aria_level(2)
-        .flex()
+        .row()
         .items_end()
         .justify_between()
         .size_full()
@@ -435,7 +468,7 @@ pub fn field(name: &'static str, input: &Entity<InputState>, window: &Window, cx
         .text_size(px(14.))
         .px(px(0.));
     div()
-        .flex()
+        .row()
         .items_center()
         .gap(px(10.))
         .h(px(40.))
@@ -474,7 +507,7 @@ pub fn switch(
 ) -> Stateful<Div> {
     let l = look(cx).clone();
     turned(id, Role::Switch, name.into(), on)
-        .flex()
+        .row()
         .flex_none()
         .items_center()
         .w(px(40.))
@@ -506,7 +539,7 @@ pub fn check(
     let l = look(cx).clone();
     let name = name.into();
     turned(id, Role::CheckBox, name.clone(), on)
-        .flex()
+        .row()
         .items_center()
         .gap(px(9.))
         .min_w_0()
@@ -517,7 +550,7 @@ pub fn check(
         .on_click(move |_, w, cx| set(!on, w, cx))
         .child(
             div()
-                .flex()
+                .row()
                 .flex_none()
                 .items_center()
                 .justify_center()
@@ -540,7 +573,7 @@ pub fn option(
 ) -> Stateful<Div> {
     let l = look(cx).clone();
     turned(id, Role::RadioButton, title.into(), on)
-        .flex()
+        .row()
         .gap(px(14.))
         .px(px(16.))
         .py(px(12.))
@@ -571,8 +604,8 @@ pub fn option(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).strong().child(title))
-                .child(div().text_color(l.dim).child(text)),
+                .child(div().text_size(px(14.)).strong().child(para(title)))
+                .child(div().text_color(l.dim).child(para(text))),
         )
 }
 
@@ -640,13 +673,13 @@ pub fn pick(
         .id(id)
         .role(Role::Button)
         .aria_label(format!("{name}: {chosen}"))
-        .flex()
+        .row()
         .flex_none()
         .items_center()
         .gap(px(7.))
         .h(px(30.))
-        .pl(px(11.))
-        .pr(px(8.))
+        .ps(px(11.))
+        .pe(px(8.))
         .rounded(l.capsule(8.))
         .rim(&l)
         .border_2()
@@ -671,6 +704,9 @@ fn choices_menu(
     choose: Choose,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, cx| {
+        if choices.len() > 12 {
+            menu = menu.scrollable(true).max_h(px(380.));
+        }
         for (i, (name, on)) in choices.iter().enumerate() {
             let choose = choose.clone();
             menu = menu.item(
@@ -697,7 +733,7 @@ pub fn arrow(
         .id(id)
         .role(Role::Button)
         .aria_label(format!("{name}: {chosen}"))
-        .flex()
+        .row()
         .flex_none()
         .items_center()
         .justify_center()

@@ -14,6 +14,17 @@ function size(bytes) {
   return `${i && bytes < 100 ? bytes.toFixed(1) : Math.round(bytes)} ${units[i]}`;
 }
 
+// The texts of the page are the keys of their translations.
+function translate() {
+  document.documentElement.dir = texts.direction();
+  document.documentElement.lang = texts.code();
+  for (const element of document.querySelectorAll("[data-t]")) {
+    const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.data.trim()) ?? element;
+    text.textContent = text.textContent.replace(text.textContent.trim(), t(element.dataset.t || text.textContent.trim()));
+  }
+  for (const element of document.querySelectorAll("[data-label]")) element.setAttribute("aria-label", t(element.dataset.label));
+}
+
 // Applies the appearance of the application window.
 async function wear() {
   const { look } = await chrome.storage.local.get("look");
@@ -68,7 +79,7 @@ async function settings() {
     save({ excluded: e.target.checked ? s.excluded.filter((entry) => !covers(entry)) : [...s.excluded, site] });
 }
 
-const STATES = { queued: "queued", running: "downloading", paused: "paused", failed: "failed" };
+const STATES = { queued: () => t("queued"), paused: () => t("paused"), failed: () => t("failed") };
 
 async function downloads() {
   const reply = await chrome.runtime.sendMessage({ ask: "list" });
@@ -81,8 +92,7 @@ async function downloads() {
       bar.setAttribute("aria-label", d.name);
       if (d.total) bar.value = d.done / d.total;
       else if (d.state !== "running") bar.value = 0;
-      const parts = [STATES[d.state], d.total ? `${size(d.done)} of ${size(d.total)}` : size(d.done)];
-      if (d.state === "running") parts[0] = `${size(d.speed)}/s`;
+      const parts = [d.state === "running" ? `${size(d.speed)}/s` : STATES[d.state](), d.total ? t("{done} of {total}", { done: size(d.done), total: size(d.total) }) : size(d.done)];
       one.append(make("span", "name", d.name), bar, make("span", "detail", parts.join(" · ")));
       return one;
     })
@@ -93,11 +103,11 @@ async function downloads() {
 async function connection() {
   const reply = await chrome.runtime.sendMessage({ ask: "hello" });
   $("state").className = reply?.ok ? "good" : "bad";
-  $("state").textContent = reply?.ok ? (reply.running ? "Connected" : "Ready") : "Not connected";
+  $("state").textContent = reply?.ok ? (reply.running ? t("Connected") : t("Ready")) : t("Not connected");
   if (!reply?.ok) {
     $("state").title = reply?.error ?? "";
     $("running").hidden = false;
-    $("running").textContent = `${NAME} is not installed or not set up for this browser. Downloads stay in the browser.`;
+    $("running").textContent = t("{name} is not installed or not set up for this browser. Downloads stay in the browser.", { name: NAME });
     return;
   }
   const again = async () => (await downloads()) && setTimeout(again, 1000);
@@ -112,7 +122,7 @@ async function videos() {
     const reply = await chrome.runtime.sendMessage({ video: { tab, ...what } });
     if (reply?.ok) return window.close();
     $("video-error").hidden = false;
-    $("video-error").textContent = `Failed: ${reply?.error ?? "no response"}.`;
+    $("video-error").textContent = t("Failed: {error}.", { error: reply?.error ?? t("no response") });
   };
   const found = await chrome.runtime.sendMessage({ video: { tab } });
   if (!found) return;
@@ -122,8 +132,8 @@ async function videos() {
     ...found.map((f) => {
       const li = make("li", "", "");
       const what = make("span", "what", "");
-      what.append(make("span", "name", f.name), make("span", "detail", f.stream ? "Stream" : `File, ${size(f.size)}`));
-      const button = make("button", "", f.stream ? "Select" : "Download");
+      what.append(make("span", "name", f.name), make("span", "detail", f.stream ? t("Stream") : t("File, {size}", { size: size(f.size) })));
+      const button = make("button", "", f.stream ? t("Select") : t("Download"));
       button.setAttribute("aria-label", `${button.textContent}: ${f.name}`);
       button.onclick = () => go({ take: f.url });
       li.append(what, button);
@@ -138,11 +148,11 @@ async function decisions() {
     ...log.map((d) => {
       const li = make("li", d.taken ? "taken" : "", "");
       li.title = `${d.site}, ${new Date(d.at).toLocaleString()}`;
-      li.append(make("span", "name", d.name), make("span", "detail", d.taken ? `Sent to ${NAME}${d.why ? `: ${d.why}` : ""}` : `Not captured: ${d.why}`));
+      li.append(make("span", "name", d.name), make("span", "detail", d.taken ? `${t("Sent to {name}", { name: NAME })}${d.why ? `: ${d.why}` : ""}` : t("Not captured: {why}", { why: d.why })));
       return li;
     })
   );
-  if (!log.length) $("log").append(make("li", "detail", "No activity yet."));
+  if (!log.length) $("log").append(make("li", "detail", t("No activity yet.")));
 }
 
 isCurrent().then(async (current) => {
@@ -153,6 +163,8 @@ isCurrent().then(async (current) => {
       return chrome.runtime.reload();
     }
   }
+  await texts.ready;
+  translate();
   settings();
   videos();
   decisions();

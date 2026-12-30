@@ -1,5 +1,6 @@
 //! Formatting of sizes, speeds, times and messages.
 
+use qldm_language::{n, t};
 use std::path::PathBuf;
 
 use jiff::tz::TimeZone;
@@ -37,9 +38,9 @@ pub fn size(bytes: u64) -> String {
 pub fn part_of(done: u64, total: u64) -> String {
     let (a, b) = (unit_of(done), unit_of(total));
     if a == b || done == 0 {
-        format!("{} of {}", digits(done, b), size(total))
+        t!("{} of {}", digits(done, b), size(total))
     } else {
-        format!("{} of {}", size(done), size(total))
+        t!("{} of {}", size(done), size(total))
     }
 }
 
@@ -54,21 +55,7 @@ pub fn speed_parts(bytes: u64) -> (String, String) {
     (number, format!("{}/s", UNITS[unit]))
 }
 
-/// A number with thousands separators
-pub fn number(n: u64) -> String {
-    let digits = n.to_string();
-    let parts: Vec<&str> = digits
-        .as_bytes()
-        .rchunks(3)
-        .rev()
-        .map(|p| std::str::from_utf8(p).unwrap_or_default())
-        .collect();
-    parts.join(",")
-}
-
-pub fn count(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", number(n), if n == 1 { one } else { many })
-}
+pub use qldm_language::number;
 
 pub fn speed(bytes: u64) -> String {
     let (number, unit) = speed_parts(bytes);
@@ -78,17 +65,24 @@ pub fn speed(bytes: u64) -> String {
 pub fn duration(seconds: f64) -> String {
     let s = seconds;
     match s {
-        _ if s < 59.5 => format!("{:.0} s", s.max(1.0)),
-        _ if s < 3570.0 => format!("{:.0} min", s / 60.0),
+        _ if s < 59.5 => t!("{:.0} s", s.max(1.0)),
+        _ if s < 3570.0 => t!("{:.0} min", s / 60.0),
         _ if s < 86400.0 => {
             let minutes = (s / 60.0).round() as u64;
             match minutes % 60 {
-                0 => format!("{} h", minutes / 60),
-                m => format!("{} h {m} min", minutes / 60),
+                0 => t!("{} h", minutes / 60),
+                m => t!("{} h {m} min", minutes / 60),
             }
         }
-        _ => format!("{:.0} days", (s / 86400.0).max(2.0)),
+        _ => n!((s / 86400.0).round().max(2.0), "1 day", "{n} days"),
     }
+}
+
+/// Joins texts to a list in the direction of the language.
+pub fn list<const N: usize>(parts: [&str; N]) -> String {
+    let parts = parts.into_iter().filter(|p| !p.is_empty());
+    let joined = parts.map(str::to_owned).reduce(|all, part| t!("{all}, {part}"));
+    joined.unwrap_or_default()
 }
 
 /// Words that differ between the systems.
@@ -126,18 +120,48 @@ pub fn days_ago(seconds: i64, now: i64) -> i64 {
 pub fn day(seconds: i64, now: i64) -> String {
     let then = local(seconds);
     match days_ago(seconds, now) {
-        i64::MIN..=0 => "Today".into(),
-        1 => "Yesterday".into(),
-        2..=6 => then.strftime("%A").to_string(),
-        _ if then.year() == local(now).year() => then.strftime("%-d %B").to_string(),
-        _ => then.strftime("%-d %B %Y").to_string(),
+        i64::MIN..=0 => t!("Today").into(),
+        1 => t!("Yesterday").into(),
+        2..=6 => weekday(then.weekday().to_monday_zero_offset()).into(),
+        _ if then.year() == local(now).year() => date(then.day(), then.month()),
+        _ => t!("{day} {year}", day = date(then.day(), then.month()), year = then.year()),
+    }
+}
+
+/// The day of the week, counted from Monday
+pub fn weekday(day: i8) -> &'static str {
+    match day {
+        0 => t!("Monday"),
+        1 => t!("Tuesday"),
+        2 => t!("Wednesday"),
+        3 => t!("Thursday"),
+        4 => t!("Friday"),
+        5 => t!("Saturday"),
+        _ => t!("Sunday"),
+    }
+}
+
+fn date(day: i8, month: i8) -> String {
+    match month {
+        1 => t!("{day} January"),
+        2 => t!("{day} February"),
+        3 => t!("{day} March"),
+        4 => t!("{day} April"),
+        5 => t!("{day} May"),
+        6 => t!("{day} June"),
+        7 => t!("{day} July"),
+        8 => t!("{day} August"),
+        9 => t!("{day} September"),
+        10 => t!("{day} October"),
+        11 => t!("{day} November"),
+        _ => t!("{day} December"),
     }
 }
 
 pub fn when(seconds: i64, now: i64) -> String {
     match days_ago(seconds, now) {
         0 => time(seconds),
-        1 => format!("yesterday {}", time(seconds)),
+        1 => t!("yesterday {}", time(seconds)),
         _ => format!("{} {}", day(seconds, now), time(seconds)),
     }
 }
@@ -249,7 +273,7 @@ pub fn name_in(address: &str) -> String {
         let name = magnet_part(address, "dn").map(|n| unescaped(&n.replace('+', " ")));
         return name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
             let hash = magnet_hash(address).unwrap_or_default();
-            format!("Torrent {}", hash.get(..8).unwrap_or_default())
+            t!("Torrent {}", hash.get(..8).unwrap_or_default())
         });
     }
     let path = address.split(['?', '#']).next().unwrap_or_default();
@@ -305,8 +329,8 @@ pub fn source(d: &Download) -> String {
         other => other,
     };
     match (wish.kind, wish.height) {
-        (video::Kind::Audio, _) => format!("{site}, audio"),
-        (_, Some(h)) => format!("{site}, {h}p"),
+        (video::Kind::Audio, _) => t!("{site}, audio"),
+        (_, Some(h)) => t!("{site}, {h}p"),
         _ => site.into(),
     }
 }
@@ -377,34 +401,32 @@ impl Kind {
 
     pub fn many(self) -> &'static str {
         match self {
-            Kind::Folder => "Folders",
-            Kind::Video => "Videos",
-            Kind::Music => "Music",
-            Kind::Picture => "Images",
-            Kind::Document => "Documents",
-            Kind::Program => "Programs",
-            Kind::Archive | Kind::Disc => "Archives",
-            Kind::Other => "Other files",
+            Kind::Folder => t!("Folders"),
+            Kind::Video => t!("Videos"),
+            Kind::Music => t!("Music"),
+            Kind::Picture => t!("Images"),
+            Kind::Document => t!("Documents"),
+            Kind::Program => t!("Programs"),
+            Kind::Archive | Kind::Disc => t!("Archives"),
+            Kind::Other => t!("Other files"),
         }
     }
 
     pub fn one(self, name: &str) -> String {
         let end = extension(name).to_ascii_uppercase();
-        let what = match self {
-            Kind::Disc => return "Disc image".into(),
-            Kind::Folder => return "Folder".into(),
-            Kind::Video => "video",
-            Kind::Music => "audio",
-            Kind::Picture => "picture",
-            Kind::Document => "document",
-            Kind::Program => "program",
-            Kind::Archive => "archive",
-            Kind::Other => "file",
+        let plain = end.is_empty();
+        let (alone, with_end) = match self {
+            Kind::Disc => return t!("Disc image").into(),
+            Kind::Folder => return t!("Folder").into(),
+            Kind::Video => (t!("Video"), t!("{end} video")),
+            Kind::Music => (t!("Audio"), t!("{end} audio")),
+            Kind::Picture => (t!("Picture"), t!("{end} picture")),
+            Kind::Document => (t!("Document"), t!("{end} document")),
+            Kind::Program => (t!("Program"), t!("{end} program")),
+            Kind::Archive => (t!("Archive"), t!("{end} archive")),
+            Kind::Other => (t!("File"), t!("{end} file")),
         };
-        match end.as_str() {
-            "" => what[..1].to_uppercase() + &what[1..],
-            _ => format!("{end} {what}"),
-        }
+        if plain { alone.into() } else { with_end }
     }
 }
 
@@ -450,7 +472,7 @@ pub fn basic(user: &str, password: &str) -> String {
 
 /// Converts error messages of the daemon to a title and a remedy. Matches parts of the message text.
 pub fn trouble(d: &Download) -> (String, Remedy) {
-    let error = d.error.as_deref().unwrap_or("Unknown error");
+    let error = d.error.as_deref().unwrap_or(t!("Unknown error"));
     let low = error.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
     let code = low
@@ -458,31 +480,31 @@ pub fn trouble(d: &Download) -> (String, Remedy) {
         .and_then(|(_, r)| r.get(..3)?.parse::<u16>().ok());
     let at = percent(d)
         .filter(|_| d.done > 0)
-        .map(|p| format!(" at {p}"))
+        .map(|p| t!(" at {p}"))
         .unwrap_or_default();
-    let on = if d.done > 0 { ", then resume" } else { "" };
+    let on = if d.done > 0 { t!(", then resume") } else { "" };
     match code {
-        Some(401) => return ("The site requires a user name and password.".into(), Remedy::SignIn),
+        Some(401) => return (t!("The site requires a user name and password.").into(), Remedy::SignIn),
         Some(403) => {
-            let why = "The link may have expired, or you need to sign in.";
+            let why = t!("The link may have expired, or you need to sign in.");
             return (
-                format!("Access denied{at}. {why} Get a new link from the source page{on}."),
+                t!("Access denied{at}. {why} Get a new link from the source page{on}."),
                 Remedy::Page,
             );
         }
-        Some(404) => return ("File not found on the server.".into(), Remedy::Page),
+        Some(404) => return (t!("File not found on the server.").into(), Remedy::Page),
         Some(410) => {
             return (
-                format!("The link has expired{at}. Get a new one from the source page{on}."),
+                t!("The link has expired{at}. Get a new one from the source page{on}."),
                 Remedy::Page,
             );
         }
         _ => {}
     }
     if has(&["web page instead"]) {
-        let why = "The link may have expired, or you need to sign in.";
+        let why = t!("The link may have expired, or you need to sign in.");
         return (
-            format!("The server sent a web page instead of the file. {why}"),
+            t!("The server sent a web page instead of the file. {why}"),
             Remedy::Page,
         );
     }
@@ -494,7 +516,7 @@ pub fn trouble(d: &Download) -> (String, Remedy) {
         "resolve",
     ]) {
         return (
-            "Server not found. Check the address and your internet connection.".into(),
+            t!("Server not found. Check the address and your internet connection.").into(),
             Remedy::Retry,
         );
     }
@@ -506,7 +528,7 @@ pub fn trouble(d: &Download) -> (String, Remedy) {
         "disk full",
     ]) {
         return (
-            "Not enough disk space. Free up space or choose another folder.".into(),
+            t!("Not enough disk space. Free up space or choose another folder.").into(),
             Remedy::Folder,
         );
     }
@@ -518,19 +540,22 @@ pub fn trouble(d: &Download) -> (String, Remedy) {
         "permission denied",
         "write protected",
     ]) {
-        return ("Cannot write to the folder. Choose another one.".into(), Remedy::Folder);
+        return (
+            t!("Cannot write to the folder. Choose another one.").into(),
+            Remedy::Folder,
+        );
     }
     if has(&["os error 2)", "os error 3)", "os error 21)"]) {
         return (
-            "The folder or drive is not available. Reconnect it or choose another folder.".into(),
+            t!("The folder or drive is not available. Reconnect it or choose another folder.").into(),
             Remedy::Folder,
         );
     }
     if has(&["sha-256"]) {
-        return ("Checksum mismatch. The file was deleted.".into(), Remedy::Retry);
+        return (t!("Checksum mismatch. The file was deleted.").into(), Remedy::Retry);
     }
     if has(&["timed out", "timeout", "connection", "os error 100", "os error 104"]) {
-        return (format!("Connection lost{at}."), Remedy::Retry);
+        return (t!("Connection lost{at}."), Remedy::Retry);
     }
     let mut text = error[..error.chars().next().map_or(0, char::len_utf8)].to_uppercase();
     text += &error[text.len().min(error.len())..];
@@ -557,9 +582,9 @@ pub fn is_page(d: &Download) -> bool {
 pub fn torrent_step(d: &Download) -> Option<&'static str> {
     let torrent = d.torrent.as_ref()?;
     match () {
-        _ if torrent.checking => Some("checking files"),
-        _ if !torrent.known => Some("fetching file list"),
-        _ if d.connections == 0 && d.speed == 0 => Some("no peers found"),
+        _ if torrent.checking => Some(t!("checking files")),
+        _ if !torrent.known => Some(t!("fetching file list")),
+        _ if d.connections == 0 && d.speed == 0 => Some(t!("no peers found")),
         _ => None,
     }
 }
@@ -570,10 +595,10 @@ pub fn shared(d: &Download, ratio: f64) -> String {
     };
     let enough = (d.done as f64 * ratio) as u64;
     match torrent.sharing {
-        Some(Sharing::UntilEnough) if enough > 0 => format!("{} uploaded", part_of(torrent.given.min(enough), enough)),
-        Some(Sharing::Paused) if torrent.given > 0 => format!("paused, {} uploaded", size(torrent.given)),
-        Some(Sharing::Paused) => "paused".into(),
-        _ => format!("{} uploaded", size(torrent.given)),
+        Some(Sharing::UntilEnough) if enough > 0 => t!("{} uploaded", part_of(torrent.given.min(enough), enough)),
+        Some(Sharing::Paused) if torrent.given > 0 => t!("paused, {} uploaded", size(torrent.given)),
+        Some(Sharing::Paused) => t!("paused").into(),
+        _ => t!("{} uploaded", size(torrent.given)),
     }
 }
 

@@ -17,6 +17,8 @@ qldm-system = { path = "crates/system" }
 qldm-host = { path = "crates/host" }
 qldm-mux = { path = "crates/mux" }
 qldm-video = { path = "crates/video" }
+qldm-language = { path = "crates/language" }
+qldm-language-macro = { path = "crates/language-macro" }
 qldm-torrent = { path = "crates/torrent" }
 testkit = { path = "crates/testkit" }
 # gzip is disabled because it is incompatible with range requests.

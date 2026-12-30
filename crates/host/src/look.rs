@@ -8,6 +8,9 @@ pub struct Look {
     glass: bool,
     /// In percent.
     transparency: u8,
+    /// The code of the chosen language; nothing for the one of the system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
 }
 
 /// The appearance settings in `desktop.json`.
@@ -17,6 +20,7 @@ struct Chosen {
     theme: String,
     glass: bool,
     transparency: u8,
+    language: Option<String>,
 }
 
 impl Default for Chosen {
@@ -25,6 +29,7 @@ impl Default for Chosen {
             theme: "system".into(),
             glass: true,
             transparency: 50,
+            language: None,
         }
     }
 }
@@ -50,6 +55,7 @@ fn worn(chosen: Chosen, light: Option<bool>, transparent: Option<bool>) -> Optio
         dark,
         glass: chosen.glass && transparent != Some(false),
         transparency: chosen.transparency.min(100),
+        language: chosen.language,
     })
 }
 
@@ -104,11 +110,14 @@ mod tests {
                 dark,
                 glass,
                 transparency,
+                language: None,
             })
         };
         assert_eq!(worn(set("{}"), Some(false), Some(true)), look(true, true, 50));
         assert_eq!(worn(set("{}"), Some(true), Some(false)), look(false, false, 50));
         assert_eq!(worn(set("{}"), None, None), None);
+        let urdu = worn(set(r#"{"language": "ur"}"#), Some(true), None).unwrap();
+        assert_eq!(urdu.language.as_deref(), Some("ur"));
         let own = r#"{"theme": "dark", "glass": false, "transparency": 200, "compact": true}"#;
         assert_eq!(worn(set(own), Some(true), Some(true)), look(true, false, 100));
         assert_eq!(

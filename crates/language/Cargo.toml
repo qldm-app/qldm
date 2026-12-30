@@ -1,0 +1,18 @@
+[package]
+name = "qldm-language"
+description = "The texts of the QLDM interface in all languages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+flate2 = "1.1"
+qldm-language-macro.workspace = true
+sys-locale = "0.3"
+
+[build-dependencies]
+flate2 = "1.1"
+serde_json.workspace = true

@@ -7,7 +7,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::app::{App, Choice, Event, MENU, Tell};
+use crate::app::{App, Choice, Event, Tell, menu};
 use crate::single::Order;
 
 pub fn run(make: impl FnOnce(Tell) -> Result<Option<App>, String>) -> Result<(), String> {
@@ -50,22 +50,25 @@ fn clicked(event: TrayIconEvent) -> Option<Order> {
     }
 }
 
+fn translated() -> Menu {
+    let all = Menu::new();
+    for (i, group) in menu().iter().enumerate() {
+        if i > 0 {
+            let _ = all.append(&PredefinedMenuItem::separator());
+        }
+        for (choice, label) in group {
+            let _ = all.append(&MenuItem::with_id(format!("{choice:?}"), label, true, None));
+        }
+    }
+    all
+}
+
 impl Tray {
     pub fn new(tell: &Tell) -> Option<Tray> {
-        let menu = Menu::new();
-        let mut choices: Vec<(String, Choice)> = Vec::new();
-        for (i, group) in MENU.iter().enumerate() {
-            if i > 0 {
-                let _ = menu.append(&PredefinedMenuItem::separator());
-            }
-            for (choice, label) in *group {
-                let _ = menu.append(&MenuItem::with_id(*label, label, true, None));
-                choices.push(((*label).into(), *choice));
-            }
-        }
+        let choices: Vec<Choice> = menu().iter().flatten().map(|(choice, _)| *choice).collect();
         let send = tell.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
-            if let Some((_, choice)) = choices.iter().find(|(id, _)| e.id().as_ref() == id) {
+            if let Some(choice) = choices.iter().find(|c| e.id().as_ref() == format!("{c:?}")) {
                 send(Event::Menu(*choice));
             }
         })));
@@ -76,7 +79,7 @@ impl Tray {
             }
         }));
         let mut builder = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(translated()))
             .with_menu_on_left_click(false)
             .with_tooltip("QLDM");
         // The icon of the program itself, set in build.rs.
@@ -88,6 +91,11 @@ impl Tray {
 
     pub fn is_there(&self) -> bool {
         true
+    }
+
+    /// Shows the menu in the current language.
+    pub fn translate(&self) {
+        self.0.set_menu(Some(Box::new(translated())));
     }
 
     pub fn say(&self, text: String) {

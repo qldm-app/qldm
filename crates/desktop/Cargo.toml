@@ -11,6 +11,7 @@ build = "build.rs"
 [dependencies]
 serde_json.workspace = true
 qldm-ipc.workspace = true
+qldm-language.workspace = true
 qldm-system.workspace = true
 
 [target.'cfg(unix)'.dependencies]

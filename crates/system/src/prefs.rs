@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// The code of the language; by default, that of the system
+    pub language: Option<String>,
     pub theme: Theme,
     pub glass: bool,
     /// How see-through the glass is, in percent.
@@ -71,6 +73,7 @@ pub struct Spot {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
+            language: None,
             theme: Theme::System,
             glass: true,
             transparency: 50,

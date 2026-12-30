@@ -133,7 +133,7 @@
 
   const ARROW = "M8 2v8m0 0L4.8 6.8M8 10l3.2-3.2M2.5 12.5h11";
   function barOf(main, hide) {
-    const away = button("away", "", hide, { title: "Hide", ariaLabel: "Hide this button" });
+    const away = button("away", "", hide, { title: t("Hide"), ariaLabel: t("Hide this button") });
     away.append(icon("M4.5 4.5l7 7m0-7l-7 7"));
     const bar = make("div", "bar");
     bar.append(main, away);
@@ -142,7 +142,7 @@
 
   function build() {
     const main = button("main", "", () => (ui.panel ? closePanel() : openPanel()), { ariaExpanded: "false", ariaHasPopup: "dialog" });
-    main.append(icon(ARROW), "Download this video");
+    main.append(icon(ARROW), t("Download this video"));
     const bar = barOf(main, () => (hidden.set(current, here()), leave()));
     let rests = 0;
     main.addEventListener("pointerenter", () => (rests = setTimeout(() => prepare(true), 120)));
@@ -160,11 +160,11 @@
     if (!wanted) return whole?.host.remove();
     if (whole?.host.isConnected) return;
     if (!whole) {
-      const text = make("span", "", "Download this playlist", { role: "status" });
+      const text = make("span", "", t("Download this playlist"), { role: "status" });
       const main = button("main", "", async () => {
         const reply = await openList();
         if (!reply?.ok) text.textContent = wrong(reply ?? {});
-        setTimeout(() => (text.textContent = "Download this playlist"), 5000);
+        setTimeout(() => (text.textContent = t("Download this playlist")), 5000);
       });
       main.append(icon(ARROW), text);
       whole = stage(barOf(main, () => ((hiddenList = here()), offerList())));
@@ -180,6 +180,8 @@
   }
   function dress(skin) {
     skin.className = `skin ${look ? (look.dark ? "dark" : "light") : ""} ${look?.glass ? "glass" : ""}`;
+    skin.dir = texts.direction();
+    skin.lang = texts.code();
     if (!look?.glass) return;
     const usual = look.dark ? 0.753 : 0.78;
     const part = look.transparency / 50;
@@ -272,7 +274,7 @@
 
   function openPanel() {
     if (!alive()) return leave();
-    ui.panel = make("section", "panel", "", { role: "dialog", ariaLabel: `Download with ${NAME}`, tabIndex: -1 });
+    ui.panel = make("section", "panel", "", { role: "dialog", ariaLabel: t("Download with {name}", { name: NAME }), tabIndex: -1 });
     ui.panel.append(make("div", "body"));
     subject = null;
     ui.bar.after(ui.panel);
@@ -281,7 +283,7 @@
     port.onMessage.addListener(told);
     port.onDisconnect.addListener(() => {
       port = null;
-      if (ui?.panel && !ui.panel.dataset.over) problem({ error: `the connection to ${NAME} was lost` });
+      if (ui?.panel && !ui.panel.dataset.over) problem({ error: t("The connection to {name} was lost", { name: NAME }) });
     });
     beat = setInterval(() => say({ here: true }), 10_000);
     search();
@@ -314,7 +316,7 @@
     const before = subject;
     subject = { at: here(), src: current?.currentSrc, early: false };
     subject.early = !!before && before.at !== subject.at && before.src === subject.src;
-    fill(make("p", "wait", "Loading formats…", { role: "status" }));
+    fill(make("p", "wait", t("Loading formats…"), { role: "status" }));
     say({ look: asked(source) });
   };
 
@@ -331,7 +333,7 @@
     if (message.found) return choose(message);
     if (message.taken) {
       ui.panel.dataset.over = "yes";
-      fill(make("p", "good", `Added to ${NAME}.`, { role: "status" }));
+      fill(make("p", "good", t("Added to {name}.", { name: NAME }), { role: "status" }));
       return setTimeout(() => ui?.panel?.dataset.over && closePanel(), 2500);
     }
     problem(message);
@@ -339,33 +341,34 @@
 
   function others({ sources, source }) {
     if (!sources || sources.length < 2) return null;
-    const select = make("select", "", "", { ariaLabel: "Found on this page" });
-    select.append(...sources.map((s, i) => make("option", "", { stream: "Stream", file: "File", page: "Page" }[s.kind] + (s.name ? `: ${s.name}` : "") + (s.size ? `, ${size(s.size)}` : ""), { value: i, selected: i === source })));
+    const select = make("select", "", "", { ariaLabel: t("Found on this page") });
+    select.append(...sources.map((s, i) => make("option", "", { stream: t("Stream"), file: t("File"), page: t("Page") }[s.kind] + (s.name ? `: ${s.name}` : "") + (s.size ? `, ${size(s.size)}` : ""), { value: i, selected: i === source })));
     select.addEventListener("change", (event) => event.isTrusted && search(Number(select.value)));
-    const label = make("label", "row", "Source ");
+    const label = make("label", "row", `${t("Source")} `);
     label.append(select);
     return label;
   }
 
+  const rough = (about, bytes) => (about ? t("about {size}", { size: size(bytes) }) : size(bytes));
   const site = () => location.hostname.replace(/^www\./, "");
   const footer = () => {
     const foot = make("footer");
     foot.append(
-      button("link", "More options", () => (say({ open: true }), closePanel()), { title: `Opens ${NAME}` }),
-      button("link", `Disable on ${site()}`, () => (say({ never: location.hostname }), leave()))
+      button("link", t("More options"), () => (say({ open: true }), closePanel()), { title: t("Opens {name}", { name: NAME }) }),
+      button("link", t("Disable on {site}", { site: site() }), () => (say({ never: location.hostname }), leave()))
     );
     return foot;
   };
 
-  const wrong = (reply) => (reply.unreachable ? `${NAME} is not installed or not set up for this browser.` : `${reply.error ?? "The download failed"}`.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."));
+  const wrong = (reply) => (reply.unreachable ? t("{name} is not installed or not set up for this browser.", { name: NAME }) : `${reply.error ?? t("The download failed")}`.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."));
   function problem(message) {
-    fill(make("p", "bad", wrong(message), { role: "alert" }), others(message), button("", "Retry", () => (port ? search(message.source) : (closePanel(), openPanel()))), footer());
+    fill(make("p", "bad", wrong(message), { role: "alert" }), others(message), button("", t("Retry"), () => (port ? search(message.source) : (closePanel(), openPanel()))), footer());
   }
 
   const label = (c) => {
     const height = c.height ?? (c.kind === "video" && current?.videoHeight ? Math.min(current.videoHeight, current.videoWidth || Infinity) : null);
     if (c.kind === "audio") return { m4a: "M4A", opus: "Opus", mp3: "MP3", ogg: "Ogg" }[c.ext] ?? c.ext.toUpperCase();
-    return `${height ? `${height}p` : "Video"}${c.fps > 30 ? ` ${c.fps} fps` : ""}${c.hdr ? " HDR" : ""}`;
+    return `${height ? `${height}p` : t("Video")}${c.fps > 30 ? ` ${c.fps} fps` : ""}${c.hdr ? " HDR" : ""}`;
   };
 
   const OTHER = "other";
@@ -373,45 +376,45 @@
 
   function choose({ found, last, sources, source, folders, folder }) {
     if (found.entries?.length) {
-      const text = make("p", "", `“${found.title}” is a playlist with ${found.entries.length} videos.`);
-      return fill(text, others({ sources, source }), button("primary", `Open in ${NAME}`, () => (say({ open: true }), closePanel())), footer());
+      const text = make("p", "", t("“{title}” is a playlist. Number of videos: {number}", { title: found.title, number: found.entries.length }));
+      return fill(text, others({ sources, source }), button("primary", t("Open in {name}", { name: NAME }), () => (say({ open: true }), closePanel())), footer());
     }
     const head = make("header");
     const tile = make("span", "tile");
     tile.append(icon("M2 3h12v10H2zM6.5 5.8 10 8l-3.5 2.2z"));
     const about = make("div");
-    about.append(make("h2", "", found.title || document.title || "Video", { title: found.title }), make("span", "dim", [site(), found.seconds && clock(found.seconds)].filter(Boolean).join(", ")));
+    about.append(make("h2", "", found.title || document.title || t("Video"), { title: found.title }), make("span", "dim", [site(), found.seconds && clock(found.seconds)].filter(Boolean).join(", ")));
     head.append(tile, about);
 
     const like = (c) => last && !c.more && c.kind === last.kind && c.ext === last.ext && (c.height ?? 0) <= (last.height ?? Infinity) && (last.kind === "audio" || (c.codec === last.codec));
     const chosen = Math.max(0, found.choices.findIndex(like));
-    const list = make("div", "choices", "", { role: "radiogroup", ariaLabel: "Quality" });
+    const list = make("div", "choices", "", { role: "radiogroup", ariaLabel: t("Quality") });
     const rows = found.choices.map((c, i) => {
       const row = make("label", `choice${c.more ? " more" : ""}`);
       const input = make("input", "", "", { type: "radio", name: "choice", value: i, checked: i === chosen });
-      const bytes = c.bytes ? `${c.about ? "about " : ""}${size(c.bytes)}` : "";
-      const detail = c.kind === "audio" ? (c.ext === "mp3" && !c.formats.length ? "" : "Audio only") : [c.ext.toUpperCase(), c.codec].filter(Boolean).join(", ");
+      const bytes = c.bytes ? rough(c.about, c.bytes) : "";
+      const detail = c.kind === "audio" ? (c.ext === "mp3" && !c.formats.length ? "" : t("Audio only")) : [c.ext.toUpperCase(), c.codec].filter(Boolean).join(", ");
       row.append(input, make("span", "what", label(c)), make("span", "dim", detail), make("span", "size", bytes));
       return row;
     });
     list.append(...rows);
-    const more = found.choices.some((c) => c.more) && button("link", "All formats…", () => (list.classList.add("all"), more.remove(), place()));
+    const more = found.choices.some((c) => c.more) && button("link", t("All formats…"), () => (list.classList.add("all"), more.remove(), place()));
 
-    const audio = make("select", "", "", { ariaLabel: "Audio language" });
-    audio.append(...(found.audio ?? []).map((a) => make("option", "", languageName(a.language, a.name) + (a.main ? " (default)" : ""), { value: a.main ? "" : a.language })));
-    const spoken = make("label", "row", "Audio ");
+    const audio = make("select", "", "", { ariaLabel: t("Audio language") });
+    audio.append(...(found.audio ?? []).map((a) => make("option", "", languageName(a.language, a.name) + (a.main ? ` (${t("original")})` : ""), { value: a.main ? "" : a.language })));
+    const spoken = make("label", "row", `${t("Audio")} `);
     spoken.append(audio);
 
     const texts = make("details", "texts");
-    const count = make("summary", "", "Subtitles");
+    const count = make("summary", "", t("Subtitles"));
     const boxes = (found.subtitles ?? []).slice(0, 200).map((s) => {
       const row = make("label", "check");
-      row.append(make("input", "", "", { type: "checkbox", value: s.language }), languageName(s.language, s.name) + (s.automatic ? " (auto-generated)" : ""));
+      row.append(make("input", "", "", { type: "checkbox", value: s.language }), languageName(s.language, s.name) + (s.automatic ? ` (${t("auto-generated")})` : ""));
       return row;
     });
     texts.append(count, ...boxes);
     const ticked = () => [...texts.querySelectorAll("input:checked")].map((i) => i.value);
-    texts.addEventListener("change", () => (count.textContent = ticked().length ? `Subtitles (${ticked().length})` : "Subtitles"));
+    texts.addEventListener("change", () => (count.textContent = ticked().length ? `${t("Subtitles")} (${ticked().length})` : t("Subtitles")));
     texts.addEventListener("toggle", place);
 
     const now = () => found.choices[Number(list.querySelector("input:checked")?.value ?? 0)];
@@ -428,28 +431,27 @@
     function changed() {
       const c = now();
       texts.hidden = c?.kind === "audio" || !boxes.length;
-      const about = c?.about ? "about " : "";
-      makeup.textContent = c?.kind === "video" && c.sound && c.bytes > c.sound ? `Video ${about}${size(c.bytes - c.sound)}, audio ${about}${size(c.sound)}` : "";
+      makeup.textContent = c?.kind === "video" && c.sound && c.bytes > c.sound ? t("Video {video}, audio {audio}", { video: rough(c.about, c.bytes - c.sound), audio: rough(c.about, c.sound) }) : "";
       makeup.hidden = !makeup.textContent;
       const same = found.choices.filter((o) => o.kind === "video" && o.bytes && o.height === c?.height && (o.fps ?? 0) >= (c.fps ?? 0) && o.hdr === c.hdr);
       const least = same.reduce((a, b) => (b.bytes < a.bytes ? b : a), c ?? {});
       smaller.hidden = !(c?.kind === "video" && c.bytes && least.bytes < c.bytes * 0.8);
       smaller.value = found.choices.indexOf(least);
-      if (!smaller.hidden) smaller.textContent = `Smaller file: ${size(least.bytes)} (${least.codec})`;
+      if (!smaller.hidden) smaller.textContent = t("Smaller file: {size} ({codec})", { size: size(least.bytes), codec: least.codec });
       place();
     }
     list.addEventListener("change", changed);
 
-    const name = make("input", "text", "", { type: "text", value: found.title || document.title, maxLength: 200, spellcheck: false, ariaLabel: "File name" });
-    const named = make("label", "row", "Name ");
+    const name = make("input", "text", "", { type: "text", value: found.title || document.title, maxLength: 200, spellcheck: false, ariaLabel: t("File name") });
+    const named = make("label", "row", `${t("Name")} `);
     named.append(name);
-    const where = make("select", "", "", { ariaLabel: "Folder" });
+    const where = make("select", "", "", { ariaLabel: t("Folder") });
     let chosenFolder = 0;
     useFolders = ({ folders, folder }) => {
       chosenFolder = folder ?? 0;
       where.replaceChildren(
-        ...(folders ?? []).map((f, i) => make("option", "", i ? f : `Default: ${f}`, { value: i, selected: i === chosenFolder })),
-        make("option", "", "Browse…", { value: OTHER })
+        ...(folders ?? []).map((f, i) => make("option", "", i ? f : t("Default: {folder}", { folder: f }), { value: i, selected: i === chosenFolder })),
+        make("option", "", t("Browse…"), { value: OTHER })
       );
     };
     useFolders({ folders, folder });
@@ -458,16 +460,16 @@
       where.value = chosenFolder;
       say({ folder: true });
     });
-    const saved = make("label", "row", "Folder ");
+    const saved = make("label", "row", `${t("Folder")} `);
     saved.append(where);
 
-    const go = button("primary", "Download", () => {
+    const go = button("primary", t("Download"), () => {
       const { kind, ext, formats, height, codec } = now();
       go.disabled = true;
-      go.textContent = "Starting…";
+      go.textContent = t("Starting…");
       say({ take: { kind, ext, formats, height, codec, subtitles: kind === "audio" ? [] : ticked(), audio: audio.value || null, name: name.value.trim(), folder: chosenFolder } });
     });
-    fill(head, list, more, makeup, smaller, found.audio?.length > 1 && spoken, texts, named, folders?.length > 0 && saved, others({ sources, source }), go, inList() && button("", "Entire playlist…", async () => {
+    fill(head, list, more, makeup, smaller, found.audio?.length > 1 && spoken, texts, named, folders?.length > 0 && saved, others({ sources, source }), go, inList() && button("", t("Entire playlist…"), async () => {
       const reply = await openList();
       if (reply?.ok) closePanel();
       else problem(reply ?? {});
@@ -494,8 +496,8 @@
     .skin.glass.dark { --backdrop: blur(28px) saturate(1.6) brightness(.72); }
     * { box-sizing: border-box; margin: 0; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--edge) 60%, transparent) transparent; }
     [hidden] { display: none !important; }
-    .bar, .panel { font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); text-align: left; letter-spacing: normal; cursor: default; user-select: none; background: var(--pane); backdrop-filter: var(--backdrop); }
-    .bar { display: flex; width: max-content; margin-left: auto; border-radius: 17px; box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgb(0 0 0 / .35), var(--rim); transition: opacity .2s, visibility .2s; overflow: hidden; }
+    .bar, .panel { font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); text-align: start; letter-spacing: normal; cursor: default; user-select: none; background: var(--pane); backdrop-filter: var(--backdrop); }
+    .bar { display: flex; width: max-content; margin-inline-start: auto; border-radius: 17px; box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgb(0 0 0 / .35), var(--rim); transition: opacity .2s, visibility .2s; overflow: hidden; }
     .bar.asleep { opacity: 0; visibility: hidden; }
     button, select, input { font: inherit; color: inherit; }
     button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 4px 14px; border: 0; border-radius: var(--capsule); background: var(--up2); box-shadow: var(--rim); font-weight: 600; }

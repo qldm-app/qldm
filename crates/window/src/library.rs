@@ -1,5 +1,6 @@
 //! The *Library* page.
 
+use qldm_language::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use qldm_ipc::Download;
 
 use crate::kit::{self, Button, Says, chip, icon, one_line};
 use crate::look::{SIDE, TITLE, Type, look};
+use crate::side::Side as _;
 use crate::stack::Stack;
 use crate::state::Order;
 use crate::store::{Page, Store};
@@ -214,11 +216,11 @@ impl Library {
         let name = text::name(&d);
         let kind = Kind::of_download(&d);
         let place = if gone {
-            "Moved or deleted".into()
+            t!("Moved or deleted").into()
         } else {
             d.dir.display().to_string()
         };
-        let below = format!("{}, {place}", text::size(d.done));
+        let below = text::list([&text::size(d.done), &place]);
         let end = text::extension(&name).to_uppercase();
         let edge = if chosen { l.ink } else { l.line };
         let picture = self.pictures.of.get(&id).cloned().flatten().filter(|_| !gone);
@@ -270,7 +272,7 @@ impl Library {
         let (chosen, gone) = (store.chosen.contains(&id), store.state.missing.contains(&id));
         let name = text::name(&d);
         let place = if gone {
-            "Moved or deleted".into()
+            t!("Moved or deleted").into()
         } else {
             d.dir.display().to_string()
         };
@@ -280,7 +282,7 @@ impl Library {
             .size_full()
             .mx(px(-14.))
             .px(px(14.))
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .rounded(px(10.))
@@ -297,8 +299,8 @@ impl Library {
                     .font_weight(gpui::FontWeight::MEDIUM),
             )
             .child(one_line(text::shown(&place)).w(px(220.)).flex_none().text_color(l.dim))
-            .child(div().w(px(76.)).flex_none().text_right().text_color(l.dim).child(size))
-            .child(div().w(px(52.)).flex_none().text_right().text_color(l.dim).child(time))
+            .child(div().w(px(76.)).flex_none().text_end().text_color(l.dim).child(size))
+            .child(div().w(px(52.)).flex_none().text_end().text_color(l.dim).child(time))
             .into_any_element()
     }
 
@@ -332,17 +334,17 @@ impl Library {
         let narrow = self.scroll.bounds().size.width < px(880.);
         let filters = || {
             div()
-                .flex()
+                .row()
                 .flex_wrap()
                 .min_w_0()
                 .gap(px(8.))
-                .child(filter(None, "All"))
+                .child(filter(None, t!("All")))
                 .children(Kind::FILTERS.map(|k| filter(Some(k), k.many())))
         };
         let sorted = match self.sorted {
-            Order::Newest => "Newest first",
-            Order::Name => "Name",
-            Order::Largest => "Size",
+            Order::Newest => t!("Newest first"),
+            Order::Name => t!("Name"),
+            Order::Largest => t!("Size"),
         };
         let next: fn(&mut Library) = |t| {
             t.sorted = match t.sorted {
@@ -352,12 +354,12 @@ impl Library {
             }
         };
         let (view, tip) = if self.dense {
-            ("tiles", "Grid view")
+            ("tiles", t!("Grid view"))
         } else {
-            ("list", "List view")
+            ("list", t!("List view"))
         };
         div()
-            .flex()
+            .row()
             .flex_none()
             .items_center()
             .gap(px(8.))
@@ -369,11 +371,11 @@ impl Library {
                     .id("library-title")
                     .role(Role::Heading)
                     .aria_level(1)
-                    .aria_label("Completed")
+                    .aria_label(t!("Completed"))
                     .title(28.)
                     .line_height(px(36.))
-                    .mr(px(18.))
-                    .child("Completed"),
+                    .me(px(18.))
+                    .child(t!("Completed")),
             )
             .child(if narrow { div().flex_1() } else { filters().flex_1() })
             .child(Button::new("sort", sorted).height(32.).quiet().on_click(change(next)))
@@ -421,7 +423,7 @@ impl Render for Library {
             let row = match seen.key {
                 Row::Day(day) => div()
                     .size_full()
-                    .flex()
+                    .row()
                     .items_end()
                     .pb(px(11.))
                     .name()
@@ -430,7 +432,7 @@ impl Render for Library {
                 Row::Tiles(ids) => {
                     let empty = self.columns - ids.len();
                     let tiles: Vec<AnyElement> = ids.into_iter().map(|id| self.tile(id, cx)).collect();
-                    let tiles = div().size_full().flex().gap(px(GAP)).children(tiles);
+                    let tiles = div().size_full().row().gap(px(GAP)).children(tiles);
                     tiles
                         .children((0..empty).map(|_| div().flex_1().min_w_0()))
                         .into_any_element()
@@ -441,8 +443,8 @@ impl Render for Library {
             rows.push(
                 div()
                     .absolute()
-                    .left(SIDE)
-                    .right(SIDE)
+                    .start(SIDE)
+                    .end(SIDE)
                     .top(px(seen.top))
                     .h(px(seen.height))
                     .child(row),
@@ -452,7 +454,7 @@ impl Render for Library {
         let list = div()
             .id("library-list")
             .role(Role::List)
-            .aria_label("Completed files")
+            .aria_label(t!("Completed files"))
             .key_context("Downloads")
             .track_focus(&self.focus)
             .size_full()
@@ -490,15 +492,15 @@ impl Render for Library {
                     .vertical_scrollbar(&self.scroll)
                     .when(nothing, |d| {
                         let words = if self.kind.is_some() {
-                            "No files of this type."
+                            t!("No files of this type.")
                         } else {
-                            "Completed downloads appear here."
+                            t!("Completed downloads appear here.")
                         };
                         d.child(
                             div()
                                 .absolute()
                                 .inset_0()
-                                .flex()
+                                .row()
                                 .items_center()
                                 .justify_center()
                                 .text_color(l.dim)

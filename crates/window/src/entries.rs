@@ -1,5 +1,6 @@
 //! Selection of the videos of a playlist or series.
 
+use qldm_language::{n, t};
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
@@ -13,6 +14,7 @@ use qldm_ipc::{Download, Reply, Request, State as Doing};
 
 use crate::kit::{check, field, one_line};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text;
 
@@ -60,8 +62,8 @@ impl Entries {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let find = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let range = cx.new(|cx| InputState::new(window, cx).placeholder("Range: 1-20"));
+        let find = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search")));
+        let range = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Range: 1-20")));
         let news = [
             cx.subscribe(&find, |this: &mut Self, _, event: &InputEvent, cx| {
                 if let InputEvent::Change = event {
@@ -86,8 +88,8 @@ impl Entries {
             let state = &store.read(cx).state;
             let known = |d: &Download| match d.state {
                 Doing::Done if state.missing.contains(&d.id) => None,
-                Doing::Done => Some("Downloaded"),
-                _ => Some("In the list"),
+                Doing::Done => Some(t!("Downloaded")),
+                _ => Some(t!("In the list")),
             };
             let all = state.downloads.values().filter(|d| d.video.is_some());
             let all: HashMap<&str, &'static str> =
@@ -217,11 +219,11 @@ impl Entries {
     fn row(&self, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx).clone();
         let me = cx.entity().downgrade();
-        let line = div().flex().items_center().gap(px(12.)).h(px(ROW)).w_full().pr(px(14.));
+        let line = div().row().items_center().gap(px(12.)).h(px(ROW)).w_full().pe(px(14.));
         match row {
             Row::Part(name, which) => {
                 let on = which.iter().all(|i| self.picked.contains(i));
-                let count = text::count(which.len() as u64, "video", "videos");
+                let count = n!(which.len(), "1 video", "{n} videos");
                 let id = SharedString::from(format!("part-{}", which[0]));
                 let which = which.clone();
                 let set = move |on: bool, _: &mut Window, cx: &mut gpui::App| {
@@ -270,9 +272,9 @@ fn rows(entries: &[Entry], words: &str) -> Vec<Row> {
         words.split_whitespace().all(|w| title.contains(w))
     };
     let part = |e: &Entry| match (e.season, &e.part) {
-        (Some(season), _) => format!("Season {season}"),
+        (Some(season), _) => t!("Season {season}"),
         (None, Some(part)) => part.clone(),
-        _ => "Other videos".into(),
+        _ => t!("Other videos").into(),
     };
     let has_parts = entries.iter().any(|e| e.season.is_some() || e.part.is_some());
     let shown = entries.iter().enumerate().filter(|(_, e)| fits(e)).map(|(i, _)| i);
@@ -326,13 +328,13 @@ impl Render for Entries {
         let count = rows.len();
         let me = cx.entity().downgrade();
         let all_on = !shown.is_empty() && shown.iter().all(|i| self.picked.contains(i));
-        let all = check("all", "Select all", all_on, cx, move |on, _, cx| {
+        let all = check("all", t!("Select all"), all_on, cx, move |on, _, cx| {
             let _ = me.update(cx, |this, cx| this.set(&shown, on, cx));
         });
         let selected = if self.asked < self.to_ask {
-            format!("Loading titles, {} of {}", self.asked, self.to_ask)
+            t!("Loading titles, {} of {}", self.asked, self.to_ask)
         } else {
-            format!("{} of {} selected", self.picked.len(), self.entries.len())
+            t!("{} of {} selected", self.picked.len(), self.entries.len())
         };
         let list = uniform_list(
             "entries",
@@ -347,20 +349,20 @@ impl Render for Entries {
         div()
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(8.))
                     .pb(px(10.))
-                    .child(field("Search", &self.find, window, cx).flex_1().h(px(34.)))
-                    .child(field("Numbers", &self.range, window, cx).w(px(130.)).h(px(34.))),
+                    .child(field(t!("Search"), &self.find, window, cx).flex_1().h(px(34.)))
+                    .child(field(t!("Numbers"), &self.range, window, cx).w(px(130.)).h(px(34.))),
             )
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(12.))
                     .pb(px(6.))
-                    .pr(px(14.))
+                    .pe(px(14.))
                     .border_b_1()
                     .border_color(l.line)
                     .child(all.flex_1())
@@ -375,7 +377,10 @@ impl Render for Entries {
                     ),
             )
             .child(match count {
-                0 => one_line("No matches").py(px(10.)).text_color(l.dim).into_any_element(),
+                0 => one_line(t!("No matches"))
+                    .py(px(10.))
+                    .text_color(l.dim)
+                    .into_any_element(),
                 _ => div()
                     .relative()
                     .h(px(ROW * count.min(FEW) as f32 + 4.))

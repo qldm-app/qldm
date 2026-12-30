@@ -4,6 +4,7 @@
 
 - The window *Add QLDM to your browser* lists the installed browsers and offers the extension until one of them has it.
 - Opera, Vivaldi, Chromium, LibreWolf, Waterfox and Zen are detected.
+- The application and the browser extension are available in several languages. They follow the system; *Settings → General → Language* changes it. Right-to-left languages mirror the window.
 
 ## 0.6.1
 

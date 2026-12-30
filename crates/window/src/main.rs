@@ -30,6 +30,7 @@ mod question;
 mod real;
 mod settings;
 mod several;
+mod side;
 mod small;
 mod stack;
 mod state;
@@ -103,6 +104,7 @@ struct Show {
     glass: bool,
     transparency: u8,
     roomy: bool,
+    language: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -194,6 +196,7 @@ fn show(mut args: impl Iterator<Item = String>) {
         glass: true,
         transparency: 50,
         roomy: false,
+        language: Some("en".into()),
     };
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
@@ -203,6 +206,7 @@ fn show(mut args: impl Iterator<Item = String>) {
         match arg.as_str() {
             "--light" => start.light = Some(true),
             "--dark" => start.light = Some(false),
+            "--language" => start.language = args.next(),
             "--library" => start.page = Page::Library,
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),
@@ -232,6 +236,7 @@ fn show(mut args: impl Iterator<Item = String>) {
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             let prefs = Prefs {
+                language: start.language.clone(),
                 theme: match start.light {
                     Some(true) => Theme::Light,
                     Some(false) => Theme::Dark,

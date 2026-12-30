@@ -3,12 +3,14 @@
 use gpui::{Context, Entity, EventEmitter, FocusHandle, Render, Subscription, Window, div, prelude::*, px};
 use gpui_component::input::{InputEvent, InputState};
 use qldm_ipc::{Address, Download, Request, State as Doing};
+use qldm_language::{n, t};
 
 use crate::acts::{Act, page_of, sharing};
 use crate::dialogs::Closed;
 use crate::keys;
-use crate::kit::{Button, Says, card, chip, field, label, trouble};
+use crate::kit::{Button, Says, card, chip, field, label, para, trouble};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text;
 
@@ -39,7 +41,7 @@ fn typed(limit: u32) -> String {
 
 pub fn limit_name(limit: u32) -> String {
     match limit {
-        0 => "None".into(),
+        0 => t!("None").into(),
         l => typed(l),
     }
 }
@@ -49,14 +51,14 @@ fn loss(all: &[&Download]) -> String {
     let mut said = Vec::new();
     let fetched: u64 = rest.iter().map(|d| d.done).sum();
     if fetched > 0 {
-        said.push(format!("{} of downloaded data will be deleted.", text::size(fetched)));
+        said.push(t!("{} of downloaded data will be deleted.", text::size(fetched)));
     } else if !rest.is_empty() {
-        said.push("No data has been downloaded yet.".into());
+        said.push(t!("No data has been downloaded yet.").into());
     }
     match (done.len(), rest.len()) {
         (0, _) => {}
-        (_, 0) => said.push("Completed files are not deleted.".into()),
-        _ => said.push("Completed files are not deleted.".into()),
+        (_, 0) => said.push(t!("Completed files are not deleted.").into()),
+        _ => said.push(t!("Completed files are not deleted.").into()),
     }
     said.join(" ")
 }
@@ -71,7 +73,7 @@ impl Small {
             (Act::Limit, d) => {
                 let limit = d.as_ref().map(|d| d.rate_limit);
                 let limit = limit.unwrap_or(store.read(cx).state.settings.rate_limit);
-                Some((typed(limit), "None"))
+                Some((typed(limit), t!("None")))
             }
             (Act::Readdress, d) => {
                 let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
@@ -137,7 +139,7 @@ impl Small {
         match self.act {
             Act::Limit => {
                 let typed = self.typed(cx);
-                let words = ["", "none", "0"];
+                let words = ["", "none", t!("none"), "0"];
                 let rate = if words.contains(&&*typed.to_lowercase()) {
                     Some(0)
                 } else {
@@ -145,7 +147,7 @@ impl Small {
                 };
                 match rate {
                     Some(rate) => self.limit(rate, cx),
-                    None => self.fail("Invalid speed. Examples: 2 MB/s, 800 KB/s.", cx),
+                    None => self.fail(t!("Invalid speed. Examples: 2 MB/s, 800 KB/s."), cx),
                 }
             }
             Act::Readdress => match text::addresses(&self.typed(cx)).into_iter().next() {
@@ -163,7 +165,7 @@ impl Small {
                     };
                     self.send(request, cx);
                 }
-                None => self.fail("Invalid address. It must start with https:// or http://.", cx),
+                None => self.fail(t!("Invalid address. It must start with https:// or http://."), cx),
             },
             Act::Remove => {
                 let request = Request::Remove {
@@ -269,24 +271,35 @@ impl Render for Small {
         }
         let name = match all[..] {
             [d] => text::shown(&text::name(d)),
-            [] => "All downloads".into(),
-            _ => format!("{} downloads", all.len()),
+            [] => t!("All downloads").into(),
+            _ => n!(all.len(), "1 download", "{n} downloads"),
         };
         let page = all.first().and_then(|d| page_of(d)).map(str::to_owned);
         let limit = all.first().map_or(store.state.settings.rate_limit, |d| d.rate_limit);
         let (title, words, yes) = match self.act {
-            Act::Limit => ("Speed limit".to_owned(), name, "Set"),
+            Act::Limit => (t!("Speed limit").to_owned(), name, t!("Set")),
             Act::Readdress => (
-                "Update link".to_owned(),
-                format!("Enter a new link for {name}. The download resumes if the file is the same."),
-                "Resume",
+                t!("Update link").to_owned(),
+                t!("Enter a new link for {name}. The download resumes if the file is the same."),
+                t!("Resume"),
             ),
-            Act::Remove => (format!("Remove {name}?"), loss(&all), "Remove"),
+            Act::Remove => (t!("Remove {name}?"), loss(&all), t!("Remove")),
             _ => {
-                let files = if all.len() == 1 { "file" } else { "files" };
-                let trash = text::by_system("Recycle Bin", "trash");
-                let what = format!("The {files} will be moved to the {trash}.");
-                (format!("Delete {name}?"), what, "Delete")
+                let count = all.len();
+                let what = if cfg!(windows) {
+                    n!(
+                        count,
+                        "The file will be moved to the Recycle Bin.",
+                        "The files will be moved to the Recycle Bin."
+                    )
+                } else {
+                    n!(
+                        count,
+                        "The file will be moved to the trash.",
+                        "The files will be moved to the trash."
+                    )
+                };
+                (t!("Delete {name}?"), what, t!("Delete"))
             }
         };
         let close = cx.listener(|_, _: &gpui::ClickEvent, _, cx| cx.emit(Closed));
@@ -297,12 +310,12 @@ impl Render for Small {
         } else {
             main
         };
-        let name = if self.act == Act::Limit { "MB/s" } else { "Link" };
+        let name = if self.act == Act::Limit { "MB/s" } else { t!("Link") };
         card(title.clone(), 468., window, cx)
             .on_action(cx.listener(|_, _: &keys::Escape, _, cx| cx.emit(Closed)))
             .px(px(24.))
             .py(px(20.))
-            .child(div().title(20.).line_height(px(28.)).child(title))
+            .child(div().title(20.).line_height(px(28.)).child(para(title)))
             .child(div().mt(px(4.)).text_color(l.dim).says(words))
             .children(self.input.as_ref().map(|i| {
                 div()
@@ -315,20 +328,22 @@ impl Render for Small {
                     let set = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| this.limit(rate, cx));
                     chip(("limit", rate as usize), limit_name(rate), rate == limit, cx, set).px(px(9.))
                 });
-                c.child(div().flex().gap(px(6.)).mt(px(8.)).children(chips))
+                c.child(div().row().gap(px(6.)).mt(px(8.)).children(chips))
             })
             .children(trouble(self.trouble.as_ref(), cx))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
                     .mt(px(20.))
                     .child(main)
                     .when_some(page.filter(|_| self.act == Act::Readdress), |r, page| {
-                        r.child(Button::new("page", "Open source page").on_click(move |_, _, cx| cx.open_url(&page)))
+                        r.child(
+                            Button::new("page", t!("Open source page")).on_click(move |_, _, cx| cx.open_url(&page)),
+                        )
                     })
                     .child(div().flex_1())
-                    .child(Button::new("no", "Cancel").quiet().on_click(close)),
+                    .child(Button::new("no", t!("Cancel")).quiet().on_click(close)),
             )
     }
 }

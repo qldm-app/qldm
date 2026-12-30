@@ -3,6 +3,7 @@
 use gpui::{Context, Div, Entity, EventEmitter, FocusHandle, Render, Subscription, Window, div, prelude::*, px};
 use gpui_component::input::{InputEvent, InputState};
 use qldm_ipc::{Address, NewDownload, Request};
+use qldm_language::t;
 
 use crate::combo::{combo, count};
 use crate::dialogs::Closed;
@@ -10,6 +11,7 @@ use crate::folder::FolderField;
 use crate::keys;
 use crate::kit::{Button, Says, card, field, label, trouble};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::small::limit_name;
 use crate::store::Store;
 use crate::text;
@@ -45,11 +47,11 @@ impl Login {
                 .child(field(name, input, window, cx))
         };
         div()
-            .flex()
+            .row()
             .gap(px(12.))
             .pt(px(15.))
-            .child(part("User name", &self.user))
-            .child(part("Password", &self.password))
+            .child(part(t!("User name"), &self.user))
+            .child(part(t!("Password"), &self.password))
     }
 }
 
@@ -79,14 +81,17 @@ impl Options {
         folder.update(cx, |f, cx| {
             f.keep();
             if by_type {
-                f.leave_open("Category folder", window, cx);
+                f.leave_open(t!("Category folder"), window, cx);
             }
         });
         let mut input = |hint: &'static str, value: String| {
             cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value))
         };
         let (named, link) = (!link.is_empty(), input("https://", link));
-        let (name, sum) = (input("Automatic", String::new()), input("Optional", String::new()));
+        let (name, sum) = (
+            input(t!("Automatic"), String::new()),
+            input(t!("Optional"), String::new()),
+        );
         let login = Login::new(window, cx);
         let first = if named { &name } else { &link };
         first.update(cx, |i, cx| i.focus(window, cx));
@@ -127,14 +132,14 @@ impl Options {
             .into_iter()
             .next()
         else {
-            return self.fail("Invalid address. It must start with https:// or http://.", cx);
+            return self.fail(t!("Invalid address. It must start with https:// or http://."), cx);
         };
         let sum = typed(&self.sum, cx).map(|s| s.to_lowercase());
         if sum
             .as_ref()
             .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
         {
-            return self.fail("A SHA-256 checksum must have 64 hexadecimal characters.", cx);
+            return self.fail(t!("A SHA-256 checksum must have 64 hexadecimal characters."), cx);
         }
         let new = NewDownload {
             url,
@@ -171,17 +176,17 @@ impl Render for Options {
         let l = look(cx).clone();
         let usual = self.store.read(cx).state.settings.connections;
         let name = move |n: u32| match n {
-            0 if usual == 0 => "Automatic".into(),
-            0 => format!("Default ({usual})"),
+            0 if usual == 0 => t!("Automatic").into(),
+            0 => t!("Default ({usual})"),
             n => n.to_string(),
         };
         let (me, him) = (cx.entity().downgrade(), cx.entity().downgrade());
         let connections = combo(
             "connections",
-            "Connections",
+            t!("Connections"),
             (self.connections, &CONNECTIONS),
             name,
-            count(0..=32, "Automatic"),
+            count(0..=32, t!("Automatic")),
             move |v, cx| {
                 let _ = me.update(cx, |o, cx| {
                     o.connections = v;
@@ -191,7 +196,7 @@ impl Render for Options {
         );
         let limit = combo(
             "limit",
-            "Speed limit",
+            t!("Speed limit"),
             (self.limit, &LIMITS),
             limit_name,
             crate::combo::speed,
@@ -204,7 +209,7 @@ impl Render for Options {
         );
         let choice = |name: &'static str, pick| {
             div()
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(10.))
                 .text_color(l.dim)
@@ -220,45 +225,45 @@ impl Render for Options {
                 .child(label(name, cx))
                 .child(field(name, input, window, cx))
         };
-        card("New download", 540., window, cx)
+        card(t!("New download"), 540., window, cx)
             .on_action(cx.listener(|_, _: &keys::Escape, _, cx| cx.emit(Closed)))
             .px(px(24.))
             .py(px(20.))
-            .child(div().title(20.).line_height(px(28.)).child("New download"))
-            .child(line("Link", &self.link, 10.))
-            .child(line("Name", &self.name, 15.))
+            .child(div().title(20.).line_height(px(28.)).child(t!("New download")))
+            .child(line(t!("Link"), &self.link, 10.))
+            .child(line(t!("Name"), &self.name, 15.))
             .child(div().pt(px(15.)).child(self.folder.clone()))
             .child(self.login.row(window, cx))
-            .child(line("Checksum (SHA-256)", &self.sum, 15.))
+            .child(line(t!("Checksum (SHA-256)"), &self.sum, 15.))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .flex_wrap()
                     .gap(px(20.))
                     .pt(px(16.))
-                    .child(choice("Connections", connections))
-                    .child(choice("Speed limit", limit)),
+                    .child(choice(t!("Connections"), connections))
+                    .child(choice(t!("Speed limit"), limit)),
             )
             .children(trouble(self.trouble.as_ref(), cx))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
                     .mt(px(20.))
                     .child(
-                        Button::new("yes", "Download")
+                        Button::new("yes", t!("Download"))
                             .key()
                             .wide(26.)
                             .disabled(self.sent)
                             .on_click(go),
                     )
                     .child(
-                        Button::new("later", "Download later")
+                        Button::new("later", t!("Download later"))
                             .disabled(self.sent)
                             .on_click(later),
                     )
                     .child(div().flex_1())
-                    .child(Button::new("no", "Cancel").quiet().on_click(close)),
+                    .child(Button::new("no", t!("Cancel")).quiet().on_click(close)),
             )
     }
 }
@@ -300,7 +305,7 @@ impl SignIn {
     fn go(&mut self, cx: &mut Context<Self>) {
         let url = self.store.read(cx).state.downloads.get(&self.id).map(|d| d.url.clone());
         let (Some(url), Some(header)) = (url, self.login.header(cx)) else {
-            self.trouble = Some("Enter a user name and password.".into());
+            self.trouble = Some(t!("Enter a user name and password.").into());
             return cx.notify();
         };
         if std::mem::replace(&mut self.sent, true) {
@@ -339,11 +344,11 @@ impl Render for SignIn {
         let d = self.store.read(cx).state.downloads.get(&self.id);
         let site = d.map(|d| text::host(&d.url)).unwrap_or_default();
         let plain = d.is_some_and(|d| d.url.starts_with("http://"));
-        let mut words = "Stored encrypted and deleted when the download completes.".to_owned();
+        let mut words = t!("Stored encrypted and deleted when the download completes.").to_owned();
         if plain {
-            words += " Warning: this site does not use HTTPS, so the password is sent unencrypted.";
+            words += t!(" Warning: this site does not use HTTPS, so the password is sent unencrypted.");
         }
-        let title = format!("Sign in to {site}");
+        let title = t!("Sign in to {site}");
         let go = cx.listener(|s: &mut Self, _: &gpui::ClickEvent, _, cx| s.go(cx));
         let close = cx.listener(|_, _: &gpui::ClickEvent, _, cx| cx.emit(Closed));
         card(title.clone(), 468., window, cx)
@@ -357,18 +362,18 @@ impl Render for SignIn {
             .children(trouble(self.trouble.as_ref(), cx))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
                     .mt(px(20.))
                     .child(
-                        Button::new("yes", "Sign in")
+                        Button::new("yes", t!("Sign in"))
                             .key()
                             .wide(22.)
                             .disabled(self.sent)
                             .on_click(go),
                     )
                     .child(div().flex_1())
-                    .child(Button::new("no", "Cancel").quiet().on_click(close)),
+                    .child(Button::new("no", t!("Cancel")).quiet().on_click(close)),
             )
     }
 }

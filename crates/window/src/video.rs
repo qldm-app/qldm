@@ -1,5 +1,6 @@
 //! Selection of the video format.
 
+use qldm_language::{n, t};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use crate::folder::FolderField;
 use crate::keys;
 use crate::kit::{Button, Says, card, check, chip, field, label, pick, tile};
 use crate::look::{Look, Type, look};
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text;
 
@@ -31,28 +33,27 @@ enum Step {
 type Wanted = (String, Option<String>, Wish, Option<InList>);
 
 /// Languages offered for a list, whose subtitles are unknown until each video is opened.
-const SUBTITLES: [(&str, &str); 21] = [
-    ("", "None"),
+const SUBTITLES: [(&str, &str); 20] = [
     ("en", "English"),
-    ("ar", "Arabic"),
-    ("bn", "Bengali"),
-    ("zh", "Chinese"),
-    ("nl", "Dutch"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("hi", "Hindi"),
-    ("id", "Indonesian"),
-    ("it", "Italian"),
-    ("ja", "Japanese"),
-    ("ko", "Korean"),
-    ("fa", "Persian"),
-    ("pl", "Polish"),
-    ("pt", "Portuguese"),
-    ("ru", "Russian"),
-    ("es", "Spanish"),
-    ("tr", "Turkish"),
-    ("ur", "Urdu"),
-    ("vi", "Vietnamese"),
+    ("ar", "العربية"),
+    ("bn", "বাংলা"),
+    ("zh", "中文"),
+    ("nl", "Nederlands"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("hi", "हिन्दी"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("fa", "فارسی"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("ru", "Русский"),
+    ("es", "Español"),
+    ("tr", "Türkçe"),
+    ("ur", "اردو"),
+    ("vi", "Tiếng Việt"),
 ];
 
 pub struct Video {
@@ -86,19 +87,19 @@ pub fn rules() -> Vec<(String, Taken)> {
         ext: ext.into(),
         codec: String::new(),
     };
-    let mut all = vec![("Best quality".to_owned(), rule(false, None, ""))];
+    let mut all = vec![(t!("Best quality").to_owned(), rule(false, None, ""))];
     let heights = [2160, 1440, 1080, 720, 480, 360];
-    all.extend(heights.map(|h| (format!("{h}p or lower"), rule(false, Some(h), "mp4"))));
-    all.push(("Audio only, MP3".into(), rule(true, None, "mp3")));
-    all.push(("Audio only, M4A".into(), rule(true, None, "m4a")));
+    all.extend(heights.map(|h| (t!("{h}p or lower"), rule(false, Some(h), "mp4"))));
+    all.push((t!("Audio only, MP3").into(), rule(true, None, "mp3")));
+    all.push((t!("Audio only, M4A").into(), rule(true, None, "m4a")));
     all
 }
 
 pub fn taken_name(t: &Taken) -> String {
     match (t.sound, t.height) {
-        (true, _) => format!("Audio only, {}", t.ext.to_uppercase()),
+        (true, _) => t!("Audio only, {}", t.ext.to_uppercase()),
         (_, Some(h)) => format!("{h}p"),
-        _ => "Best quality".into(),
+        _ => t!("Best quality").into(),
     }
 }
 
@@ -126,8 +127,8 @@ fn likely(choices: &[Choice], last: Option<&Taken>) -> usize {
 fn words(c: &Choice) -> (String, String, String) {
     let ext = c.ext.to_uppercase();
     let quality = match (c.kind, c.height) {
-        (Kind::Audio, _) => "Audio only".to_owned(),
-        (_, None) => "Video".to_owned(),
+        (Kind::Audio, _) => t!("Audio only").to_owned(),
+        (_, None) => t!("Video").to_owned(),
         (_, Some(h)) => {
             let fps = c.fps.filter(|f| *f > 30).map_or(String::new(), |f| f.to_string());
             format!("{h}p{fps}{}", if c.hdr { " HDR" } else { "" })
@@ -138,11 +139,12 @@ fn words(c: &Choice) -> (String, String, String) {
         about.push(c.codec.clone());
     }
     if c.codec == "H.264" && c.ext == "mp4" {
-        about.push("most compatible".into());
+        about.push(t!("most compatible").into());
     }
     let size = c
         .bytes
-        .map(|b| format!("{}{}", if c.about { "about " } else { "" }, text::size(b)));
+        .map(text::size)
+        .map(|size| if c.about { t!("about {}", size) } else { size });
     (quality, about.join(", "), size.unwrap_or_default())
 }
 
@@ -155,7 +157,7 @@ impl Video {
         let folders = store.read(cx).video_folders();
         let first = folders[0].dir.clone();
         let folder = cx.new(|cx| FolderField::new(store.clone(), &first, folders, window, cx));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Video title"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Video title")));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let enter = cx.subscribe(&name, |this: &mut Self, _, event: &InputEvent, cx| {
@@ -209,7 +211,7 @@ impl Video {
                     this.folder.update(cx, |f, cx| f.offer(folders, window, cx));
                     this.found(*found, window, cx);
                 }
-                Ok(_) => this.fail("Unexpected response from the download service.", cx),
+                Ok(_) => this.fail(t!("Unexpected response from the download service."), cx),
                 Err(e) => this.fail(e, cx),
             });
         })
@@ -240,7 +242,7 @@ impl Video {
         self.language = None;
         self.subtitles.clear();
         self.step = if found.entries.is_empty() && found.choices.is_empty() {
-            Step::Failed("No video found on this page.".into())
+            Step::Failed(t!("No video found on this page.").into())
         } else {
             Step::Found(Box::new(found))
         };
@@ -277,7 +279,7 @@ impl Video {
         }
         let (_, rule) = rules().swap_remove(self.quality);
         let picked = self.entries.as_ref().map(|e| e.read(cx).picked()).unwrap_or_default();
-        let subtitles = SUBTITLES[self.spoken].0;
+        let subtitles = self.spoken.checked_sub(1).map(|i| SUBTITLES[i].0);
         let wanted = |(url, title, list)| {
             let wish = Wish {
                 kind: kind(rule.sound),
@@ -285,10 +287,7 @@ impl Video {
                 height: rule.height,
                 ext: rule.ext.clone(),
                 formats: Vec::new(),
-                subtitles: (!subtitles.is_empty() && !rule.sound)
-                    .then(|| subtitles.into())
-                    .into_iter()
-                    .collect(),
+                subtitles: subtitles.filter(|_| !rule.sound).map(Into::into).into_iter().collect(),
                 audio: None,
             };
             (url, None, wish, Some(list))
@@ -369,7 +368,7 @@ impl Video {
                     .aria_toggled(if on { Toggled::True } else { Toggled::False })
                     .focusable()
                     .tab_index(0)
-                    .flex()
+                    .row()
                     .flex_none()
                     .items_center()
                     .gap(px(12.))
@@ -407,7 +406,7 @@ impl Video {
                     div()
                         .id("choices")
                         .role(Role::RadioGroup)
-                        .aria_label("Quality")
+                        .aria_label(t!("Quality"))
                         .flex()
                         .flex_col()
                         .gap(px(1.))
@@ -415,16 +414,19 @@ impl Video {
                         .overflow_y_scroll()
                         .track_scroll(&self.quality_scroll)
                         // Space for the scroll bar
-                        .when(rows.len() > 5, |d| d.pr(px(14.)))
+                        .when(rows.len() > 5, |d| d.pe(px(14.)))
                         .children(rows),
                 )
                 .mx(px(-12.)),
             )
             .when(hidden, |d| {
                 d.child(
-                    div()
-                        .mx(px(-12.))
-                        .child(Button::new("more", "All formats…").quiet().height(30.).on_click(more)),
+                    div().mx(px(-12.)).child(
+                        Button::new("more", t!("All formats…"))
+                            .quiet()
+                            .height(30.)
+                            .on_click(more),
+                    ),
                 )
             })
             .into_any_element()
@@ -439,7 +441,7 @@ impl Video {
             .enumerate()
             .map(|(i, (n, _))| (n.into(), i == self.quality))
             .collect();
-        pick("quality", "Quality", chosen, names, cx, move |i, _, cx| {
+        pick("quality", t!("Quality"), chosen, names, cx, move |i, _, cx| {
             let _ = me.update(cx, |v, cx| {
                 v.quality = i;
                 cx.notify();
@@ -450,14 +452,16 @@ impl Video {
     /// Subtitles for all videos of a list. Videos without them are downloaded all the same.
     fn subtitles_of_all(&self, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
-        let choices = SUBTITLES.iter().enumerate();
-        let choices = choices
-            .map(|(i, (_, name))| ((*name).into(), i == self.spoken))
+        let names: Vec<&str> = [t!("None")]
+            .into_iter()
+            .chain(SUBTITLES.map(|(_, name)| name))
             .collect();
+        let choices = names.iter().enumerate();
+        let choices = choices.map(|(i, name)| ((*name).into(), i == self.spoken)).collect();
         pick(
             "subtitles",
-            "Subtitles",
-            SUBTITLES[self.spoken].1,
+            t!("Subtitles"),
+            names[self.spoken],
             choices,
             cx,
             move |i, _, cx| {
@@ -476,7 +480,7 @@ impl Video {
         let (folder, numbered) = (e.folder, e.numbered);
         let example = e.picked().into_iter().next().map(|(_, title, list)| {
             let season = list.season.map(InList::season_folder);
-            let title = list.name(title.as_deref().unwrap_or("Title"), None, None);
+            let title = list.name(title.as_deref().unwrap_or(t!("Title")), None, None);
             let parts = [
                 folder.then(|| list.title.clone()),
                 season.filter(|_| folder),
@@ -495,9 +499,9 @@ impl Video {
         };
         let series = example.as_ref().is_some_and(|e| e.contains("\\Season "));
         let name = if series {
-            "Folder for the series and each season"
+            t!("Folder for the series and each season")
         } else {
-            "Folder for the playlist"
+            t!("Folder for the playlist")
         };
         Some(
             div()
@@ -508,7 +512,7 @@ impl Video {
                 .child(check("own-folder", name, folder, cx, change(|e, on| e.folder = on)))
                 .child(check(
                     "numbered",
-                    "Number the files",
+                    t!("Number the files"),
                     numbered,
                     cx,
                     change(|e, on| e.numbered = on),
@@ -517,7 +521,7 @@ impl Video {
                     div()
                         .truncate()
                         .text_color(l.dim)
-                        .says(text::shown(&format!("Example: {e}")))
+                        .says(text::shown(&t!("Example: {e}")))
                 }))
                 .into_any_element(),
         )
@@ -530,13 +534,13 @@ impl Video {
             None => a.main,
         };
         let name = |a: &Audio| -> SharedString {
-            let more = if a.main { ", original" } else { "" };
-            format!("{}{more}", language(&a.language, &a.name)).into()
+            let more = if a.main { t!("original") } else { "" };
+            text::list([&language(&a.language, &a.name), more]).into()
         };
-        let chosen = audio.iter().find(|a| is(a)).map(name).unwrap_or("Original".into());
+        let chosen = audio.iter().find(|a| is(a)).map(name).unwrap_or(t!("Original").into());
         let codes: Vec<Option<String>> = audio.iter().map(|a| (!a.main).then(|| a.language.clone())).collect();
         let names = audio.iter().map(|a| (name(a), is(a))).collect();
-        pick("language", "Language", chosen, names, cx, move |i, _, cx| {
+        pick("language", t!("Language"), chosen, names, cx, move |i, _, cx| {
             let _ = me.update(cx, |v, cx| {
                 v.language = codes[i].clone();
                 cx.notify();
@@ -559,16 +563,16 @@ impl Video {
             Step::Found(found) => {
                 let mut parts = Vec::new();
                 if found.entries.is_empty() {
-                    parts.push(part("Quality", self.choices(found, &l, cx), cx));
+                    parts.push(part(t!("Quality"), self.choices(found, &l, cx), cx));
                 } else {
                     parts.push(div().pt(px(12.)).children(self.entries.clone()).into_any_element());
-                    let quality = div().child(label("Quality", cx)).child(self.rule(cx));
+                    let quality = div().child(label(t!("Quality"), cx)).child(self.rule(cx));
                     let subtitles = (!rules()[self.quality].1.sound)
-                        .then(|| div().child(label("Subtitles", cx)).child(self.subtitles_of_all(cx)));
+                        .then(|| div().child(label(t!("Subtitles"), cx)).child(self.subtitles_of_all(cx)));
                     parts.push(
                         div()
                             .pt(px(12.))
-                            .flex()
+                            .row()
                             .gap(px(24.))
                             .child(quality)
                             .children(subtitles)
@@ -577,7 +581,11 @@ impl Video {
                 }
                 if found.audio.len() > 1 {
                     let languages = self.languages(&found.audio, cx);
-                    parts.push(part("Language", div().flex().child(languages).into_any_element(), cx));
+                    parts.push(part(
+                        t!("Language"),
+                        div().row().child(languages).into_any_element(),
+                        cx,
+                    ));
                 }
                 let sound = found.choices.get(self.quality).is_some_and(|c| c.kind == Kind::Audio);
                 if !found.subtitles.is_empty() && !sound {
@@ -586,8 +594,8 @@ impl Video {
                         .iter()
                         .enumerate()
                         .map(|(i, s)| {
-                            let auto = if s.automatic { ", auto-generated" } else { "" };
-                            let name = format!("{}{auto}", language(&s.language, &s.name));
+                            let auto = if s.automatic { t!("auto-generated") } else { "" };
+                            let name = text::list([&language(&s.language, &s.name), auto]);
                             let code = s.language.clone();
                             let set = cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, _, cx| {
                                 if !v.subtitles.remove(&code) {
@@ -601,21 +609,21 @@ impl Video {
                         .collect();
                     let chips = div()
                         .id("subtitles")
-                        .flex()
+                        .row()
                         .flex_wrap()
                         .gap(px(6.))
                         .max_h(px(70.))
                         .overflow_y_scroll()
                         .track_scroll(&self.subtitle_scroll)
-                        .pr(px(14.))
+                        .pe(px(14.))
                         .children(chips);
                     let chips = crate::kit::with_bar(&self.subtitle_scroll, chips);
-                    parts.push(part("Subtitles", chips.into_any_element(), cx));
+                    parts.push(part(t!("Subtitles"), chips.into_any_element(), cx));
                 }
                 if found.entries.is_empty() {
                     parts.push(part(
-                        "Name",
-                        field("Name", &self.name, window, cx).into_any_element(),
+                        t!("Name"),
+                        field(t!("Name"), &self.name, window, cx).into_any_element(),
                         cx,
                     ));
                 }
@@ -650,7 +658,7 @@ fn looking(l: &Look) -> AnyElement {
         Animation::new(Duration::from_millis(1500)).repeat(),
         |bar, t| {
             let there = (1.0 - (t * std::f32::consts::TAU).cos()) / 2.0;
-            bar.left(gpui::relative(there * 0.72))
+            bar.start(gpui::relative(there * 0.72))
         },
     );
     div()
@@ -674,30 +682,26 @@ impl Render for Video {
         let l = look(cx).clone();
         let site = text::host(&self.url);
         let (title, about) = match &self.step {
-            Step::Looking => ("Searching for videos…".to_owned(), site),
-            Step::Failed(_) => ("No video found".to_owned(), site),
+            Step::Looking => (t!("Searching for videos…").to_owned(), site),
+            Step::Failed(_) => (t!("No video found").to_owned(), site),
             Step::Found(f) => {
                 let long = match (f.entries.len(), f.seconds) {
-                    (0, Some(s)) => format!(", {}", text::clock(s)),
+                    (0, Some(s)) => text::clock(s),
                     (0, None) => String::new(),
-                    (n, _) => format!(", {}", text::count(n as u64, "video", "videos")),
+                    (n, _) => n!(n, "1 video", "{n} videos"),
                 };
-                (text::shown(&f.title), format!("{site}{long}"))
+                (text::shown(&f.title), text::list([&site, &long]))
             }
         };
         let body = self.body(window, cx);
         let count = self.entries.as_ref().map_or(0, |e| e.read(cx).count());
         let (main, ready) = match &self.step {
-            Step::Found(f) if !f.entries.is_empty() => (
-                match count {
-                    1 => "Download 1 video".to_owned(),
-                    n => format!("Download {n} videos"),
-                },
-                count > 0,
-            ),
-            Step::Found(_) => ("Download".to_owned(), true),
-            Step::Failed(_) => ("Retry".to_owned(), true),
-            Step::Looking => ("Download".to_owned(), false),
+            Step::Found(f) if !f.entries.is_empty() => {
+                (n!(count, "Download 1 video", "Download {n} videos"), count > 0)
+            }
+            Step::Found(_) => (t!("Download").to_owned(), true),
+            Step::Failed(_) => (t!("Retry").to_owned(), true),
+            Step::Looking => (t!("Download").to_owned(), false),
         };
         let found = matches!(self.step, Step::Found(_));
         let single = matches!(&self.step, Step::Found(f) if f.entries.is_empty());
@@ -725,7 +729,7 @@ impl Render for Video {
             .py(px(20.))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(14.))
                     .child(tile("film", l.colours[0], 52., cx))
@@ -756,7 +760,7 @@ impl Render for Video {
             }))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
                     .mt(px(20.))
                     .child(
@@ -768,19 +772,19 @@ impl Render for Video {
                     )
                     .when(found, |r| {
                         r.child(
-                            Button::new("later", "Download later")
+                            Button::new("later", t!("Download later"))
                                 .disabled(!ready || self.sent)
                                 .on_click(later),
                         )
                     })
                     .when(in_list, |r| {
-                        r.child(Button::new("whole", "Entire playlist…").on_click(whole))
+                        r.child(Button::new("whole", t!("Entire playlist…")).on_click(whole))
                     })
                     .when(!found, |r| {
-                        r.child(Button::new("plain", "Download as a file").quiet().on_click(plain))
+                        r.child(Button::new("plain", t!("Download as a file")).quiet().on_click(plain))
                     })
                     .child(div().flex_1())
-                    .child(Button::new("no", "Cancel").quiet().on_click(close)),
+                    .child(Button::new("no", t!("Cancel")).quiet().on_click(close)),
             )
     }
 }

@@ -1,5 +1,6 @@
 //! Search and address field.
 
+use qldm_language::{n, t};
 use std::path::PathBuf;
 
 use gpui::{
@@ -12,6 +13,7 @@ use qldm_ipc::{NewDownload, Reply, Request, Which};
 use crate::acts::{Act, Wish};
 use crate::kit::{icon, one_line};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::state::fits;
 use crate::store::{Began, Page, Store};
 use crate::text::{self, Kind};
@@ -63,7 +65,7 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
         let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         return vec![item(
             "open",
-            "Open torrent".into(),
+            t!("Open torrent").into(),
             text::shown(&name),
             Does::Read(file),
         )];
@@ -73,27 +75,27 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
     {
         let name = text::shown(&text::name_in(link));
         return vec![match known(store, link) {
-            Some(id) => item("list", "Already in the list".into(), name, Does::Show(id)),
-            None => item("download", "Download torrent".into(), name, Does::Download(links)),
+            Some(id) => item("list", t!("Already in the list").into(), name, Does::Show(id)),
+            None => item("download", t!("Download torrent").into(), name, Does::Download(links)),
         }];
     }
     if let [link] = &links[..] {
         let get = item(
             "download",
-            "Download".into(),
+            t!("Download").into(),
             link.clone(),
             Does::Download(links.clone()),
         );
         let look = item(
             "film",
-            "Find videos on this page".into(),
+            t!("Find videos on this page").into(),
             text::host(link),
             Does::LookFor(link.clone()),
         );
         let options = item(
             "settings",
-            "Download with options…".into(),
-            "Name, sign-in, checksum".into(),
+            t!("Download with options…").into(),
+            t!("Name, sign-in, checksum").into(),
             Does::Options(link.clone()),
         );
         let mut all = if text::is_video_page(link) {
@@ -104,7 +106,10 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
         let known = store.state.downloads.values().find(|d| d.url == *link);
         if let Some(d) = known.filter(|d| d.state != qldm_ipc::State::Done) {
             let name = text::shown(&text::name(d));
-            all.insert(0, item("list", "Already in the list".into(), name, Does::Show(d.id)));
+            all.insert(
+                0,
+                item("list", t!("Already in the list").into(), name, Does::Show(d.id)),
+            );
         }
         return all;
     }
@@ -113,7 +118,7 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
         let hosts = hosts.into_iter().collect::<Vec<_>>().join(", ");
         return vec![item(
             "download",
-            format!("Download {} files", links.len()),
+            n!(links.len(), "Download 1 file", "Download {n} files"),
             hosts,
             Does::Download(links),
         )];
@@ -122,50 +127,65 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
     let mut all = Vec::new();
     if let Some(limit) = words.strip_prefix("limit").and_then(text::rate) {
         let what = if limit == 0 {
-            "No speed limit".into()
+            t!("No speed limit").into()
         } else {
-            format!("Limit speed to {}", text::speed(limit.into()))
+            t!("Limit speed to {}", text::speed(limit.into()))
         };
         all.push(item("limit", what, String::new(), Does::Limit(limit)));
     }
     let commands = [
-        ("pause", "Pause all", "stop", Does::Ask(Request::Pause(Which::All))),
+        ("pause", t!("Pause all"), "stop", Does::Ask(Request::Pause(Which::All))),
         (
             "play",
-            "Resume all",
+            t!("Resume all"),
             "start continue",
             Does::Ask(Request::Resume(Which::All)),
         ),
         (
             "limit",
-            "No speed limit",
+            t!("No speed limit"),
             "remove speed limit none unlimited",
             Does::Limit(0),
         ),
-        ("limit", "Limit speed to 1 MB/s", "speed limit", Does::Limit(1 << 20)),
-        ("limit", "Limit speed to 2 MB/s", "speed limit", Does::Limit(2 << 20)),
-        ("limit", "Limit speed to 5 MB/s", "speed limit", Does::Limit(5 << 20)),
-        ("limit", "Custom speed limit…", "speed limit", Does::Custom),
+        (
+            "limit",
+            t!("Limit speed to 1 MB/s"),
+            "speed limit",
+            Does::Limit(1 << 20),
+        ),
+        (
+            "limit",
+            t!("Limit speed to 2 MB/s"),
+            "speed limit",
+            Does::Limit(2 << 20),
+        ),
+        (
+            "limit",
+            t!("Limit speed to 5 MB/s"),
+            "speed limit",
+            Does::Limit(5 << 20),
+        ),
+        ("limit", t!("Custom speed limit…"), "speed limit", Does::Custom),
         (
             "add",
-            "New download with options…",
+            t!("New download with options…"),
             "add name password checksum connections",
             Does::Options(String::new()),
         ),
         (
             "settings",
-            "Open settings",
+            t!("Open settings"),
             "options storage folder",
             Does::Go(Page::Settings),
         ),
         (
             "close",
-            "Clear completed downloads",
+            t!("Clear completed downloads"),
             "clear clean",
             Does::Ask(Request::ClearFinished),
         ),
-        ("download", "Go to Downloads", "", Does::Go(Page::Now)),
-        ("ok", "Go to Completed", "files finished", Does::Go(Page::Library)),
+        ("download", t!("Go to Downloads"), "", Does::Go(Page::Now)),
+        ("ok", t!("Go to Completed"), "files finished", Does::Go(Page::Library)),
     ];
     let suits = |(_, name, also, _): &(&str, &str, &str, Does)| {
         let known = format!("{name} {also}").to_lowercase();
@@ -206,7 +226,7 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
 
 impl Omni {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let hint = "Paste a link, search, or enter a command";
+        let hint = t!("Paste a link, search, or enter a command");
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let news = cx.subscribe_in(
             &input,
@@ -312,7 +332,7 @@ pub fn read_torrent(store: &mut Store, file: PathBuf, cx: &mut Context<Store>) {
     store.ask(Request::ReadTorrent(file), cx, |store, answer, cx| match answer {
         Ok(Reply::Contents(torrent)) => add(store, vec![torrent.link], cx),
         Ok(_) => {}
-        Err(e) => store.say(format!("Invalid torrent file: {e}."), None, cx),
+        Err(e) => store.say(t!("Invalid torrent file: {e}."), None, cx),
     });
 }
 
@@ -376,7 +396,7 @@ impl Render for Omni {
                 .role(Role::ListBoxOption)
                 .aria_label(format!("{} {}", item.words, item.more))
                 .aria_selected(on)
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(12.))
                 .h(px(40.))
@@ -414,7 +434,7 @@ impl Render for Omni {
             .child(
                 div()
                     .id("field")
-                    .flex()
+                    .row()
                     .items_center()
                     .gap(px(8.))
                     .h(px(34.))
@@ -441,7 +461,7 @@ impl Render for Omni {
                         crate::now::floating(cx)
                             .id("items")
                             .role(Role::ListBox)
-                            .aria_label("Suggestions")
+                            .aria_label(t!("Suggestions"))
                             .absolute()
                             .top(px(42.))
                             .left_0()

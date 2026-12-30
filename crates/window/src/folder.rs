@@ -1,5 +1,6 @@
 //! Folder field.
 
+use qldm_language::t;
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
@@ -9,6 +10,7 @@ use qldm_system::disks::Room;
 
 use crate::kit::{self, Button, chip, field, icon, label};
 use crate::look::look;
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text;
 
@@ -42,7 +44,7 @@ pub fn base_name(dir: &Path) -> String {
 fn name(folder: &Folder) -> String {
     match (&folder.name, folder.why) {
         (Some(name), _) => text::shown(name),
-        (None, Why::Site) => format!("{}, used for this site", base_name(&folder.dir)),
+        (None, Why::Site) => t!("{}, used for this site", base_name(&folder.dir)),
         _ => base_name(&folder.dir),
     }
 }
@@ -169,25 +171,25 @@ impl Render for FolderField {
         div()
             .flex()
             .flex_col()
-            .child(label("Save to", cx))
+            .child(label(t!("Save to"), cx))
             .child(
-                field("Save to", &self.input, window, cx)
-                    .flex_row_reverse()
+                field(t!("Save to"), &self.input, window, cx)
+                    .row_back()
                     .justify_end()
                     .child(icon("folder", 16., l.dim))
                     .map(|d| {
-                        let free = self.room.map(|r| format!("{} free", text::size(r.free)));
+                        let free = self.room.map(|r| t!("{} free", text::size(r.free)));
                         div()
                             .relative()
-                            .child(d.when(free.is_some(), |d| d.pr(px(100.))))
+                            .child(d.when(free.is_some(), |d| d.pe(px(100.))))
                             .children(
-                                free.map(|f| div().absolute().right(px(13.)).top(px(10.)).text_color(l.dim).child(f)),
+                                free.map(|f| div().absolute().end(px(13.)).top(px(10.)).text_color(l.dim).child(f)),
                             )
                     }),
             )
             .child(
-                div().flex().flex_wrap().gap(px(7.)).mt(px(8.)).children(chips).child(
-                    Button::new("other-folder", "Browse…")
+                div().row().flex_wrap().gap(px(7.)).mt(px(8.)).children(chips).child(
+                    Button::new("other-folder", t!("Browse…"))
                         .plain_text()
                         .height(30.)
                         .on_click(other),

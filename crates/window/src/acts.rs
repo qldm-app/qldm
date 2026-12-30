@@ -3,6 +3,7 @@
 use gpui::{App, ClipboardItem, Context, EventEmitter, Pixels, Point, Window};
 use qldm_ipc::torrent::Sharing;
 use qldm_ipc::{Download, Place, Request, State as Doing, Which};
+use qldm_language::t;
 
 use crate::state::State;
 use crate::store::Store;
@@ -36,27 +37,27 @@ pub enum Act {
 impl Act {
     pub fn label(self) -> &'static str {
         match self {
-            Act::Open => "Open",
-            Act::Reveal => "Show in folder",
-            Act::Pause => "Pause",
-            Act::Resume => "Resume",
-            Act::Decide => "Confirm…",
-            Act::First => "Move to top",
-            Act::Up => "Move up",
-            Act::Down => "Move down",
-            Act::Last => "Move to bottom",
-            Act::Settle => "Rename or move…",
-            Act::Limit => "Speed limit…",
-            Act::Readdress => "Update link…",
-            Act::SignIn => "Sign in…",
-            Act::Page => "Open source page",
-            Act::Copy => "Copy link",
-            Act::Share => "Start seeding",
-            Act::Keep => "Stop seeding",
-            Act::Again => "Download again",
-            Act::Details => "Details",
-            Act::Remove => "Remove from list",
-            Act::Delete => "Delete file",
+            Act::Open => t!("Open"),
+            Act::Reveal => t!("Show in folder"),
+            Act::Pause => t!("Pause"),
+            Act::Resume => t!("Resume"),
+            Act::Decide => t!("Confirm…"),
+            Act::First => t!("Move to top"),
+            Act::Up => t!("Move up"),
+            Act::Down => t!("Move down"),
+            Act::Last => t!("Move to bottom"),
+            Act::Settle => t!("Rename or move…"),
+            Act::Limit => t!("Speed limit…"),
+            Act::Readdress => t!("Update link…"),
+            Act::SignIn => t!("Sign in…"),
+            Act::Page => t!("Open source page"),
+            Act::Copy => t!("Copy link"),
+            Act::Share => t!("Start seeding"),
+            Act::Keep => t!("Stop seeding"),
+            Act::Again => t!("Download again"),
+            Act::Details => t!("Details"),
+            Act::Remove => t!("Remove from list"),
+            Act::Delete => t!("Delete file"),
         }
     }
 
@@ -206,7 +207,7 @@ impl Store {
                 if !file.exists() {
                     self.state.missing.insert(d.id);
                     self.say(
-                        format!("{} was moved or deleted.", text::name(&self.state.downloads[&d.id])),
+                        t!("{} was moved or deleted.", text::name(&self.state.downloads[&d.id])),
                         None,
                         cx,
                     );
@@ -247,9 +248,9 @@ impl Store {
                 cx.write_to_clipboard(ClipboardItem::new_string(urls.join("\n")));
                 self.say(
                     if urls.len() == 1 {
-                        "Link copied."
+                        t!("Link copied.")
                     } else {
-                        "Links copied."
+                        t!("Links copied.")
                     },
                     None,
                     cx,

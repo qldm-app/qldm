@@ -1,5 +1,6 @@
 //! Adds the extension to the installed browsers.
 
+use qldm_language::t;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context, Entity, EventEmitter, FocusHandle, Render, Window, div, prelude::*, px};
@@ -7,9 +8,10 @@ use qldm_system::browsers::Browser;
 
 use crate::dialogs::Closed;
 use crate::keys;
-use crate::kit::{Button, Says, card, check, icon};
+use crate::kit::{Button, Says, card, check, icon, para};
 use crate::look::{Type, look};
 use crate::settings::Section;
+use crate::side::Side as _;
 use crate::store::Store;
 
 pub struct Connect {
@@ -70,9 +72,9 @@ impl Connect {
         let l = look(cx).clone();
         let (name, in_store) = (b.name, b.store.is_some());
         let state = match (b.seen, self.opened.contains(&name)) {
-            (Some(_), _) => "Connected",
-            (None, true) => "Confirm in the browser",
-            (None, false) => "Not added yet",
+            (Some(_), _) => t!("Connected"),
+            (None, true) => t!("Confirm in the browser"),
+            (None, false) => t!("Not added yet"),
         };
         let add = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
             if !in_store {
@@ -84,10 +86,10 @@ impl Connect {
                 .update(cx, |s, cx| s.let_system(cx, move |s| s.open_browser(name)));
             cx.notify();
         });
-        let label = if in_store { "Add extension" } else { "Set up…" };
+        let label = if in_store { t!("Add extension") } else { t!("Set up…") };
         div()
             .id(name)
-            .flex()
+            .row()
             .items_center()
             .gap(px(12.))
             .px(px(14.))
@@ -118,18 +120,18 @@ impl Render for Connect {
         let me = cx.entity().downgrade();
         let rows: Vec<AnyElement> = self.browsers.clone().iter().map(|b| self.row(b, cx)).collect();
         let is_done = self.browsers.iter().any(|b| b.seen.is_some());
-        let never = check("never", "Don't show again", !self.again, cx, move |on, _, cx| {
+        let never = check("never", t!("Don't show again"), !self.again, cx, move |on, _, cx| {
             let _ = me.update(cx, |w, cx| {
                 w.again = !on;
                 cx.notify();
             });
         });
         let how = if self.browsers.iter().any(|b| b.store.is_some()) {
-            "The store of the browser opens. Add the extension there and confirm."
+            t!("The store of the browser opens. Add the extension there and confirm.")
         } else {
-            "With the extension, downloads and videos in the browser open in QLDM."
+            t!("With the extension, downloads and videos in the browser open in QLDM.")
         };
-        let title = "Add QLDM to your browser";
+        let title = t!("Add QLDM to your browser");
         card(title, 480., window, cx)
             .on_action(cx.listener(|w, _: &keys::Escape, _, cx| w.close(cx)))
             .on_action(cx.listener(|w, _: &keys::Agree, _, cx| w.close(cx)))
@@ -139,13 +141,13 @@ impl Render for Connect {
             .gap(px(16.))
             .child(
                 div()
-                    .child(div().title(20.).line_height(px(28.)).child(title))
+                    .child(div().title(20.).line_height(px(28.)).child(para(title)))
                     .child(div().mt(px(4.)).text_color(l.dim).says(how)),
             )
             .child(div().flex().flex_col().gap(px(8.)).children(rows))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .items_center()
                     .justify_between()
                     .child(if is_done {
@@ -154,7 +156,7 @@ impl Render for Connect {
                         never.into_any_element()
                     })
                     .child(
-                        Button::new("close", if is_done { "Done" } else { "Later" })
+                        Button::new("close", if is_done { t!("Done") } else { t!("Later") })
                             .key()
                             .wide(26.)
                             .focus(&self.button)

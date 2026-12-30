@@ -1,5 +1,6 @@
 //! Frame of the main window: title bar, navigation, menus and dialogs.
 
+use qldm_language::t;
 use std::sync::{Arc, LazyLock};
 
 #[cfg(windows)]
@@ -24,6 +25,7 @@ use crate::now::NowPage;
 use crate::omni::{Left, Omni, pasted};
 use crate::places;
 use crate::settings::{Section, SettingsPage};
+use crate::side::Side as _;
 use crate::store::{Measured, Page, Store};
 use crate::text;
 
@@ -320,10 +322,10 @@ impl Frame {
             .w(RAIL)
             .pt(px(8.))
             .pb(px(14.))
-            .child(button(Page::Now, "Downloads", "download"))
-            .child(button(Page::Library, "Completed", "ok"))
+            .child(button(Page::Now, t!("Downloads"), "download"))
+            .child(button(Page::Library, t!("Completed"), "ok"))
             .child(div().flex_1())
-            .child(button(Page::Settings, "Settings", "settings"))
+            .child(button(Page::Settings, t!("Settings"), "settings"))
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -335,19 +337,19 @@ impl Frame {
         let mark = img(MARK.clone()).flex_none().size(px(28.));
         div()
             .id("bar")
-            .flex()
+            .row()
             .flex_none()
             .items_center()
             .h(BAR)
             .w_full()
-            .pl(px(28.))
+            .ps(px(28.))
             .map(kit::drags)
             .child(mark)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
+                    .row()
                     .justify_center()
                     .items_center()
                     .gap(px(8.))
@@ -356,11 +358,13 @@ impl Frame {
                     .child(
                         div()
                             .occlude()
-                            .child(Button::icon_only("add", "add", "Add download").on_click(cx.listener(
-                                |f, _, w, cx| {
-                                    f.omni.update(cx, |o, cx| o.focus(w, cx));
-                                },
-                            ))),
+                            .child(
+                                Button::icon_only("add", "add", t!("Add download")).on_click(cx.listener(
+                                    |f, _, w, cx| {
+                                        f.omni.update(cx, |o, cx| o.focus(w, cx));
+                                    },
+                                )),
+                            ),
                     ),
             )
             .children(self.release(cx))
@@ -371,14 +375,14 @@ impl Frame {
         let release = &self.store.read(cx).state.release;
         let newer = release.newer.as_ref()?;
         let label = match release.step {
-            Some(ReleaseStep::Fetching { .. } | ReleaseStep::Installing) => "Updating…".to_owned(),
-            _ => format!("Update to {}", text::shown(&newer.version)),
+            Some(ReleaseStep::Fetching { .. } | ReleaseStep::Installing) => t!("Updating…").to_owned(),
+            _ => t!("Update to {}", text::shown(&newer.version)),
         };
         let store = self.store.clone();
         let button = Button::new("release", label)
             .height(30.)
             .on_click(move |_, _, cx| store.update(cx, |s, cx| s.go_to(Section::About, cx)));
-        Some(div().flex_none().pr(px(12.)).occlude().child(button))
+        Some(div().flex_none().pe(px(12.)).occlude().child(button))
     }
 
     fn toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -394,12 +398,12 @@ impl Frame {
             .id(("toast", toast.number))
             .role(Role::Alert)
             .aria_label(toast.text.clone())
-            .flex()
+            .row()
             .items_center()
             .gap(px(14.))
             .max_w(px(560.))
-            .pl(px(16.))
-            .pr(px(if button.is_some() { 7. } else { 16. }))
+            .ps(px(16.))
+            .pe(px(if button.is_some() { 7. } else { 16. }))
             .py(px(if button.is_some() { 7. } else { 11. }))
             .text_color(l.ink)
             .child(toast.text)
@@ -410,7 +414,7 @@ impl Frame {
                 .bottom(px(20.))
                 .left_0()
                 .right_0()
-                .flex()
+                .row()
                 .justify_center()
                 .child(words)
                 .into_any_element(),
@@ -441,11 +445,11 @@ fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
             .occlude()
             .w(CONTROL)
             .h_full()
-            .flex()
+            .row()
             .items_center()
             .justify_center()
             .hover(move |s| s.bg(over))
-            .when(closes, |d| d.rounded_tr(corner))
+            .when(closes, |d| d.rounded_top_end(corner))
             .map(|d| {
                 if cfg!(windows) {
                     return d.window_control_area(area);
@@ -468,26 +472,26 @@ fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
             )
     };
     let (word, picture) = if window.is_maximized() {
-        ("Restore", "restore")
+        (t!("Restore"), "restore")
     } else {
-        ("Maximize", "maximise")
+        (t!("Maximize"), "maximise")
     };
     Some(
         div()
             .absolute()
             .top_0()
-            .right_0()
+            .end(px(0.))
             .h(BAR)
-            .flex()
-            .child(button("Minimize", "minimise", WindowButton::Minimize))
+            .row()
+            .child(button(t!("Minimize"), "minimise", WindowButton::Minimize))
             .child(button(word, picture, WindowButton::Maximize))
-            .child(button("Close", "close", WindowButton::Close)),
+            .child(button(t!("Close"), "close", WindowButton::Close)),
     )
 }
 
 fn landing(l: &Look, veil: Hsla, #[cfg(unix)] frame: &Context<Frame>) -> impl IntoElement {
     let card = div()
-        .flex()
+        .row()
         .items_center()
         .gap(px(12.))
         .px(px(24.))
@@ -497,8 +501,8 @@ fn landing(l: &Look, veil: Hsla, #[cfg(unix)] frame: &Context<Frame>) -> impl In
         .shadow(crate::kit::shadow(l))
         .child(icon("link", 20., l.ink))
         .child(div().title(18.).child(match cfg!(windows) {
-            true => "Drop link to download",
-            false => "Drop torrent file to download",
+            true => t!("Drop link to download"),
+            false => t!("Drop torrent file to download"),
         }));
     let ground = div().absolute().inset_0().occlude().bg(veil).p(px(10.));
     #[cfg(unix)]
@@ -511,7 +515,7 @@ fn landing(l: &Look, veil: Hsla, #[cfg(unix)] frame: &Context<Frame>) -> impl In
                 .border_2()
                 .border_dashed()
                 .border_color(l.ink.opacity(0.7))
-                .flex()
+                .row()
                 .items_center()
                 .justify_center()
                 .child(card),
@@ -649,16 +653,20 @@ impl Render for Frame {
             })
             .child(self.bar(cx))
             .child(
-                div().flex().flex_1().min_h_0().child(self.rail(cx)).child(
+                div().row().flex_1().min_h_0().child(self.rail(cx)).child(
                     div()
                         .relative()
-                        .flex()
+                        .row()
                         .flex_1()
                         .min_w_0()
                         .bg(l.bg)
                         .map(|d| match l.glass {
-                            true => d.mr(px(10.)).mb(px(10.)).rounded(CONTENT_ROUND).rim(&l),
-                            false => d.rounded_tl(px(12.)).border_t_1().border_l_1().border_color(l.line),
+                            true => d.me(px(10.)).mb(px(10.)).rounded(CONTENT_ROUND).rim(&l),
+                            false => d
+                                .rounded_top_start(px(12.))
+                                .border_t_1()
+                                .border_start()
+                                .border_color(l.line),
                         })
                         .overflow_hidden()
                         .child(div().flex_1().min_w_0().h_full().child(page))
@@ -687,7 +695,7 @@ impl Render for Frame {
                         .inset_0()
                         .occlude()
                         .bg(veil)
-                        .flex()
+                        .row()
                         .items_center()
                         .justify_center()
                         .child(kit::grip(BAR.into()))

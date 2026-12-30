@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use crate::side::Side as _;
 use gpui::{
     App, BoxShadow, FontWeight, Global, Hsla, Pixels, PowerMode, SharedString, Styled, Window, WindowAppearance,
     WindowBackgroundAppearance, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba,
@@ -293,6 +294,7 @@ pub fn ground(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
 }
 
 pub fn choose(prefs: &Prefs, system: WindowAppearance, cx: &mut App) {
+    qldm_language::choose(prefs.language.as_deref());
     let glass = prefs.glass && glass_allowed(cx);
     let dark = match prefs.theme {
         SetTheme::Dark => true,
@@ -369,7 +371,7 @@ pub trait Type: Styled + Sized {
         self.font_weight(FontWeight::SEMIBOLD)
     }
     fn body(self) -> Self {
-        self.text_size(px(13.)).line_height(px(19.))
+        self.text_size(px(13.)).line_height(px(19.)).text_start()
     }
     fn name(self) -> Self {
         self.text_size(px(14.))

@@ -2,12 +2,14 @@
 
 use gpui::{Context, Entity, EventEmitter, FocusHandle, Render, Window, div, prelude::*, px};
 use qldm_ipc::{NewDownload, Request};
+use qldm_language::{n, t};
 
 use crate::dialogs::Closed;
 use crate::folder::FolderField;
 use crate::keys;
-use crate::kit::{Button, card, check, icon, trouble};
+use crate::kit::{Button, card, check, icon, para, trouble};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text::{self, Kind};
 
@@ -33,7 +35,7 @@ impl Several {
         folder.update(cx, |f, cx| {
             f.keep();
             if by_type {
-                f.leave_open("Category folders", window, cx);
+                f.leave_open(t!("Category folders"), window, cx);
             }
         });
         let known = |l: &String| {
@@ -109,9 +111,9 @@ impl Render for Several {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
         let count = self.count();
-        let title = format!("{} links", self.links.len());
+        let title = n!(self.links.len(), "1 link", "{n} links");
         let me = cx.entity().downgrade();
-        let all = check("all", "Select all", count == self.links.len(), cx, {
+        let all = check("all", t!("Select all"), count == self.links.len(), cx, {
             let me = me.clone();
             move |on, _, cx| {
                 let _ = me.update(cx, |s, cx| {
@@ -132,7 +134,7 @@ impl Render for Several {
                 });
             };
             div()
-                .flex()
+                .row()
                 .items_center()
                 .gap(px(10.))
                 .h(px(32.))
@@ -145,17 +147,14 @@ impl Render for Several {
                         .truncate()
                         .text_color(l.dim)
                         .child(if *known {
-                            "Already in the list".into()
+                            t!("Already in the list").into()
                         } else {
                             text::host(link)
                         }),
                 )
         });
         let rows: Vec<_> = rows.collect();
-        let yes = match count {
-            1 => "Download 1 file".to_owned(),
-            n => format!("Download {n} files"),
-        };
+        let yes = n!(count, "Download 1 file", "Download {n} files");
         let stop = self.sent || count == 0;
         let go = cx.listener(|s: &mut Self, _: &gpui::ClickEvent, _, cx| s.go(false, cx));
         let later = cx.listener(|s: &mut Self, _: &gpui::ClickEvent, _, cx| s.go(true, cx));
@@ -165,7 +164,7 @@ impl Render for Several {
             .on_action(cx.listener(|s, _: &keys::Agree, _, cx| s.go(false, cx)))
             .px(px(24.))
             .py(px(20.))
-            .child(div().title(20.).line_height(px(28.)).child(title))
+            .child(div().title(20.).line_height(px(28.)).child(para(title)))
             .child(
                 div()
                     .mt(px(10.))
@@ -183,7 +182,7 @@ impl Render for Several {
                     .max_h(px(260.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .pr(px(14.))
+                    .pe(px(14.))
                     .py(px(4.))
                     .children(rows),
             ))
@@ -191,7 +190,7 @@ impl Render for Several {
             .children(trouble(self.trouble.as_ref(), cx))
             .child(
                 div()
-                    .flex()
+                    .row()
                     .gap(px(8.))
                     .mt(px(20.))
                     .child(
@@ -202,9 +201,13 @@ impl Render for Several {
                             .disabled(stop)
                             .on_click(go),
                     )
-                    .child(Button::new("later", "Download later").disabled(stop).on_click(later))
+                    .child(
+                        Button::new("later", t!("Download later"))
+                            .disabled(stop)
+                            .on_click(later),
+                    )
                     .child(div().flex_1())
-                    .child(Button::new("no", "Cancel").quiet().on_click(close)),
+                    .child(Button::new("no", t!("Cancel")).quiet().on_click(close)),
             )
     }
 }

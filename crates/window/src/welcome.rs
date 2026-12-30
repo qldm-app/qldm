@@ -2,6 +2,7 @@
 
 use gpui::{Context, Entity, EventEmitter, FocusHandle, Render, Window, canvas, div, prelude::*, px};
 use qldm_ipc::Ask;
+use qldm_language::t;
 
 use crate::acts::Wish;
 use crate::dialogs::Closed;
@@ -10,6 +11,7 @@ use crate::folder::FolderField;
 use crate::keys;
 use crate::kit::{Button, Says, card, check};
 use crate::look::{Type, look};
+use crate::side::Side as _;
 use crate::store::Store;
 use crate::text;
 
@@ -85,7 +87,7 @@ impl Render for Welcome {
         let (me, him) = (cx.entity().downgrade(), cx.entity().downgrade());
         let ask = check(
             "ask",
-            "Confirm each browser download",
+            t!("Confirm each browser download"),
             self.ask,
             cx,
             move |on, _, cx| {
@@ -96,8 +98,8 @@ impl Render for Welcome {
             },
         );
         let label = text::by_system(
-            "Start with Windows and resume downloads",
-            "Start at login and resume downloads",
+            t!("Start with Windows and resume downloads"),
+            t!("Start at login and resume downloads"),
         );
         let start = check("autostart", label, self.autostart, cx, move |on, _, cx| {
             let _ = him.update(cx, |w, cx| {
@@ -107,7 +109,7 @@ impl Render for Welcome {
         });
         let go = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(false, cx));
         let connect = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(true, cx));
-        card("Welcome to QaisLaib Download Manager", 560., window, cx)
+        card(t!("Welcome to QaisLaib Download Manager"), 560., window, cx)
             .on_action(cx.listener(|w, _: &keys::Escape, _, cx| w.done(false, cx)))
             .on_action(cx.listener(|w, _: &keys::Agree, _, cx| w.done(false, cx)))
             .child(
@@ -128,20 +130,20 @@ impl Render for Welcome {
                         div()
                             .title(22.)
                             .line_height(px(30.))
-                            .child("Welcome to QaisLaib Download Manager"),
+                            .child(t!("Welcome to QaisLaib Download Manager")),
                     )
                     .child(
                         div()
                             .mt(px(6.))
                             .text_color(l.dim)
-                            .says("Paste a link to start a download, or connect your browser."),
+                            .says(t!("Paste a link to start a download, or connect your browser.")),
                     )
                     .child(div().pt(px(18.)).child(self.folder.clone()))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .items_start()
+                            .column_start()
                             .gap(px(8.))
                             .mt(px(16.))
                             .child(ask)
@@ -149,17 +151,17 @@ impl Render for Welcome {
                     )
                     .child(
                         div()
-                            .flex()
+                            .row()
                             .gap(px(8.))
                             .mt(px(22.))
                             .child(
-                                Button::new("yes", "Start")
+                                Button::new("yes", t!("Start"))
                                     .key()
                                     .wide(30.)
                                     .focus(&self.button)
                                     .on_click(go),
                             )
-                            .child(Button::new("connect", "Connect a browser…").on_click(connect)),
+                            .child(Button::new("connect", t!("Connect a browser…")).on_click(connect)),
                     ),
             )
     }

@@ -3,6 +3,7 @@
 //
 // Based on the extension of HyperDownload (MIT, see THIRD-PARTY-NOTICES.md).
 
+if (globalThis.importScripts) importScripts("texts.js");
 if (globalThis.importScripts) importScripts("sites.js");
 
 const HOST = "qldm.host";
@@ -84,6 +85,7 @@ async function wear(look) {
   lookedAt = Date.now();
   const before = (await chrome.storage.local.get("look")).look;
   if (JSON.stringify(before) !== JSON.stringify(look)) await chrome.storage.local.set({ look });
+  if (await texts.choose(look.language)) install();
 }
 
 function checkLook() {
@@ -143,13 +145,13 @@ async function reasonToLeave(item, url) {
   if (!s.enabled) return { silent: true };
   if (!/^https?:/i.test(url)) return { silent: true };
   if (item.incognito) return { silent: true };
-  if (noted("save", item.url) || noted("save", url)) return { why: "skipped with Alt or the browser menu" };
-  if (noted("form", url)) return { why: "form submission" };
+  if (noted("save", item.url) || noted("save", url)) return { why: t("skipped with Alt or the browser menu") };
+  if (noted("form", url)) return { why: t("form submission") };
   const hosts = [item.url, url].map((u) => parsed(u)?.hostname ?? "");
-  if (hosts.some((h) => s.excluded.some((site) => h === site || h.endsWith(`.${site}`)))) return { why: "excluded site" };
+  if (hosts.some((h) => s.excluded.some((site) => h === site || h.endsWith(`.${site}`)))) return { why: t("excluded site") };
   if (/^(text\/html|application\/xhtml|multipart\/related)/i.test(item.mime ?? "")) return { silent: true };
   const size = sizeOf(item);
-  if (size && size < s.minMb * MB) return { why: `below the minimum size of ${s.minMb} MB` };
+  if (size && size < s.minMb * MB) return { why: t("below the minimum size of {size}", { size: `${s.minMb} MB` }) };
   return null;
 }
 
@@ -177,8 +179,8 @@ async function offer(item) {
       userAgent: navigator.userAgent,
       size: sizeOf(item),
     });
-    if (reply.ok) return { taken: true, id: reply.id, why: reply.continued ? "resumed an earlier download" : undefined };
-    return { why: reply.unreachable ? `${NAME} is not available` : reply.error, failed: true };
+    if (reply.ok) return { taken: true, id: reply.id, why: reply.continued ? t("resumed an earlier download") : undefined };
+    return { why: reply.unreachable ? t("{name} is not available", { name: NAME }) : reply.error, failed: true };
   })();
   recent.set(url, answer);
   answer.then((a) => setTimeout(() => recent.delete(url), a.taken ? 5000 : 0));
@@ -284,11 +286,14 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 const install = () =>
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "download", title: `Download with ${NAME}`, contexts: ["link", "image", "video", "audio"] });
-    chrome.contextMenus.create({ id: "page", title: `Find videos on this page with ${NAME}`, contexts: ["page", "frame", "video"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
+    chrome.contextMenus.create({ id: "download", title: t("Download with {name}", { name: NAME }), contexts: ["link", "image", "video", "audio"] });
+    chrome.contextMenus.create({ id: "page", title: t("Find videos on this page with {name}", { name: NAME }), contexts: ["page", "frame", "video"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   });
 const begin = async () => {
+  await texts.ready;
   install();
+  const { look } = await chrome.storage.local.get("look");
+  if (!look) await texts.choose() && install();
   const { stores } = await ask({ type: "hello" });
   if (chrome.runtime.id === OWN_ID) makeWay(stores ?? []);
   else chrome.runtime.sendMessage(OWN_ID, { arrived: true }).catch(() => {});
@@ -345,7 +350,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     userAgent: navigator.userAgent,
   });
   badge(reply.ok);
-  log(item, reply.ok, reply.unreachable ? `${NAME} is not available` : reply.error);
+  log(item, reply.ok, reply.unreachable ? t("{name} is not available", { name: NAME }) : reply.error);
   if (!reply.ok && !item.incognito) chrome.downloads.download({ url }).catch(() => {});
 });
 
