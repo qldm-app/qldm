@@ -619,13 +619,19 @@ impl Render for Details {
             )
             .child(self.tabs(d.torrent.is_some(), cx))
             .child(
-                div()
-                    .id("details-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(body),
+                crate::kit::with_bar(
+                    &self.scroll,
+                    div()
+                        .id("details-body")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .child(body),
+                )
+                .flex_1()
+                .min_h_0()
+                .mr(px(-14.))
+                .pr(px(14.)),
             )
             .child(
                 div()

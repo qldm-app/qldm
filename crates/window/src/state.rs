@@ -40,8 +40,10 @@ pub struct Now {
     /// The whole queue, with playlists.
     pub queue: Vec<i64>,
     pub sharing: Vec<i64>,
+    /// Completed downloads, newest first.
     pub finished: Vec<i64>,
-    pub finished_today: bool,
+    /// How many of them were completed today.
+    pub today: usize,
 }
 
 /// A playlist or series that is not completed.
@@ -86,8 +88,6 @@ impl Group {
         format!("{} of {} completed{failed}", self.done, self.all())
     }
 }
-
-const FEW: usize = 5;
 
 impl State {
     pub fn take(&mut self, changes: Changes) {
@@ -221,16 +221,11 @@ impl State {
         let shared = |d: &Download| d.torrent.as_ref().is_some_and(|t| t.sharing.is_some());
         parts.sharing = finished.iter().filter(|d| shared(d)).map(|d| d.id).collect();
         finished.retain(|d| !shared(d));
-        let today = finished
+        parts.today = finished
             .iter()
-            .filter(|d| text::days_ago(d.finished_at.unwrap_or(d.added_at), now) == 0)
+            .take_while(|d| text::days_ago(d.finished_at.unwrap_or(d.added_at), now) == 0)
             .count();
-        parts.finished_today = today > 0;
-        parts.finished = finished
-            .iter()
-            .take(if today > 0 { today.min(FEW) } else { FEW })
-            .map(|d| d.id)
-            .collect();
+        parts.finished = finished.iter().map(|d| d.id).collect();
         parts
     }
 
@@ -441,14 +436,29 @@ mod tests {
         let now = s.now(5000 + 40 * 86400);
         assert_eq!((now.needs, now.running), (vec![1, 5], vec![2, 5]));
         assert_eq!((now.next, now.paused), (vec![4, 3], vec![7]));
-        assert_eq!((now.finished, now.finished_today), (vec![6], false));
-        assert!(s.now(5000).finished_today);
+        assert_eq!((now.finished, now.today), (vec![6], 0));
+        assert_eq!(s.now(5000).today, 1);
         let mut shared = download(8, "done");
         let torrent = json!({"hash": "0", "sharing": "until_enough", "giving": 5});
         shared.torrent = serde_json::from_value(torrent).unwrap();
         s.take(changes(vec![shared]));
         let now = s.now(5000);
         assert_eq!((now.sharing, now.finished, s.giving()), (vec![8], vec![6], 5));
+    }
+
+    #[test]
+    fn all_completed_downloads_are_listed() {
+        let mut s = State::default();
+        let done = |id: i64, at| Download {
+            finished_at: Some(at),
+            ..download(id, "done")
+        };
+        let day = 86400;
+        let old = (1..=30).map(|i| done(i, i));
+        s.take(changes(old.chain((31..=50).map(|i| done(i, 40 * day + i))).collect()));
+        let now = s.now(40 * day + 100);
+        assert_eq!((now.finished.len(), now.today), (50, 20));
+        assert_eq!((now.finished[0], now.finished[49]), (50, 1));
     }
 
     #[test]

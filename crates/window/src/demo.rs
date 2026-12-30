@@ -335,7 +335,7 @@ impl Demo {
             asks: false,
             work: Some(dir(".qldm")),
             moving: false,
-            page: None,
+            page: Some(format!("https://{host}/")),
             torrent: None,
         };
         let events = vec![
@@ -909,9 +909,13 @@ fn found(page: video::Page) -> video::Found {
         seconds: Some(3724.0),
         choices: vec![
             choice(2160, "webm", 2900),
+            choice(1440, "webm", 1480),
             choice(1080, "mp4", 412),
             choice(720, "mp4", 233),
             choice(480, "mp4", 120),
+            choice(360, "mp4", 74),
+            choice(240, "mp4", 41),
+            choice(144, "mp4", 22),
             sound,
         ],
         ..Default::default()

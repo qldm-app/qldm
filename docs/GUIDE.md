@@ -58,7 +58,7 @@ settings are located in `~/.local/share/qldm`. The AppImage and the archive also
 
 ![Main window](images/dark.webp)
 
-**Downloads** lists active, queued, paused and failed downloads and those completed today. The graph shows the download speed of the last minute, divided
+**Downloads** lists all downloads: active, queued, paused, failed and completed. The graph shows the download speed of the last minute, divided
 by download.
 
 **Completed** lists all completed files by date, with filters by file type.

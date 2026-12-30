@@ -16,6 +16,7 @@ pub struct Several {
     links: Vec<(String, bool, bool)>,
     folder: Entity<FolderField>,
     button: FocusHandle,
+    scroll: gpui::ScrollHandle,
     trouble: Option<String>,
     sent: bool,
 }
@@ -51,6 +52,7 @@ impl Several {
             links,
             folder,
             button,
+            scroll: gpui::ScrollHandle::new(),
             trouble: None,
             sent: false,
         }
@@ -172,16 +174,19 @@ impl Render for Several {
                     .border_color(l.line)
                     .child(all),
             )
-            .child(
+            .child(crate::kit::with_bar(
+                &self.scroll,
                 div()
                     .id("links")
                     .flex()
                     .flex_col()
                     .max_h(px(260.))
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .pr(px(14.))
                     .py(px(4.))
                     .children(rows),
-            )
+            ))
             .child(div().pt(px(14.)).child(self.folder.clone()))
             .children(trouble(self.trouble.as_ref(), cx))
             .child(

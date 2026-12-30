@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- The *Downloads* page lists all completed downloads instead of the last five.
+- Lists and windows with more content than fits show a scroll bar.
+
 ## 0.6.0
 
 - Added support for Linux (64-bit x86): AppImage, `.deb` and `.tar.gz`.

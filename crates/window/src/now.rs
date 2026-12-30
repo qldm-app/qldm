@@ -334,13 +334,10 @@ impl List {
         part(&mut rows, Row::Next, &now.next, Row::Waiting, high.quiet);
         part(&mut rows, Row::PausedOnes, &now.paused, Row::Paused, high.quiet);
         part(&mut rows, Row::Sharing, &now.sharing, Row::Shared, high.quiet);
-        part(
-            &mut rows,
-            Row::Finished(now.finished_today),
-            &now.finished,
-            Row::Done,
-            high.quiet,
-        );
+        let (today, earlier) = now.finished.split_at(now.today);
+        for (is_today, ids) in [(true, today), (false, earlier)] {
+            part(&mut rows, Row::Finished(is_today), ids, Row::Done, high.quiet);
+        }
         rows.push((Row::Space(0), 28.));
         self.groups = std::mem::take(&mut now.lists);
         self.order.clear();
@@ -538,23 +535,11 @@ impl List {
                 .into_any_element()
             }
             (Row::Finished(today), _) => {
-                let label = if *today {
-                    "Completed today"
-                } else {
-                    "Recently completed"
-                };
-                heading(
-                    label,
-                    Some(link(
-                        "library",
-                        "View all".into(),
-                        handle,
-                        |s, cx| s.go(crate::store::Page::Library, cx),
-                        cx,
-                    )),
-                    cx,
-                )
-                .into_any_element()
+                let label = if *today { "Completed today" } else { "Completed earlier" };
+                let to_library = |s: &mut Store, cx: &mut Context<Store>| s.go(crate::store::Page::Library, cx);
+                let first = *today || self.rows.place(&Row::Finished(true)).is_none();
+                let by_type = first.then(|| link("library", "View by type".into(), handle, to_library, cx));
+                heading(label, by_type, cx).into_any_element()
             }
             _ => div().into_any_element(),
         })

@@ -62,6 +62,8 @@ pub struct Video {
     step: Step,
     quality: usize,
     more: bool,
+    quality_scroll: gpui::ScrollHandle,
+    subtitle_scroll: gpui::ScrollHandle,
     language: Option<String>,
     subtitles: BTreeSet<String>,
     entries: Option<Entity<Entries>>,
@@ -168,6 +170,8 @@ impl Video {
             step: Step::Looking,
             quality: 0,
             more: false,
+            quality_scroll: gpui::ScrollHandle::new(),
+            subtitle_scroll: gpui::ScrollHandle::new(),
             language: None,
             subtitles: BTreeSet::new(),
             entries: None,
@@ -398,17 +402,23 @@ impl Video {
         });
         div()
             .child(
-                div()
-                    .id("choices")
-                    .role(Role::RadioGroup)
-                    .aria_label("Quality")
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .mx(px(-12.))
-                    .max_h(px(214.))
-                    .overflow_y_scroll()
-                    .children(rows),
+                crate::kit::with_bar(
+                    &self.quality_scroll,
+                    div()
+                        .id("choices")
+                        .role(Role::RadioGroup)
+                        .aria_label("Quality")
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .max_h(px(214.))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.quality_scroll)
+                        // Space for the scroll bar
+                        .when(rows.len() > 5, |d| d.pr(px(14.)))
+                        .children(rows),
+                )
+                .mx(px(-12.)),
             )
             .when(hidden, |d| {
                 d.child(
@@ -596,7 +606,10 @@ impl Video {
                         .gap(px(6.))
                         .max_h(px(70.))
                         .overflow_y_scroll()
+                        .track_scroll(&self.subtitle_scroll)
+                        .pr(px(14.))
                         .children(chips);
+                    let chips = crate::kit::with_bar(&self.subtitle_scroll, chips);
                     parts.push(part("Subtitles", chips.into_any_element(), cx));
                 }
                 if found.entries.is_empty() {

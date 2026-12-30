@@ -111,6 +111,13 @@ pub fn grip(height: f32) -> Stateful<Div> {
     drags(place)
 }
 
+/// Shows a scroll bar beside `area`, which scrolls with `scroll`.
+#[track_caller]
+pub fn with_bar(scroll: &ScrollHandle, area: impl IntoElement) -> gpui::Div {
+    use gpui_component::scroll::ScrollableElement;
+    div().relative().child(area).vertical_scrollbar(scroll)
+}
+
 pub fn reveal(scroll: &ScrollHandle, (top, height): (f32, f32)) {
     let (offset, view) = (scroll.offset(), f32::from(scroll.bounds().size.height));
     let from = -f32::from(offset.y);

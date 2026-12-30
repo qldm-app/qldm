@@ -63,6 +63,7 @@ pub struct SettingsPage {
     store: Entity<Store>,
     pub section: Section,
     scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
     leftovers: Vec<Leftover>,
     looking: bool,
     rooms: BTreeMap<PathBuf, Room>,
@@ -217,6 +218,7 @@ impl SettingsPage {
             store: store.clone(),
             section: Section::Downloads,
             scroll: ScrollHandle::new(),
+            list_scroll: ScrollHandle::new(),
             leftovers: Vec::new(),
             looking: false,
             rooms: BTreeMap::new(),
@@ -1678,22 +1680,25 @@ impl SettingsPage {
                 .child(icon(picture, 20., if on { l.ink } else { l.dim }))
                 .child(name)
         });
-        div()
+        let list = div()
             .id("sections")
             .role(Role::TabList)
             .aria_label("Settings")
             .flex()
-            .flex_none()
             .flex_col()
             .gap(px(2.))
-            .w(px(212.))
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
             .px(px(12.))
             .py(px(26.))
+            .children(rows);
+        kit::with_bar(&self.list_scroll, list)
+            .flex_none()
+            .w(px(212.))
+            .h_full()
             .border_r_1()
             .border_color(l.line)
-            .children(rows)
     }
 }
 
@@ -1730,31 +1735,32 @@ impl Render for SettingsPage {
             Section::Notifications => self.notifications(cx),
             Section::About => self.about(cx),
         };
-        div().flex().size_full().child(self.list(cx)).child(
-            div()
-                .id("settings")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .px(px(28.))
-                .pt(px(24.))
-                .pb(px(40.))
-                .child(div().px(px(16.)).title(28.).line_height(px(38.)).child(name))
-                .child(
-                    div()
-                        .max_w(px(680.))
-                        .px(px(16.))
-                        .pt(px(4.))
-                        .pb(px(18.))
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .text_color(l.dim)
-                        .child(about),
-                )
-                .children(content),
-        )
+        let page = div()
+            .id("settings")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(28.))
+            .pt(px(24.))
+            .pb(px(40.))
+            .child(div().px(px(16.)).title(28.).line_height(px(38.)).child(name))
+            .child(
+                div()
+                    .max_w(px(680.))
+                    .px(px(16.))
+                    .pt(px(4.))
+                    .pb(px(18.))
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(l.dim)
+                    .child(about),
+            )
+            .children(content);
+        div()
+            .flex()
+            .size_full()
+            .child(self.list(cx))
+            .child(kit::with_bar(&self.scroll, page).flex_1().min_w_0().h_full())
     }
 }
 

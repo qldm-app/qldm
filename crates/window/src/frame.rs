@@ -36,6 +36,7 @@ pub struct Frame {
     details: Entity<Details>,
     menu: Option<Menu>,
     dialog: Option<(AnyView, Subscription)>,
+    dialog_scroll: gpui::ScrollHandle,
     asked: FocusHandle,
     focus: FocusHandle,
     page: Page,
@@ -113,6 +114,7 @@ impl Frame {
             details: cx.new(|cx| Details::new(store.clone(), cx)),
             menu: None,
             dialog: None,
+            dialog_scroll: gpui::ScrollHandle::new(),
             asked: cx.focus_handle(),
             focus: cx.focus_handle(),
             page: store.read(cx).page,
@@ -676,20 +678,25 @@ impl Render for Frame {
                         .justify_center()
                         .child(kit::grip(BAR.into()))
                         .child(
-                            div()
-                                .id("dialog-place")
-                                .size_full()
-                                .overflow_y_scroll()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .my_auto()
-                                        .py(px(30.))
-                                        .child(div().occlude().child(view)),
-                                ),
+                            crate::kit::with_bar(
+                                &self.dialog_scroll,
+                                div()
+                                    .id("dialog-place")
+                                    .size_full()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.dialog_scroll)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .my_auto()
+                                            .py(px(30.))
+                                            .child(div().occlude().child(view)),
+                                    ),
+                            )
+                            .size_full(),
                         )
                         .focus_trap("veil", &self.asked),
                 )

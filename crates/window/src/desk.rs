@@ -696,21 +696,25 @@ impl Render for Alone {
             .text_color(l.ink)
             .body()
             .child(
-                div()
-                    .id("alone")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .relative()
-                            .flex_none()
-                            .w_full()
-                            .children(self.view.clone())
-                            .child(ruler.absolute().size_full()),
-                    ),
+                kit::with_bar(
+                    &self.scroll,
+                    div()
+                        .id("alone")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .relative()
+                                .flex_none()
+                                .w_full()
+                                .children(self.view.clone())
+                                .child(ruler.absolute().size_full()),
+                        ),
+                )
+                .size_full(),
             )
             .child(kit::grip(26.))
             .focus_trap("asked", &self.trap)

@@ -343,9 +343,10 @@ pub fn wear(look: Look, cx: &mut App) {
         (t.selection, t.caret) = (look.mark, look.ink);
         t.danger = look.bad;
         t.ring = look.key;
+        t.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Always;
         t.scrollbar = hsla(0., 0., 0., 0.);
-        t.scrollbar_thumb = look.faint.opacity(0.35);
-        t.scrollbar_thumb_hover = look.faint.opacity(0.6);
+        t.scrollbar_thumb = look.faint.opacity(0.55);
+        t.scrollbar_thumb_hover = look.faint.opacity(0.9);
         t.window_border = look.line;
         if cfg!(unix) {
             t.window_radius = px(12.);
