@@ -122,7 +122,7 @@ impl Column {
 
     fn usual_width(self) -> f32 {
         match self {
-            Column::Name => 220.,
+            Column::Name => NAME_WIDTH,
             Column::Size | Column::Speed => 92.,
             Column::Progress => 160.,
             Column::Left => 96.,
@@ -184,6 +184,8 @@ impl Part {
 }
 
 const MIN_WIDTH: f32 = 56.;
+const MAX_WIDTH: f32 = 4000.;
+/// With this width, the column of the names takes the free space as well.
 const NAME_WIDTH: f32 = 220.;
 const EDGE: f32 = 14.;
 const HEAD: f32 = 32.;
@@ -317,7 +319,15 @@ pub fn status(d: &Download, state: &State, l: &crate::look::Look) -> (String, Hs
 
 struct Moved(Column);
 
-struct Resized(Column);
+struct Resized;
+
+/// A column edge that was taken with the pointer
+struct Held {
+    column: Column,
+    from: Pixels,
+    width: f32,
+    is_moved: bool,
+}
 
 struct Shadow(Option<&'static str>);
 
@@ -350,8 +360,7 @@ pub struct Table {
     part: Part,
     kind: Option<Kind>,
     search: Entity<InputState>,
-    /// The position of the pointer and the width when a column edge was taken.
-    held: Option<(Pixels, f32)>,
+    held: Option<Held>,
     _news: [Subscription; 2],
 }
 
@@ -368,7 +377,7 @@ impl Table {
             table.arrange(cx);
             cx.notify();
         });
-        let known = |c: &ColumnWidth| Some((Column::of(&c.column)?, c.width.clamp(MIN_WIDTH, 900.)));
+        let known = |c: &ColumnWidth| Some((Column::of(&c.column)?, c.width.clamp(MIN_WIDTH, MAX_WIDTH)));
         let mut columns: Vec<_> = store.read(cx).prefs.columns.iter().filter_map(known).collect();
         if !columns.iter().any(|(c, _)| *c == Column::Name) {
             columns = Column::USUAL.map(|c| (c, c.usual_width())).into();
@@ -450,13 +459,48 @@ impl Table {
         others.map(|(_, w)| w).sum()
     }
 
+    /// The shown width of the names, in a table with this space for columns.
+    fn name_width(&self, room: f32) -> f32 {
+        match self.columns.iter().find(|(c, _)| *c == Column::Name) {
+            Some((_, width)) if *width != NAME_WIDTH => *width,
+            _ => (room - self.others()).max(NAME_WIDTH),
+        }
+    }
+
+    fn set_width(&mut self, column: Column, width: f32) {
+        if let Some(c) = self.columns.iter_mut().find(|(c, _)| *c == column) {
+            c.1 = width.clamp(MIN_WIDTH, MAX_WIDTH);
+        }
+    }
+
+    /// Takes the edge of a column. Two clicks give it the usual width.
+    fn take(&mut self, column: Column, width: f32, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.held = None;
+        if e.click_count == 2 {
+            self.set_width(column, column.usual_width());
+            self.keep(cx);
+            return cx.notify();
+        }
+        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE;
+        self.held = Some(Held {
+            column,
+            from: e.position.x,
+            width: if column == Column::Name {
+                self.name_width(room)
+            } else {
+                width
+            },
+            is_moved: false,
+        });
+    }
+
     /// Puts a column where the pointer is.
     fn carry(&mut self, column: Column, at: Pixels, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
         let mut x = match is_rtl() {
             true => f32::from(bounds.right() - at),
             false => f32::from(at - bounds.left()),
         } - EDGE;
-        let name = f32::from(bounds.size.width) - self.others() - 2. * EDGE;
+        let name = self.name_width(f32::from(bounds.size.width) - 2. * EDGE);
         let width = |(c, w): &(Column, f32)| if *c == Column::Name { name } else { *w };
         let mut to = self.columns.len() - 1;
         for (i, c) in self.columns.iter().enumerate() {
@@ -482,13 +526,18 @@ impl Table {
         }
     }
 
-    fn resize(&mut self, column: Column, at: Pixels, cx: &mut Context<Self>) {
-        let Some((start, width)) = self.held else { return };
-        let by = f32::from(at - start) * if is_rtl() { -1. } else { 1. };
-        if let Some(c) = self.columns.iter_mut().find(|(c, _)| *c == column) {
-            c.1 = (width + by).clamp(MIN_WIDTH, 900.);
-            cx.notify();
+    fn resize(&mut self, at: Pixels, cx: &mut Context<Self>) {
+        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE;
+        let name = self.name_width(room).floor();
+        let Some(held) = &mut self.held else { return };
+        let by = f32::from(at - held.from) * if is_rtl() { -1. } else { 1. };
+        let (column, width) = (held.column, held.width + by);
+        if !std::mem::replace(&mut held.is_moved, true) {
+            // The other columns keep their width, so that the edge follows the pointer.
+            self.set_width(Column::Name, name);
         }
+        self.set_width(column, width);
+        cx.notify();
     }
 
     fn step(&mut self, by: isize, extend: bool, cx: &mut Context<Self>) {
@@ -508,28 +557,26 @@ impl Table {
             let (column, width) = (*column, *width);
             let title = column.title();
             let sorted = sort.filter(|(c, _)| *c == column).map(|(_, down)| down);
-            let grip = (column != Column::Name).then(|| {
-                div()
-                    .id(("edge", column as usize))
-                    .absolute()
-                    .end(px(-3.))
-                    .top_0()
-                    .h_full()
-                    .w(px(7.))
-                    .row()
-                    .justify_center()
-                    .items_center()
-                    .cursor_col_resize()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |t, e: &MouseDownEvent, _, cx| {
-                            t.held = Some((e.position.x, width));
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_drag(Resized(column), |_, _, _, cx| cx.new(|_| Shadow(None)))
-                    .child(div().w(px(1.)).h(px(14.)).bg(l.line))
-            });
+            let grip = div()
+                .id(("edge", column as usize))
+                .absolute()
+                .end(px(0.))
+                .top_0()
+                .h_full()
+                .w(px(12.))
+                .row()
+                .justify_end()
+                .items_center()
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |t, e: &MouseDownEvent, _, cx| {
+                        t.take(column, width, e, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .on_drag(Resized, |_, _, _, cx| cx.new(|_| Shadow(None)))
+                .child(div().w(px(1.)).h(px(14.)).bg(l.line));
             let said = match sorted {
                 Some(false) => t!("{title}, ascending"),
                 Some(true) => t!("{title}, descending"),
@@ -553,7 +600,7 @@ impl Table {
                 .when_some(sorted, |d, down| {
                     d.child(icon(if down { "down" } else { "up" }, 14., l.ink))
                 })
-                .children(grip)
+                .child(grip)
         });
         div()
             .id("table-head")
@@ -570,8 +617,7 @@ impl Table {
                 t.carry(column, e.event.position.x, e.bounds, cx);
             }))
             .on_drag_move(cx.listener(|t, e: &DragMoveEvent<Resized>, _, cx| {
-                let column = e.drag(cx).0;
-                t.resize(column, e.event.position.x, cx);
+                t.resize(e.event.position.x, cx);
             }))
             .children(cells)
     }
@@ -822,7 +868,7 @@ fn height(compact: bool) -> f32 {
 fn cell<E: Styled + ParentElement>(cell: E, column: Column, width: f32) -> E {
     let cell = cell.row().px(px(8.)).overflow_hidden();
     let cell = match column {
-        Column::Name => cell.flex_1().min_w(px(NAME_WIDTH)),
+        Column::Name if width == NAME_WIDTH => cell.flex_1().min_w(px(width)),
         _ => cell.flex_none().w(px(width)),
     };
     if column.is_number() { cell.justify_end() } else { cell }
@@ -833,8 +879,10 @@ impl Render for Table {
         let l = look(cx).clone();
         let table = cx.entity().downgrade();
         window.on_next_frame(move |_, cx| drop(table.update(cx, Self::measure)));
-        if self.held.is_some() && !cx.has_active_drag() {
+        if self.held.as_ref().is_some_and(|h| h.is_moved) && !cx.has_active_drag() {
+            // The edge was let go, maybe outside the table.
             self.held = None;
+            cx.defer_in(window, |table, _, cx| table.keep(cx));
         }
         let count = self.order.len();
         let table = cx.entity();
@@ -866,7 +914,7 @@ impl Render for Table {
                 .text_color(l.dim)
                 .child(words)
         });
-        let wide = self.others() + NAME_WIDTH + 2. * EDGE;
+        let wide = self.others() + self.name_width(0.) + 2. * EDGE;
         let content = div()
             .id("table-place")
             .size_full()
@@ -910,7 +958,6 @@ impl Render for Table {
                 });
             }))
             .on_drop(cx.listener(|t, _: &Moved, _, cx| t.keep(cx)))
-            .on_drop(cx.listener(|t, _: &Resized, _, cx| t.keep(cx)))
             .child(self.tools(cx))
             .child(
                 div()

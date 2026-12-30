@@ -900,6 +900,28 @@ async function run(group) {
         await w.click("Show as table", { role: "Button" });
         await w.wait("Show as list", "Button");
       },
+      async "column edges follow the pointer"() {
+        const title = (name) => w.find(new RegExp(`^${name}(, (a|de)scending)?$`));
+        const scale = (await windows(help, await windowPid())).find((x) => x.id === w.window).dpi / 96;
+        const sort = JSON.stringify(JSON.parse(readFileSync(prefsFile)).sort);
+        const saved = (column) => JSON.parse(readFileSync(prefsFile)).columns.find((c) => c.column === column)?.width;
+        for (const [name, column, by] of [["Size", "size", 90], ["Size", "size", -60], ["Name", "name", -80], ["Status", "status", 70]]) {
+          const before = await title(name);
+          const [x, y] = [before.x + before.width - 4, before.y + (before.height >> 1)];
+          await help.ask("drag", { window: w.window, x, y, toX: x + by, toY: y });
+          await until(`${name} to change by ${by}`, async () => {
+            const now = await title(name);
+            return now.x === before.x && Math.abs(now.width - before.width - by) <= 3;
+          });
+          const width = (await title(name)).width / scale;
+          await until("the width to be kept", () => Math.abs(saved(column) - width) <= 2);
+        }
+        await picture("table-widths");
+        const size = await title("Size");
+        await help.ask("click", { window: w.window, x: size.x + size.width - 4, y: size.y + (size.height >> 1), held: 0, times: 2 });
+        await until("the usual width", () => saved("size") === 92);
+        same(JSON.stringify(JSON.parse(readFileSync(prefsFile)).sort), sort);
+      },
       async "the wheel moves the rows or the columns, never both"() {
         await w.size(760, 520);
         await sleep(400);
