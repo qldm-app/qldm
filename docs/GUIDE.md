@@ -84,11 +84,17 @@ Right-click a download to open its menu.
 
 | Command | Description |
 |---|---|
+| *Open*, *Show in folder* | Opens a completed file or its folder |
+| *Open source page* | Opens the web page that the download or video comes from |
+| *Copy link* | Copies the download address |
 | *Details* | Progress, connections and history |
 | *Rename or move…* | Changes the file name or folder, also while downloading |
 | *Update link…* | Replaces an expired link. The download resumes if the file is the same |
 | *Speed limit…* | Limits this download |
 | *Move to top*, *Move to bottom* | Changes the queue order. Queued downloads can also be dragged |
+| *Download again* | Downloads a completed file again |
+| *Start seeding*, *Stop seeding* | For completed torrents |
+| *Remove from list*, *Delete file* | Removes the entry, or also deletes the file |
 
 ### Tray icon
 

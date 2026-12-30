@@ -27,6 +27,7 @@
 
 <p align="center">
   <a href="#features">Features</a> ·
+  <a href="#comparison-with-internet-download-manager">Comparison</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#command-line">Command line</a> ·
@@ -46,19 +47,45 @@
 |---|---|
 | **Multi-connection downloads** | Up to 16 connections per file, added automatically as long as the speed increases (up to 32 if set manually) |
 | **Pause and resume** | Also after a crash, a restart or an expired link. Resumed parts are compared with the server |
+| **Source page** | Right-click a download to open the page it comes from, also after it is completed |
+| **Expired links** | Start the download again in the browser, and QLDM continues it with the new link if the file is the same |
 | **Browser integration** | Takes over downloads from the browser, including those that require a sign-in |
 | **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
 | **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
 | **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN adapter lock and SOCKS5 proxy |
 | **Queue** | Priorities, categories, automatic retries and speed limits for all downloads or a single one |
-| **Confirmation** | Asks for the file name and folder while the download is already running. Configurable per site and file type |
-| **Verification** | SHA-256 checksums for downloads, signed updates for QLDM |
+| **Confirmation** | Asks for the file name and folder while the download is already running. Configurable per site and file type. Canceled downloads can be restored for ten minutes |
+| **Notices** | Reports files that were already downloaded, and web pages sent instead of a file. Silent in full-screen mode |
+| **Security** | SHA-256 checksums, signed updates, cookies and passwords stored encrypted and deleted after the download. Only your user account can access the download service |
+| **Privacy** | No account, ads or tracking |
 | **Written in Rust** | The download engine, background service and interface are native programs, without an embedded browser |
-| **Interface** | Dark and light theme, adjustable glass effect, keyboard shortcuts, tray icon and command line |
+| **Interface** | Dark and light theme, adjustable glass effect, search field with commands, tray window with progress and speed limit, keyboard shortcuts and command line |
+
+## Comparison with Internet Download Manager
+
+| | QLDM | IDM |
+|---|---|---|
+| Price | Free | 30-day trial, then a license |
+| Source code | Open, MIT License | Closed |
+| Systems | Windows, Linux | Windows |
+| Torrents and magnet links | Yes | No |
+| Torrents tied to a VPN adapter | Yes | No |
+| Several connections per file | Yes | Yes |
+| Resumes after a restart | Yes | Yes |
+| Browser integration | Yes | Yes |
+| Scheduler | Planned | Yes |
+| Languages | English | More than 30 |
+
+As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
+[FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM. Internet Download Manager is a product of Tonec.
 
 ## Screenshots
 
 ![Main window with the details of a download](docs/images/details.webp)
+
+| Context menu | Tray window |
+|:---:|:---:|
+| <img src="docs/images/menu.webp" alt="Context menu of a download with Open source page" width="480"> | <img src="docs/images/tray.webp" alt="Tray window with the active downloads and the speed limit" width="310"> |
 
 | Playlists and series | Torrents | Confirmation |
 |:---:|:---:|:---:|
