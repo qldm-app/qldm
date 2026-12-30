@@ -73,6 +73,9 @@ export function places(text) {
   return [...text.matchAll(/\{([^}]*)\}/g)].map(([, hole]) => hole.split(":")[0] || String(position++)).sort();
 }
 
+// Except in scripts without spaces between words
+const LETTER = /^(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}])\p{L}/u;
+
 /** What is wrong with a translation, or nothing */
 export function wrong(key, one, value, forms) {
   const all = one === null ? [value] : value;
@@ -84,7 +87,8 @@ export function wrong(key, one, value, forms) {
     // The number itself can be missing, for example in "one file".
     const same = has.join() === wanted || (one !== null && [...new Set([...has, "n"])].sort().join() === wanted);
     if (!same) return `has other placeholders: ${text}`;
-    if (/^\s/.test(key) !== /^\s/.test(text)) return "differs in the space at the start";
+    if (/^\s/.test(text) && !/^[\s,]/.test(key)) return "starts with a space";
+    if (/^\s/.test(key) && LETTER.test(text)) return "needs a space at the start";
   }
 }
 
