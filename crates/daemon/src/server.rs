@@ -121,6 +121,7 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Stay => queue.stay()?,
         Request::Links(page) => return Ok(Reply::Links(queue.links(page)?)),
         Request::Mirrors { id, urls } => return Ok(Reply::Mirrors(queue.mirrors(id, urls)?)),
+        Request::Play { id, file } => return Ok(Reply::Play(queue.play(id, file)?)),
         Request::Pieces { id } => return Ok(Reply::Pieces(queue.pieces(id)?)),
         Request::Pause(which) => queue.pause(&which)?,
         Request::Resume(which) => queue.resume(&which)?,
@@ -169,7 +170,11 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Share { id, on } => queue.share(id, on)?,
         Request::Adapters => return Ok(Reply::Adapters(crate::queue::adapters())),
         Request::Settings => return Ok(Reply::Settings(Box::new(queue.settings()))),
-        Request::ChangeSettings(changes) => return Ok(Reply::Settings(Box::new(queue.change_settings(changes)?))),
+        Request::ChangeSettings(changes) => {
+            let settings = queue.change_settings(changes)?;
+            queue.open_to_others();
+            return Ok(Reply::Settings(Box::new(settings)));
+        }
     }
     Ok(Reply::Done)
 }

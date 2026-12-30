@@ -321,3 +321,36 @@ fn an_ftp_server_without_restart_and_extended_mode() {
     let Phase::Failed(why) = d.wait().phase else { panic!() };
     assert!(why.contains("530 Login incorrect"), "{why}");
 }
+
+#[test]
+fn a_player_reads_while_the_file_is_downloaded() {
+    let body = Arc::new(noise(64 * MB, 7));
+    let server = slow(&body, "\"a\"");
+    let d = Download::start(Request {
+        url: server.url("/film.mp4"),
+        dir: folder("play"),
+        connections: 8,
+        ..Default::default()
+    });
+    let read = |d: &Download, from: usize, len: usize| {
+        let began = Instant::now();
+        while d.available(from as u64) < len as u64 {
+            assert!(began.elapsed() < Duration::from_secs(20), "{:?}", d.status());
+            d.want(from as u64);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let done = d.status().done;
+        let mut file = std::fs::File::open(d.file().unwrap()).unwrap();
+        let mut bytes = vec![0; len];
+        use std::io::{Read, Seek, SeekFrom};
+        file.seek(SeekFrom::Start(from as u64)).unwrap();
+        file.read_exact(&mut bytes).unwrap();
+        assert!(bytes == body[from..from + len], "wrong data at {from}");
+        done
+    };
+    let done = read(&d, 0, 12 * MB);
+    assert!(done < 40 * MB as u64, "the start came late: {done}");
+    read(&d, 50 * MB, 6 * MB);
+    finish(&d, &body);
+    assert_eq!(d.available(63 * MB as u64), MB as u64);
+}

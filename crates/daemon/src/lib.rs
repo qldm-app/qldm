@@ -3,6 +3,7 @@
 mod folders;
 mod links;
 pub mod log;
+mod media;
 mod moving;
 mod news;
 mod plan;
@@ -12,4 +13,5 @@ pub mod secrets;
 pub mod server;
 pub mod store;
 pub mod update;
+mod web;
 mod work;

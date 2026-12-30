@@ -26,6 +26,8 @@ pub struct State {
     pub settings: Settings,
     pub release: Release,
     /// The computer is about to be switched off.
+    /// Why other devices cannot connect
+    pub remote_error: Option<String>,
     pub ending: Option<qldm_ipc::plan::Ending>,
     pub pieces: HashMap<i64, Vec<Piece>>,
     pub missing: HashSet<i64>,
@@ -111,6 +113,7 @@ impl State {
         if let Some(status) = changes.status {
             self.release = *status.release;
             self.ending = status.ending;
+            self.remote_error = status.remote_error;
         }
         self.live = Live::Yes;
         self.give_colours();

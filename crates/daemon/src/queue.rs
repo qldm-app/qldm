@@ -22,12 +22,14 @@ use qldm_video::{Looker, Order, Programs, choose, known, programs};
 
 use crate::folders;
 use crate::log::Log;
+use crate::media::Media;
 use crate::moving;
 use crate::news::News;
 use crate::plan::{self, Clock, Counted, NOTICE, Pulse};
 use crate::secrets::Secrets;
 use crate::store::{Row, Sharing, Store, Want, download_folder, now};
 use crate::update::Updates;
+use crate::web::Web;
 use crate::work::{Status, Work};
 
 type Answer<T> = Result<T, Problem>;
@@ -50,6 +52,8 @@ struct Job {
     noted: Instant,
     /// A torrent with more than one file.
     folder: bool,
+    /// A torrent with a video or audio file.
+    plays: bool,
     /// Started by the user although its queue is closed.
     forced: bool,
     pulse: Pulse,
@@ -95,6 +99,7 @@ impl Job {
             carry: false,
             noted: Instant::now(),
             folder: false,
+            plays: false,
             forced: false,
             pulse: Pulse::default(),
             counted: 0,
@@ -129,6 +134,7 @@ pub struct Queue {
     updates: Updates,
     cut: AtomicI32,
     data_dir: PathBuf,
+    web: Web,
 }
 
 struct Entry {
@@ -187,6 +193,7 @@ impl Queue {
             news: Mutex::new(News::new()),
             cut: AtomicI32::new(0),
             data_dir: data_dir.to_path_buf(),
+            web: Web::new()?,
             store,
         };
         let mut jobs = BTreeMap::new();
@@ -214,6 +221,7 @@ impl Queue {
                 job.download = None;
             }
             let info = hash_of(&job.row).and_then(|hash| queue.torrents.known(&hash));
+            job.plays = info.as_ref().is_some_and(|i| plays(i, &job.row));
             job.folder = info.is_some_and(|i| !i.single);
             jobs.insert(job.row.id, job);
         }
@@ -886,7 +894,9 @@ impl Queue {
             Phase::Paused | Phase::Cancelled => {
                 job.active = false;
                 if let Some(torrent) = d.torrent() {
-                    job.folder = torrent.info().is_some_and(|i| !i.single);
+                    let info = torrent.info();
+                    job.plays = info.as_ref().is_some_and(|i| plays(i, &job.row));
+                    job.folder = info.is_some_and(|i| !i.single);
                     self.note_given(job, torrent.status().given);
                     job.held |= job.row.asks && torrent.info().is_some();
                 }
@@ -1332,6 +1342,7 @@ impl Queue {
             data_dir: self.data_dir.clone(),
             release: Box::new(self.updates.show()),
             ending: state.ending.map(|(e, _)| e),
+            remote_error: self.web.remote_error(),
         }
     }
 
@@ -1877,6 +1888,9 @@ impl Queue {
             }
         }
         let mut new: Settings = serde_json::from_value(all).map_err(|e| invalid(e.to_string()))?;
+        if new.remote && new.remote_key.is_empty() {
+            new.remote_key = crate::web::new_key().map_err(internal)?;
+        }
         new.check().map_err(invalid)?;
         if !names_categories {
             move_categories(&mut new, &state.settings).map_err(internal)?;
@@ -1893,6 +1907,89 @@ impl Queue {
         state.settings = new.clone();
         self.poke();
         Ok(shown(new))
+    }
+
+    /// Starts or stops the control page for other devices, as set.
+    pub fn open_to_others(self: &Arc<Queue>) {
+        let settings = self.settings();
+        self.web
+            .set_remote(self, settings.remote.then_some(settings.remote_port));
+        if let Some(why) = self.web.remote_error() {
+            self.log.write(format!("no control from other devices: {why}"));
+        }
+        // The status contains the error.
+        self.tell_about_release();
+    }
+
+    pub fn web(&self) -> &Web {
+        &self.web
+    }
+
+    /// All downloads in the list
+    pub fn everything(&self) -> Vec<ipc::Download> {
+        visible(&self.lock())
+    }
+
+    /// The address where a player on this computer reads a download.
+    pub fn play(self: &Arc<Queue>, id: i64, file: Option<usize>) -> Answer<String> {
+        let began = Instant::now();
+        let name = loop {
+            match self.media(id, file)? {
+                Some(media) => break media.name,
+                None if began.elapsed() > Duration::from_secs(10) => {
+                    return Err(Problem::new(Code::Failed, "there is no data yet; try again later"));
+                }
+                None => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        self.web.address(self, id, file, &name).map_err(internal)
+    }
+
+    /// The file of a download for reading, or `None` if it is not there yet. In a torrent it is the file with the
+    /// position `file`, or the largest video or audio file.
+    pub fn media(&self, id: i64, file: Option<usize>) -> Answer<Option<Media>> {
+        let gone = |e: io::Error| Problem::new(Code::Failed, format!("the file cannot be read: {e}"));
+        let state = self.lock();
+        let job = state.jobs.get(&id).ok_or_else(|| missing(id))?;
+        let (row, download) = (job.row.clone(), job.download.clone());
+        drop(state);
+        if let Some(hash) = hash_of(&row) {
+            let Some(info) = self.torrents.known(&hash) else {
+                return Ok(None);
+            };
+            let wanted = row.torrent.as_ref().and_then(|t| t.files.clone());
+            let is_wanted = |i: &usize| wanted.as_ref().is_none_or(|w| w.contains(i));
+            let playable = info.shown().filter(|(i, f)| {
+                is_wanted(i)
+                    && file.map_or_else(
+                        || ipc::play::media_type(&f.path.to_string_lossy()).is_some(),
+                        |file| file == *i,
+                    )
+            });
+            let (number, entry) = playable
+                .max_by_key(|(_, f)| f.size)
+                .ok_or_else(|| invalid("the torrent has no such video or audio file"))?;
+            if row.want == Want::Done {
+                let root = row.file.ok_or_else(|| invalid("the torrent has no files"))?;
+                let path = if info.single { root } else { root.join(&entry.path) };
+                return Media::whole(&path).map(Some).map_err(gone);
+            }
+            let stream = match download.as_ref().and_then(Work::torrent) {
+                Some(torrent) => torrent.stream(number).map_err(gone)?,
+                None => None,
+            };
+            let name = Path::new(&entry.path);
+            return Ok(stream.map(|s| Media::torrent(s, name, entry.size)));
+        }
+        if row.want == Want::Done {
+            let path = row.file.ok_or_else(|| invalid("the download has no file"))?;
+            return Media::whole(&path).map(Some).map_err(gone);
+        }
+        match &download {
+            _ if row.video.is_some() => Err(invalid("this video can be played when it is completed")),
+            Some(Work::File(d)) => Media::part(d).map_err(gone),
+            _ => Ok(None),
+        }
     }
 
     fn tell_about_release(&self) {
@@ -2004,6 +2101,15 @@ fn move_categories(new: &mut Settings, old: &Settings) -> io::Result<()> {
 
 const TORRENT: &str = "torrent";
 
+/// A name for a download without a file, from its address.
+pub fn name_in(url: &str) -> String {
+    let address = url::Url::parse(url).ok();
+    let last = address
+        .as_ref()
+        .and_then(|u| u.path_segments()?.next_back().map(decoded));
+    last.filter(|l| !l.is_empty()).unwrap_or_else(|| site_of(None, url))
+}
+
 fn is_magnet(url: &str) -> bool {
     url.trim_start()
         .get(..7)
@@ -2087,13 +2193,20 @@ fn share(settings: &Settings, noted: Sharing) -> Share {
     }
 }
 
-fn escaped(text: &str) -> String {
+pub fn escaped(text: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');
     let byte = |b: u8| match plain(b) {
         true => char::from(b).to_string(),
         false => format!("%{b:02X}"),
     };
     text.bytes().map(byte).collect()
+}
+
+/// Whether a selected file of a torrent is a video or audio file
+fn plays(info: &qldm_torrent::Info, row: &Row) -> bool {
+    let wanted = row.torrent.as_ref().and_then(|t| t.files.as_ref());
+    let mut chosen = info.shown().filter(|(i, _)| wanted.is_none_or(|w| w.contains(i)));
+    chosen.any(|(_, f)| ipc::play::media_type(&f.path.to_string_lossy()).is_some())
 }
 
 fn contents(info: &qldm_torrent::Info, there: &[(usize, u64)], wanted: Option<&[usize]>) -> Contents {
@@ -2297,10 +2410,12 @@ fn show(job: &Job) -> ipc::Download {
     let details = row.torrent.as_ref().map(|wish| {
         let s = torrent.map(|t| t.status());
         let s = s.as_ref();
+        let info = torrent.and_then(|t| t.info());
         Torrent {
             hash: hash_of(row).unwrap_or_default(),
             known: torrent.map_or(row.want == Want::Done, |t| t.info().is_some()),
-            folder: torrent.and_then(|t| t.info()).map_or(job.folder, |i| !i.single),
+            plays: info.as_ref().map_or(job.plays, |i| plays(i, &job.row)),
+            folder: info.map_or(job.folder, |i| !i.single),
             checking: s.is_some_and(|s| s.step == Some(qldm_torrent::Step::Checking)),
             sharing: match row.sharing {
                 _ if row.want != Want::Done => None,

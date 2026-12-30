@@ -265,7 +265,10 @@ impl One {
                     Ok(Reply::Swarm(swarm)) => one.swarm = Some(*swarm),
                     Ok(Reply::Contents(c)) => match &one.files {
                         Some(files) => files.update(cx, |v, cx| v.update(c.files, cx)),
-                        None => one.files = Some(cx.new(|_| Files::new(c.files, false))),
+                        None => {
+                            let of = (one.store.clone(), one.id);
+                            one.files = Some(cx.new(|_| Files::new(c.files, false).playable(of)));
+                        }
                     },
                     _ => return,
                 }
@@ -1034,6 +1037,8 @@ impl One {
             _ if can_resume(d) => vec![button(Act::Resume).key().icon("play")],
             _ => vec![button(Act::Pause).key().icon("pause").disabled(!can_pause(d))],
         };
+        let play = crate::acts::can_play(d).then(|| button(Act::Play).icon("watch"));
+        let buttons = buttons.into_iter().chain(play);
         let all = [Then::Nothing, Then::Open, Then::Sleep, Then::Hibernate, Then::ShutDown];
         let choices = all.map(|then| (then_name(then).into(), then == d.then)).into();
         let this = cx.entity();

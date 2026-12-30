@@ -30,6 +30,7 @@ use crate::store::{Page, Store};
 use crate::system::Document;
 use crate::text;
 
+mod devices;
 mod network;
 
 use network::{ProxyForm, SiteForm};
@@ -43,12 +44,13 @@ pub enum Section {
     Videos,
     Torrents,
     Browsers,
+    Devices,
     Appearance,
     Notifications,
     About,
 }
 
-fn sections() -> [(Section, &'static str, &'static str); 10] {
+fn sections() -> [(Section, &'static str, &'static str); 11] {
     [
         (Section::Downloads, t!("General"), "settings"),
         (Section::Asking, t!("Confirmation"), "ask"),
@@ -57,6 +59,7 @@ fn sections() -> [(Section, &'static str, &'static str); 10] {
         (Section::Videos, t!("Videos"), "film"),
         (Section::Torrents, t!("Torrents"), "share"),
         (Section::Browsers, t!("Browsers"), "prog"),
+        (Section::Devices, t!("Other devices"), "phone"),
         (Section::Appearance, t!("Appearance"), "eye"),
         (Section::Notifications, t!("Notifications"), "bell"),
         (Section::About, t!("About"), "info"),
@@ -84,6 +87,8 @@ pub struct SettingsPage {
     components: Vec<Component>,
     editing: Option<(usize, Entity<InputState>, Entity<InputState>)>,
     adapters: Vec<Adapter>,
+    /// The address of this computer that was chosen for other devices
+    address: Option<String>,
     proxy: Option<ProxyForm>,
     site: Option<SiteForm>,
     watching: bool,
@@ -238,6 +243,7 @@ impl SettingsPage {
             components: Vec::new(),
             editing: None,
             adapters: Vec::new(),
+            address: None,
             proxy: None,
             site: None,
             watching: false,
@@ -301,7 +307,7 @@ impl SettingsPage {
         });
         let request = match section {
             Section::Storage => Some(Request::Leftovers),
-            Section::Torrents => Some(Request::Adapters),
+            Section::Torrents | Section::Devices => Some(Request::Adapters),
             Section::About => Some(Request::Components),
             _ => None,
         };
@@ -1729,6 +1735,10 @@ impl Render for SettingsPage {
                 t!("Storage"),
                 t!("Unfinished downloads are kept in a temporary folder and moved when complete."),
             ),
+            Section::Devices => (
+                t!("Other devices"),
+                t!("Use a phone or tablet to control the downloads."),
+            ),
             Section::Network => (t!("Network"), t!("Speed, connections, proxy and rules for sites.")),
             Section::Videos => (t!("Videos"), t!("Default quality.")),
             Section::Torrents => (t!("Torrents"), t!("Seeding and connections.")),
@@ -1748,6 +1758,7 @@ impl Render for SettingsPage {
             Section::Videos => self.videos(cx),
             Section::Torrents => self.torrents(window, cx),
             Section::Browsers => self.browsers(cx),
+            Section::Devices => self.devices(cx),
             Section::Appearance => self.appearance(cx),
             Section::Notifications => self.notifications(cx),
             Section::About => self.about(cx),

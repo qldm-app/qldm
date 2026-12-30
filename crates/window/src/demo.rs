@@ -153,6 +153,8 @@ impl Demo {
                     does: Does::Limit(2 * MB as u32),
                 },
             ],
+            remote: true,
+            remote_key: "SampleKeyOfTheDemo0000".into(),
             ..Settings::default()
         };
         let mut demo = Demo {
@@ -331,6 +333,7 @@ impl Demo {
             made.d.file = None;
         }
         made.d.torrent = Some(Torrent {
+            plays: true,
             hash: format!("{id:040x}"),
             known: state == State::Done,
             folder: true,
@@ -664,6 +667,7 @@ impl Demo {
             }
             Request::Status => {
                 return Ok(Reply::Status(Status {
+                    remote_error: None,
                     daemon: String::new(),
                     pid: 0,
                     running: 0,

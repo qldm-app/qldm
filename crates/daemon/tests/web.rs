@@ -1,0 +1,256 @@
+mod common;
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+
+use common::{Daemon, all_done, start, start_for};
+use qldm_ipc::{Reply, Request, State};
+use qldm_torrent::{Job, Options, Order, Share, Torrents};
+use serde_json::{Value, json};
+use testkit::{MB, Serve, Server, folder, noise, send_file, torrent};
+
+struct Answer {
+    status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+fn ask_with(address: &str, method: &str, headers: &str, body: &str, most: usize) -> Answer {
+    let rest = address.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut out = TcpStream::connect(host).unwrap();
+    out.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let length = body.len();
+    write!(
+        out,
+        "{method} /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {length}\r\n{headers}\r\n{body}"
+    )
+    .unwrap();
+    let (mut got, mut buffer) = (Vec::new(), vec![0; 65536]);
+    let end = |got: &[u8]| got.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+    while end(&got).is_none_or(|end| got.len() - end < most) {
+        match out.read(&mut buffer).unwrap() {
+            0 => break,
+            n => got.extend(&buffer[..n]),
+        }
+    }
+    let body = got.split_off(end(&got).unwrap());
+    let head = String::from_utf8(got).unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    Answer { status, head, body }
+}
+
+fn get(address: &str, range: &str) -> Answer {
+    ask_with(address, "GET", &format!("Range: bytes={range}\r\n"), "", usize::MAX)
+}
+
+fn play(d: &mut Daemon, id: i64, file: Option<usize>) -> String {
+    match d.call(Request::Play { id, file }) {
+        Reply::Play(address) => address,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port()
+}
+
+#[test]
+fn a_player_reads_a_running_download() {
+    let body = Arc::new(noise(48 * MB, 3));
+    let (served, rate) = (body.clone(), Arc::new(AtomicUsize::new(3 * MB)));
+    let now = rate.clone();
+    let s = Server::start(move |asked, out| {
+        let rate = now.load(SeqCst);
+        let how = Serve {
+            etag: Some("\"v\""),
+            rate,
+            ..Default::default()
+        };
+        send_file(asked, out, &served, how);
+    });
+    let (data, dir) = (folder("web", "play-data"), folder("web", "play-files"));
+    let mut d = start(&data, None);
+    let id = d.add(s.url("/a film.mp4"), &dir);
+    let address = play(&mut d, id, None);
+    assert!(
+        address.starts_with("http://127.0.0.1:") && address.ends_with("/a%20film.mp4"),
+        "{address}"
+    );
+
+    // The end of the file first, then the beginning, as players do
+    let tail = get(&address, &format!("{}-", 47 * MB));
+    assert_eq!(tail.status, 206);
+    assert!(tail.body == body[47 * MB..]);
+    assert!(tail.head.contains("Content-Type: video/mp4\r\n"), "{}", tail.head);
+    assert!(tail.head.contains(&format!(
+        "Content-Range: bytes {}-{}/{}\r\n",
+        47 * MB,
+        48 * MB - 1,
+        48 * MB
+    )));
+    let start = ask_with(&address, "GET", "", "", 6 * MB);
+    assert_eq!(start.status, 200);
+    assert!(start.body[..6 * MB] == body[..6 * MB]);
+    assert_eq!(d.get(id).state, State::Running, "it was read while it was downloaded");
+
+    assert_eq!(get(&address, &format!("{}-", 48 * MB)).status, 416);
+    let head = ask_with(&address, "HEAD", "", "", usize::MAX);
+    assert!(
+        head.status == 200 && head.body.is_empty() && head.head.contains(&format!("Content-Length: {}\r\n", 48 * MB))
+    );
+    let token = address.split('/').nth(4).unwrap();
+    let wrong = address.replace(token, &token.chars().rev().collect::<String>());
+    assert_eq!(get(&wrong, "0-9").status, 404);
+    assert_eq!(
+        get(&address.replace("/play/", "/api/"), "0-9").status,
+        404,
+        "no control here"
+    );
+
+    rate.store(0, SeqCst);
+    d.until("the end", all_done);
+    assert!(get(&address, "").body.is_empty());
+    let whole = ask_with(&address, "GET", "", "", usize::MAX);
+    assert!(whole.body == *body, "the same address after the end");
+}
+
+#[test]
+fn a_file_of_a_running_torrent_is_played() {
+    let dir = folder("web", "torrent");
+    let (film, extra) = (noise(6 * MB, 1), noise(MB, 2));
+    let all: &[(&[&str], &[u8])] = &[
+        (&["b.txt"], &extra),
+        (&["disc", "film.mkv"], &film),
+        (&["small.mp4"], b"small"),
+    ];
+    let bytes = torrent("A film", all, 32768);
+    let options = Options {
+        listen: Some("127.0.0.1:0".parse().unwrap()),
+        search: false,
+        ..Default::default()
+    };
+    let torrents = Torrents::new(&dir.join("giver"), options);
+    let info = torrents.remember(&bytes).unwrap();
+    let root = dir.join("given");
+    for (path, content) in all {
+        let file = root.join(path.iter().collect::<PathBuf>());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+    let share = Share { on: true, ratio: 0. };
+    let url = format!("magnet:?xt=urn:btih:{}", info.hash);
+    let order = Order {
+        link: url.clone(),
+        chosen: None,
+        dir: dir.to_path_buf(),
+        name: None,
+        ledger: None,
+        share,
+        given: 0,
+        only_look: false,
+    };
+    let job = Job::finished(&root, order, &torrents).unwrap();
+    job.share(share);
+    let began = Instant::now();
+    while torrents.address().is_none() {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    torrents.set_limits(0, 2 * MB as u32);
+
+    let mut d = start_for(&dir.join("data"), None, &torrents.address().unwrap().to_string());
+    let id = d.add(url, &dir.join("taken"));
+    d.until("some data", |all| all[0].done > 0);
+    let address = play(&mut d, id, None);
+    let tail = get(&address, &format!("{}-", 5 * MB));
+    assert_eq!((tail.status, tail.body == film[5 * MB..]), (206, true), "{}", tail.head);
+    assert!(tail.head.contains("video/x-matroska"));
+    assert_eq!(d.get(id).state, State::Running, "it was read while it was downloaded");
+    let small = play(&mut d, id, Some(2));
+    assert_eq!(ask_with(&small, "GET", "", "", usize::MAX).body, b"small");
+    torrents.set_limits(0, 0);
+    d.until("the end", all_done);
+    assert!(ask_with(&address, "GET", "", "", usize::MAX).body == film);
+}
+
+#[test]
+fn other_devices_control_the_list_with_the_key_only() {
+    let body = noise(MB, 5);
+    let served = body.clone();
+    let s = Server::start(move |asked, out| send_file(asked, out, &served, Serve::default()));
+    let (data, dir) = (folder("web", "remote-data"), folder("web", "remote-files"));
+    let mut d = start(&data, None);
+    let port = free_port();
+    d.settings(json!({ "remote": true, "remote_port": port, "download_dir": dir.to_path_buf(), "ask": "always" }));
+    let settings = |d: &mut Daemon| match d.call(Request::Settings) {
+        Reply::Settings(s) => *s,
+        other => panic!("{other:?}"),
+    };
+    let key = settings(&mut d).remote_key;
+    assert_eq!(key.len(), 22);
+    let base = format!("http://127.0.0.1:{port}");
+    let ask = |key: &str, what: &str, order: Option<Value>| {
+        let method = if order.is_some() { "POST" } else { "GET" };
+        let order = order.map(|o| o.to_string()).unwrap_or_default();
+        let headers = format!("Authorization: Bearer {key}\r\n");
+        let answer = ask_with(&format!("{base}/api/{what}"), method, &headers, &order, usize::MAX);
+        (answer.status, serde_json::from_slice::<Value>(&answer.body).unwrap())
+    };
+
+    let page = ask_with(&format!("{base}/"), "GET", "", "", usize::MAX);
+    assert!(page.status == 200 && page.head.contains("default-src 'self'"));
+    assert!(!String::from_utf8_lossy(&page.body).contains(&key));
+    for path in ["/app.js", "/app.css", "/icon.png", "/app.webmanifest"] {
+        assert_eq!(
+            ask_with(&format!("{base}{path}"), "GET", "", "", usize::MAX).status,
+            200,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        ask_with(&format!("{base}/../qldm.db"), "GET", "", "", usize::MAX).status,
+        404
+    );
+    assert_eq!(ask("", "list", None).0, 401);
+    assert_eq!(ask("x", "add", Some(json!({ "url": s.url("/a.mp3") }))).0, 401);
+    assert!(d.list().is_empty());
+
+    assert_eq!(ask(&key, "add", Some(json!({ "url": s.url("/song.mp3") }))).0, 200);
+    assert_eq!(ask(&key, "add", Some(json!({ "url": s.url("/page.html") }))).0, 200);
+    assert_eq!(ask(&key, "add", Some(json!({ "url": "file:///C:/x" }))).0, 400);
+    d.until("the end", all_done);
+    let (_, list) = ask(&key, "list", None);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(!list.to_string().contains(&*dir.to_string_lossy()), "no folders");
+    let find = |name: &str| items.iter().find(|i| i["name"] == name).unwrap();
+    let (song, html) = (find("song.mp3"), find("page.html"));
+    let read = |path: &Value| ask_with(&format!("{base}{}", path.as_str().unwrap()), "GET", "", "", usize::MAX);
+    let heard = read(&song["play"]);
+    assert!(heard.body == body && heard.head.contains("audio/mpeg"));
+    assert!(html["play"].is_null());
+    let saved = read(&html["get"]);
+    assert!(saved.body == body && saved.head.contains("attachment") && !saved.head.contains("text/html"));
+
+    let ids = json!({ "ids": [song["id"]], "file": true });
+    assert_eq!(ask(&key, "remove", Some(ids)).0, 200);
+    assert!(!dir.join("Music/song.mp3").exists() && d.list().len() == 1);
+    ask(&key, "limit", Some(json!({ "limit": MB })));
+    assert_eq!(settings(&mut d).rate_limit, MB as u32);
+
+    d.settings(json!({ "remote_key": "" }));
+    assert_eq!(ask(&key, "list", None).0, 401, "a new key ends the access");
+    let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+    d.settings(json!({ "remote_port": taken.local_addr().unwrap().port() }));
+    let Reply::Status(status) = d.call(Request::Status) else {
+        panic!()
+    };
+    assert!(status.remote_error.unwrap().contains("used by another program"));
+    d.settings(json!({ "remote": false }));
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}

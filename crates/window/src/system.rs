@@ -8,6 +8,7 @@ use qldm_system::browsers::{self, Browser};
 use qldm_system::disks::{self, Room};
 use qldm_system::links;
 use qldm_system::places;
+use qldm_system::player;
 use qldm_system::prefs::Prefs;
 use qldm_system::previews::{self, Preview};
 use qldm_system::shell;
@@ -38,6 +39,8 @@ pub trait System: Send + Sync + 'static {
     fn choose_for_torrents(&self) -> Result<(), String>;
     fn extension(&self) -> Option<PathBuf>;
     fn document(&self, which: Document) -> Result<(), String>;
+    /// Opens an address of the daemon in the media player.
+    fn play(&self, address: &str, name: &str) -> Result<(), String>;
     fn closed(&self) -> Result<(), String>;
     fn quit(&self) -> Result<(), String>;
 }
@@ -120,6 +123,10 @@ impl System for Real {
             return Err(format!("{} does not exist.", file.display()));
         }
         shell::open(file.as_os_str()).map_err(text)
+    }
+    fn play(&self, address: &str, name: &str) -> Result<(), String> {
+        let folder = qldm_ipc::data_dir().map_err(text)?;
+        player::play(address, name, &folder).map_err(text)
     }
     fn closed(&self) -> Result<(), String> {
         single::tell(Seat::Clock, &Order::Closed).map(drop).map_err(text)
@@ -231,6 +238,9 @@ impl System for MadeUp {
         }))
     }
     fn document(&self, _: Document) -> Result<(), String> {
+        Ok(())
+    }
+    fn play(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
     fn closed(&self) -> Result<(), String> {

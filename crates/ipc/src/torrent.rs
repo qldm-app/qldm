@@ -17,6 +17,9 @@ pub struct Torrent {
     pub known: bool,
     #[serde(default)]
     pub folder: bool,
+    /// Whether a selected file is a video or audio file
+    #[serde(default)]
+    pub plays: bool,
     #[serde(default)]
     pub checking: bool,
     #[serde(default)]

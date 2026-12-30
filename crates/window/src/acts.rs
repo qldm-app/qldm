@@ -2,7 +2,7 @@
 
 use gpui::{App, ClipboardItem, Context, EventEmitter, Pixels, Point, Window};
 use qldm_ipc::torrent::Sharing;
-use qldm_ipc::{Download, Place, Request, State as Doing, Which};
+use qldm_ipc::{Download, Place, Reply, Request, State as Doing, Which};
 use qldm_language::t;
 
 use crate::state::State;
@@ -13,6 +13,7 @@ use crate::text;
 pub enum Act {
     Open,
     Reveal,
+    Play,
     Pause,
     Resume,
     Decide,
@@ -39,6 +40,7 @@ impl Act {
         match self {
             Act::Open => t!("Open"),
             Act::Reveal => t!("Show in folder"),
+            Act::Play => t!("Play"),
             Act::Pause => t!("Pause"),
             Act::Resume => t!("Resume"),
             Act::Decide => t!("Confirm…"),
@@ -65,6 +67,7 @@ impl Act {
         match self {
             Act::Open => "open",
             Act::Reveal | Act::Settle => "folder",
+            Act::Play => "watch",
             Act::Pause => "pause",
             Act::Resume => "play",
             Act::Decide => "ask",
@@ -106,6 +109,7 @@ pub fn offered(state: &State, ids: &[i64]) -> Vec<Vec<Act>> {
     add(0, one && some(&|d| d.asks), Act::Decide);
     add(0, one && every(&there), Act::Open);
     add(0, one && every(&there), Act::Reveal);
+    add(0, one && every(&can_play), Act::Play);
     add(0, some(&can_pause), Act::Pause);
     add(0, some(&can_resume), Act::Resume);
     let shared = |d: &Download| sharing(d).is_some();
@@ -152,6 +156,17 @@ pub fn can_resume(d: &Download) -> bool {
         return true;
     }
     matches!(d.state, Doing::Paused | Doing::Failed) || (d.state == Doing::Queued && d.error.is_some())
+}
+
+/// Whether the file can be played while it is downloaded. Completed files are opened instead, except for the
+/// videos of a torrent with several files.
+pub fn can_play(d: &Download) -> bool {
+    match (&d.torrent, d.state) {
+        (Some(t), Doing::Done) => t.folder && t.plays,
+        (Some(t), Doing::Running) => t.plays && !d.asks,
+        (None, Doing::Running) => d.video.is_none() && qldm_ipc::play::media_type(&text::name(d)).is_some(),
+        _ => false,
+    }
 }
 
 pub fn page_of(d: &Download) -> Option<&str> {
@@ -226,6 +241,7 @@ impl Store {
                 let on = act == Act::Share;
                 self.tell(Request::Share { id: d.id, on }, cx);
             }
+            Act::Play => self.play(d.id, None, cx),
             Act::Pause => self.tell(Request::Pause(which), cx),
             Act::Resume => self.tell(Request::Resume(which), cx),
             Act::First => self.tell(place(Place::First), cx),
@@ -290,6 +306,18 @@ impl Store {
                 cx.emit(Wish::Ask(act, ids));
             }
         }
+    }
+
+    /// Plays a download, or the file at a position of a torrent.
+    pub fn play(&mut self, id: i64, file: Option<usize>, cx: &mut Context<Self>) {
+        self.ask(Request::Play { id, file }, cx, |store, answer, cx| match answer {
+            Ok(Reply::Play(address)) => {
+                let name = text::name_in(&address);
+                store.let_system(cx, move |s| s.play(&address, &name));
+            }
+            Ok(_) => {}
+            Err(e) => store.say(e, None, cx),
+        });
     }
 
     pub fn main_act(&mut self, id: i64, cx: &mut Context<Self>) {

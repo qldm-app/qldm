@@ -11,6 +11,7 @@ pub mod image;
 pub mod log;
 #[cfg_attr(unix, path = "linux/places.rs")]
 pub mod places;
+pub mod player;
 pub mod prefs;
 #[cfg_attr(unix, path = "linux/previews.rs")]
 pub mod previews;

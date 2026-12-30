@@ -152,6 +152,8 @@ struct Book {
     twins: Vec<Twin>,
     /// The main address does not answer. The mirrors are used until then.
     main_rests: Option<Instant>,
+    /// Where a player reads, and when it last asked
+    wanted: Option<(u64, Instant)>,
     server: Server,
     /// Time until the server answers a request.
     setup: Duration,
@@ -472,6 +474,30 @@ impl Download {
         }
     }
 
+    /// Downloads the data after this position first, for a while.
+    pub fn want(&self, at: u64) {
+        self.shared.book.lock().unwrap().wanted = Some((at, Instant::now()));
+    }
+
+    /// The number of bytes that are downloaded without a gap after a position.
+    pub fn available(&self, at: u64) -> u64 {
+        let b = self.shared.book.lock().unwrap();
+        match (&b.phase, b.total) {
+            (Phase::Done(_), Some(total)) => total.saturating_sub(at),
+            _ if b.pieces.is_empty() => b.streamed.saturating_sub(at),
+            _ => pieces::reach(&b.pieces, at) - at,
+        }
+    }
+
+    /// The file with the data so far.
+    pub fn file(&self) -> Option<PathBuf> {
+        let b = self.shared.book.lock().unwrap();
+        match &b.phase {
+            Phase::Done(file) => Some(file.clone()),
+            _ => b.target.as_deref().map(part_of),
+        }
+    }
+
     /// Replaces the mirrors. Known ones keep their state.
     pub fn set_mirrors(&self, urls: &[String]) {
         let mut b = self.shared.book.lock().unwrap();
@@ -550,6 +576,8 @@ impl Download {
     }
 }
 
+/// A player asks again while it reads.
+const WANTED_FOR: Duration = Duration::from_secs(20);
 const REMOVED: &str = "removed";
 
 impl Twin {
@@ -575,6 +603,31 @@ impl Book {
                 connections: self.load(i + 1),
             })
             .collect()
+    }
+
+    fn wanted(&self) -> Option<u64> {
+        let (at, since) = self.wanted?;
+        (since.elapsed() < WANTED_FOR).then_some(at)
+    }
+
+    /// Takes a segment near the position that a player reads.
+    fn take_wanted(&mut self) -> Option<usize> {
+        let at = self.wanted()?;
+        let i = pieces::front(&mut self.pieces, &self.busy, at)?;
+        if i == self.busy.len() {
+            self.busy.push(true);
+            self.paces.push(None);
+            self.servers.push(None);
+            self.sources.push(MAIN);
+        }
+        self.busy[i] = true;
+        Some(i)
+    }
+
+    /// Whether the connection of a segment is more useful near the position that a player reads.
+    fn should_leave(&self, ix: usize) -> bool {
+        self.wanted()
+            .is_some_and(|at| pieces::is_far(&self.pieces, &self.busy, at, ix))
     }
 
     fn load(&self, source: usize) -> usize {
@@ -627,6 +680,7 @@ impl Book {
             sources: Vec::new(),
             twins: Vec::new(),
             main_rests: None,
+            wanted: None,
             server: Server::default(),
             setup: Duration::from_millis(100),
             tails: Vec::new(),
@@ -1809,6 +1863,8 @@ fn work(
             }
             let ix = if let Some(ix) = claimed_ix.take() {
                 ix
+            } else if let Some(ix) = b.take_wanted() {
+                ix
             } else {
                 let undecided = initial.is_some()
                     && (0..b.pieces.len())
@@ -1998,6 +2054,7 @@ fn work(
         };
         let mut brought = false;
         let mut cut = false;
+        let mut looked = Instant::now();
         if let Some(mut b) = shared.book_of(run) {
             b.paces[ix] = Some(Pace::new(Instant::now(), b.pieces[ix].done));
             b.servers[ix] = if use_initial { b.server.address } else { server::asked() };
@@ -2013,6 +2070,14 @@ fn work(
                     drop(b);
                     release();
                     break 'pieces;
+                }
+                if brought && looked.elapsed() > LOOK_EVERY {
+                    looked = Instant::now();
+                    if b.should_leave(ix) {
+                        drop(b);
+                        release();
+                        continue 'pieces;
+                    }
                 }
                 (b.pieces[ix].next(), b.pieces[ix].end)
             };

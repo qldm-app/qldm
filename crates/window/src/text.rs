@@ -365,6 +365,8 @@ pub fn name_in(address: &str) -> String {
     }
 }
 
+pub use qldm_ipc::video::is_page as is_video_page;
+
 pub fn is_magnet(address: &str) -> bool {
     address.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("magnet:?"))
 }
@@ -756,43 +758,6 @@ fn values(from: &str, to: &str) -> Option<Vec<String>> {
     };
     let same = (a.is_ascii_lowercase() && b.is_ascii_lowercase()) || (a.is_ascii_uppercase() && b.is_ascii_uppercase());
     (same && a <= b).then(|| (a..=b).map(|c| char::from(c).to_string()).collect())
-}
-
-pub fn is_video_page(address: &str) -> bool {
-    let host = host(address).to_ascii_lowercase();
-    let rest = address.split_once("://").map_or("", |(_, r)| r);
-    let path = rest
-        .find('/')
-        .map_or("", |i| &rest[i..])
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default();
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    let on = |site: &str| host == site || host.strip_suffix(site).is_some_and(|h| h.ends_with('.'));
-    let first = parts.first().copied().unwrap_or_default();
-    let list = path.to_ascii_lowercase();
-    if list.ends_with(".m3u8") || list.ends_with(".mpd") {
-        return true;
-    }
-    match () {
-        _ if on("youtube.com") || on("youtube-nocookie.com") => {
-            matches!(first, "watch" | "shorts" | "live" | "playlist" | "embed")
-        }
-        _ if on("youtu.be") || on("dai.ly") || on("streamable.com") => !first.is_empty(),
-        _ if on("vimeo.com") => parts.last().is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit())),
-        _ if on("dailymotion.com") || on("bilibili.com") => first == "video" && parts.len() > 1,
-        _ if on("twitch.tv") => {
-            (first == "videos" && parts.len() > 1) || (parts.get(1) == Some(&"clip") && parts.len() > 2)
-        }
-        _ if on("tiktok.com") => first.starts_with('@') && parts.get(1) == Some(&"video"),
-        _ if on("twitter.com") || on("x.com") => parts.get(1) == Some(&"status"),
-        _ if on("instagram.com") => matches!(first, "reel" | "reels" | "tv"),
-        _ if on("facebook.com") => matches!(first, "watch" | "reel") || parts.contains(&"videos"),
-        _ if on("soundcloud.com") => parts.len() > 1,
-        _ if on("ted.com") => first == "talks" && parts.len() > 1,
-        _ if on("archive.org") => first == "details" && parts.len() > 1,
-        _ => false,
-    }
 }
 
 /// Reads a number of bytes. Without a unit, the number is in MB.

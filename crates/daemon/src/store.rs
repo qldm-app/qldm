@@ -723,6 +723,7 @@ impl Store {
         // Cannot be decrypted by another Windows user
         all.proxy_password = secrets::open_text(&all.proxy_password).unwrap_or_default();
         all.torrent_proxy_password = secrets::open_text(&all.torrent_proxy_password).unwrap_or_default();
+        all.remote_key = secrets::open_text(&all.remote_key).unwrap_or_default();
         if !has_categories {
             all.categories = qldm_ipc::usual_categories(&download_folder(&all)?);
         }
@@ -733,6 +734,7 @@ impl Store {
         let mut settings = settings.clone();
         settings.proxy_password = secrets::seal_text(&settings.proxy_password)?;
         settings.torrent_proxy_password = secrets::seal_text(&settings.torrent_proxy_password)?;
+        settings.remote_key = secrets::seal_text(&settings.remote_key)?;
         let all = serde_json::to_value(settings)?;
         self.with(|db| {
             let tx = db.transaction()?;

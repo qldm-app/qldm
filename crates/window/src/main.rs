@@ -222,6 +222,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),
             "--network" => start.section = Some(settings::Section::Network),
+            "--devices" => start.section = Some(settings::Section::Devices),
             "--notifications" => start.section = Some(settings::Section::Notifications),
             "--details" => start.details = true,
             "--still" => start.still = true,

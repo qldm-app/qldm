@@ -3,13 +3,14 @@
 use qldm_language::{n, t};
 use std::path::MAIN_SEPARATOR_STR;
 
-use gpui::{Context, Render, Role, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
+use gpui::{Context, Entity, Render, Role, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
 use gpui_component::scroll::ScrollableElement;
 use qldm_ipc::torrent::File;
 
-use crate::kit::{check, one_line};
+use crate::kit::{Button, check, one_line};
 use crate::look::{Type, look};
 use crate::side::Side as _;
+use crate::store::Store;
 use crate::text;
 
 const ROW: f32 = 30.;
@@ -18,6 +19,8 @@ const FEW: usize = 6;
 pub struct Files {
     files: Vec<File>,
     choose: bool,
+    /// The download whose files can be played
+    of: Option<(Entity<Store>, i64)>,
     scroll: UniformListScrollHandle,
 }
 
@@ -26,8 +29,13 @@ impl Files {
         Files {
             files,
             choose,
+            of: None,
             scroll: UniformListScrollHandle::new(),
         }
+    }
+
+    pub fn playable(self, of: (Entity<Store>, i64)) -> Files {
+        Files { of: Some(of), ..self }
     }
 
     pub fn update(&mut self, files: Vec<File>, cx: &mut Context<Self>) {
@@ -81,6 +89,14 @@ impl Files {
                 text::size(size)
             ),
         };
+        let is_media = qldm_ipc::play::media_type(&f.path.to_string_lossy()).is_some();
+        let play = self.of.clone().filter(|_| f.wanted && is_media).map(|(store, id)| {
+            let number = f.number;
+            Button::icon_only(("play", i), "watch", t!("Play"))
+                .about(&name)
+                .height(26.)
+                .on_click(move |_, _, cx| store.update(cx, |s, cx| s.play(id, Some(number), cx)))
+        });
         row.id(("file", i))
             .role(Role::ListItem)
             .aria_label(format!("{name}, {state}"))
@@ -89,6 +105,7 @@ impl Files {
                     .flex_1()
                     .when(!f.wanted || f.done < f.size, |d| d.text_color(l.dim)),
             )
+            .children(play)
             .child(right(state))
             .into_any_element()
     }

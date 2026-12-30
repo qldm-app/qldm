@@ -18,6 +18,7 @@ use qldm_engine::{Ledger, Phase, Segment, faults, free_space, names, part_of, re
 use crate::files::{Factory, Files};
 use crate::meta::{Info, Magnet};
 use crate::session::{Torrents, Use};
+use crate::stream::Stream;
 use crate::tracker::{Tracker, Trackers};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +112,7 @@ struct Book {
     share: Share,
     peers: Vec<SocketAddr>,
     torrent: Weak<ManagedTorrent>,
+    runtime: Option<tokio::runtime::Handle>,
 }
 
 struct Shared {
@@ -172,6 +174,7 @@ impl Job {
                 share: order.share,
                 peers: Vec::new(),
                 torrent: Weak::new(),
+                runtime: None,
             }),
             watch: Mutex::default(),
             order,
@@ -290,6 +293,17 @@ impl Job {
             sharing: b.sharing,
             giving: b.now.giving,
             given: b.given + b.now.given,
+        }
+    }
+
+    /// Opens a file for reading while the torrent is active, or `None` if it is not.
+    pub fn stream(&self, file: usize) -> io::Result<Option<Stream>> {
+        let b = self.0.book();
+        let (torrent, runtime) = (b.torrent.upgrade(), b.runtime.clone());
+        drop(b);
+        match (torrent, runtime) {
+            (Some(torrent), Some(runtime)) => Stream::open(&torrent, runtime, file),
+            _ => Ok(None),
         }
     }
 
@@ -695,7 +709,10 @@ impl Shared {
             .add_torrent(AddTorrent::from_bytes(bytes), Some(options));
         let added = running.runtime.block_on(added).map_err(|e| format!("{e:#}"))?;
         let torrent = added.into_handle().ok_or("the torrent could not be added")?;
-        self.book().torrent = Arc::downgrade(&torrent);
+        let mut b = self.book();
+        b.torrent = Arc::downgrade(&torrent);
+        b.runtime = Some(running.runtime.handle().clone());
+        drop(b);
         Ok(torrent)
     }
 

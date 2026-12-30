@@ -92,7 +92,12 @@ impl Details {
                 match found {
                     Ok(Reply::Contents(c)) => match &this.files {
                         Some((f, view)) if *f == id => view.update(cx, |v, cx| v.update(c.files, cx)),
-                        _ => this.files = Some((id, cx.new(|_| Files::new(c.files, false)))),
+                        _ => {
+                            this.files = Some((
+                                id,
+                                cx.new(|_| Files::new(c.files, false).playable((this.store.clone(), id))),
+                            ))
+                        }
                     },
                     Ok(Reply::Swarm(s)) => this.swarm = Some((id, *s)),
                     _ => {}
@@ -597,7 +602,10 @@ impl Render for Details {
                     .key()
                     .icon("pause")
                     .disabled(!can_pause(&d)),
-                button(Act::Settle, t!("Rename or move")),
+                match crate::acts::can_play(&d) {
+                    true => button(Act::Play, t!("Play")).icon("watch"),
+                    false => button(Act::Settle, t!("Rename or move")),
+                },
             ],
         };
         let close = self.store.clone();

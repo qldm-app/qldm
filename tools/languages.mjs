@@ -4,7 +4,8 @@
 //   node tools/languages.mjs --check    changes nothing; fails if something is missing or wrong
 //   node tools/languages.mjs --missing CODE    prints the missing texts of a language as JSON
 //
-// The texts of the browser extension are copied to extension/texts, because it works without the application, too.
+// The texts of the browser extension are copied to extension/texts, because it works without the application, too, and
+// those of the control page for other devices to crates/daemon/src/web/texts.json.
 //
 // The key of a text is the English text. Texts with a number have a list with all plural forms of the language, in the
 // order of `examples` in crates/language/src/plural.rs.
@@ -39,7 +40,7 @@ export function texts() {
     const calls = new RegExp(String.raw`(?<![\w])(?:t!\(\s*${TEXT}|n!\(((?:[^"]|\n)*?),\s*${TEXT},\s*${TEXT})`, "g");
     for (const [, single, , one, many] of code.matchAll(calls)) single === undefined ? add(unescaped(many), unescaped(one)) : add(unescaped(single), null);
   }
-  for (const key of ofExtension()) if (!found.has(key)) add(key, null);
+  for (const key of [...ofExtension(), ...ofPage()]) if (!found.has(key)) add(key, null);
   return found;
 }
 
@@ -52,6 +53,9 @@ function ofExtension() {
   const labels = [...page.matchAll(/ data-label="([^"]+)"/g)].map((m) => m[1]);
   return [...new Set([...marked, ...labels, ...calls])];
 }
+
+/** The texts of the control page for other devices */
+const ofPage = () => [...new Set([...read("crates/daemon/src/web/app.js").matchAll(new RegExp(String.raw`(?<![\w.])t\(${TEXT}`, "g"))].map((m) => unescaped(m[1])))];
 
 /** The languages with their number of plural forms */
 export function languages() {
@@ -92,6 +96,7 @@ export function load(code) {
 function main([order, which]) {
   const known = texts();
   const extension = ofExtension();
+  const page = [ofPage(), {}];
   let bad = 0;
   const put = (path, content) => {
     const text = `${JSON.stringify(content, null, 1)}\n`;
@@ -116,8 +121,11 @@ function main([order, which]) {
     }
     if (missing.length) console.log(`${code} (${english}): ${missing.length} of ${known.size} missing`), bad++;
     put(`languages/${code}.json`, kept);
-    put(`extension/texts/${code}.json`, Object.fromEntries(extension.filter((key) => key in kept).map((key) => [key, kept[key]])));
+    const only = (keys) => Object.fromEntries(keys.filter((key) => key in kept).map((key) => [key, kept[key]]));
+    put(`extension/texts/${code}.json`, only(extension));
+    page[1][code] = only(page[0]);
   }
+  if (!order || order === "--check") put("crates/daemon/src/web/texts.json", page[1]);
   if (order === "--check" && bad) process.exitCode = 1;
 }
 
