@@ -70,6 +70,38 @@ fn server_of(host: &str) -> qldm_ipc::Server {
     }
 }
 
+fn feed(id: u32) -> qldm_ipc::feed::Contents {
+    let item = |(i, (title, size, is_page, added)): (usize, (&str, u64, bool, bool))| qldm_ipc::feed::Item {
+        title: title.into(),
+        url: format!("https://example.org/feed/{id}/{i}"),
+        at: Some(text::now() - 86_400 * i as i64 - 4000),
+        size: Some(size * 1_000_000).filter(|s| *s > 0),
+        is_page,
+        is_torrent: false,
+        added,
+    };
+    let podcast = [
+        ("Episode 48: The night ferry", 61, false, true),
+        ("Episode 47: Reading the clouds", 54, false, true),
+        ("Episode 46: Letters from the lighthouse", 58, false, false),
+        ("Episode 45: Salt", 49, false, false),
+    ];
+    let films = [
+        ("Harbour at dawn, one hour of waves", 0, true, true),
+        ("How a tide mill works", 0, true, false),
+    ];
+    let (title, items): (_, Vec<_>) = match id {
+        1 => ("The Coast Podcast", podcast.into_iter().enumerate().map(item).collect()),
+        _ => ("Harbour films", films.into_iter().enumerate().map(item).collect()),
+    };
+    qldm_ipc::feed::Contents {
+        title: title.into(),
+        items,
+        read_at: Some(text::now() - 700),
+        error: None,
+    }
+}
+
 fn traffic() -> Vec<Traffic> {
     let today = text::today();
     let sites = [
@@ -122,6 +154,22 @@ impl Demo {
                     name: "Night".into(),
                     max_active: 2,
                     stopped: false,
+                },
+            ],
+            feeds: vec![
+                qldm_ipc::feed::Feed {
+                    id: 1,
+                    url: "https://podcasts.example.org/coast.xml".into(),
+                    automatic: true,
+                    ..Default::default()
+                },
+                qldm_ipc::feed::Feed {
+                    id: 2,
+                    url: "https://films.example.org/feed".into(),
+                    automatic: true,
+                    words: "harbour -trailer".into(),
+                    height: Some(1080),
+                    ..Default::default()
                 },
             ],
             sites: vec![
@@ -715,6 +763,7 @@ impl Demo {
                 all.extend((1..=9).map(|n| file((&format!("data/2026-{n:02}.csv"), n * 5_300_000))));
                 return Ok(Reply::Archive(all));
             }
+            Request::Feed { id, .. } => return Ok(Reply::Feed(Box::new(feed(id)))),
             Request::Links(_) => {
                 let link = |(url, text): (&str, &str)| Link {
                     url: format!("https://example.org/{url}"),

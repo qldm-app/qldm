@@ -102,6 +102,16 @@ const STEPS: &[&str] = &[
         PRIMARY KEY (day, site, extension)
     ) STRICT, WITHOUT ROWID;
 ",
+    "
+    -- the items of feeds that are not new anymore
+    CREATE TABLE feed_items (
+        feed   INTEGER NOT NULL,
+        item   TEXT NOT NULL,
+        added  INTEGER NOT NULL,
+        at     INTEGER NOT NULL,
+        PRIMARY KEY (feed, item)
+    ) STRICT, WITHOUT ROWID;
+",
 ];
 
 const APPLICATION_ID: i32 = 0x514C_444D;
@@ -612,6 +622,37 @@ impl Store {
             )
         })
         .map(drop)
+    }
+
+    /// The known items of a feed, and whether they were added to the list.
+    pub fn items_of(&self, feed: u32) -> io::Result<std::collections::HashMap<String, bool>> {
+        self.with(|db| {
+            db.prepare("SELECT item, added FROM feed_items WHERE feed = ?1")?
+                .query_map([feed], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+    }
+
+    pub fn note_items(&self, feed: u32, items: &[(String, bool)]) -> io::Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        self.with(|db| {
+            let all = db.unchecked_transaction()?;
+            for (item, added) in items {
+                all.execute(
+                    "INSERT INTO feed_items VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT DO UPDATE SET added = max(added, excluded.added)",
+                    params![feed, item, added, now()],
+                )?;
+            }
+            all.commit()
+        })
+    }
+
+    pub fn forget_feed(&self, feed: u32) -> io::Result<()> {
+        self.with(|db| db.execute("DELETE FROM feed_items WHERE feed = ?1", [feed]))
+            .map(drop)
     }
 
     pub fn places(&self) -> io::Result<Vec<(String, String, PathBuf)>> {

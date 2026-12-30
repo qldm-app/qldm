@@ -53,6 +53,7 @@ fn run() -> io::Result<ExitCode> {
     let stopped = queue.clone();
     let _ = ctrlc::set_handler(move || stopped.stop());
     queue.watch_releases();
+    queue.watch_feeds();
     queue.open_to_others();
     queue.run();
     Ok(ExitCode::SUCCESS)

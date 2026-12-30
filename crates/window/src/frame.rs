@@ -17,6 +17,7 @@ use qldm_ipc::ReleaseStep;
 use crate::acts::{Act, Wish, offered};
 use crate::details::{CONTENT_ROUND, Details, WIDE};
 use crate::dialogs;
+use crate::feeds::Feeds;
 use crate::keys;
 use crate::kit::{self, Button, entry, icon, still};
 use crate::library::Library;
@@ -39,6 +40,7 @@ pub struct Frame {
     settings: Entity<SettingsPage>,
     queues: Entity<Queues>,
     schedule: Entity<Schedule>,
+    feeds: Entity<Feeds>,
     statistics: Entity<Statistics>,
     details: Entity<Details>,
     menu: Option<Menu>,
@@ -120,6 +122,7 @@ impl Frame {
             settings: cx.new(|cx| SettingsPage::new(store.clone(), window, cx)),
             queues: cx.new(|cx| Queues::new(store.clone(), cx)),
             schedule: cx.new(|cx| Schedule::new(store.clone(), cx)),
+            feeds: cx.new(|cx| Feeds::new(store.clone(), cx)),
             statistics: cx.new(|cx| Statistics::new(store.clone(), cx)),
             details: cx.new(|cx| Details::new(store.clone(), cx)),
             menu: None,
@@ -377,6 +380,7 @@ impl Frame {
             .child(button(Page::Library, t!("Completed"), "ok"))
             .child(button(Page::Queues, t!("Queues"), "queue"))
             .child(button(Page::Schedule, t!("Schedule"), "clock"))
+            .child(button(Page::Feeds, t!("Feeds"), "feed"))
             .child(button(Page::Statistics, t!("Statistics"), "chart"))
             .child(div().flex_1())
             .child(button(Page::Settings, t!("Settings"), "settings"))
@@ -616,6 +620,7 @@ impl Render for Frame {
             Page::Library => still(&self.library, window),
             Page::Queues => still(&self.queues, window),
             Page::Schedule => still(&self.schedule, window),
+            Page::Feeds => still(&self.feeds, window),
             Page::Statistics => still(&self.statistics, window),
             Page::Settings => still(&self.settings, window),
         };

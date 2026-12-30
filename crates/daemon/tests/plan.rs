@@ -285,3 +285,58 @@ fn single_files_of_an_archive_behind_a_sign_in() {
     let elsewhere = other.call(Request::Add(Box::new(new("http://127.0.0.1:9/small.zip".into()))));
     assert!(elsewhere.is_err(), "cookies are only sent to the same link");
 }
+
+#[test]
+fn new_items_of_a_feed() {
+    let published = Arc::new(Mutex::new(vec!["one"]));
+    let (items, body) = (published.clone(), noise(MB / 4, 3));
+    let s = Server::start(move |asked, out| {
+        if asked.path != "/feed" {
+            return send_file(asked, out, &body, Serve::default());
+        }
+        let items: String = items
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                let path = &i[..3];
+                format!("<item><title>{i}</title><enclosure url=\"/{path}.bin\"/></item>")
+            })
+            .collect();
+        let feed = format!("<rss><channel><title>News</title>{items}</channel></rss>");
+        testkit::send_plain(out, feed.as_bytes(), 0);
+    });
+    let (data, dir) = (folder("plan", "feed-data"), folder("plan", "feed"));
+    let mut d = start(&data, None);
+    d.settings(json!({ "download_dir": dir.to_path_buf(), "feeds": [
+        { "id": 1, "url": s.url("/feed"), "automatic": true, "words": "-large" }] }));
+    let read = |d: &mut Daemon| {
+        let Reply::Feed(found) = d.call(Request::Feed { id: 1, again: true }) else {
+            panic!()
+        };
+        let items = found
+            .items
+            .iter()
+            .map(|i| (i.title.clone(), i.added))
+            .collect::<Vec<_>>();
+        (found.title, items)
+    };
+    assert_eq!(read(&mut d), ("News".into(), vec![("one".into(), false)]));
+    assert!(d.list().is_empty(), "items from before are not downloaded");
+
+    *published.lock().unwrap() = vec!["large-two", "three: a/b", "one"];
+    let wanted = [("large-two", false), ("three: a/b", true), ("one", false)].map(|(t, a)| (t.to_owned(), a));
+    assert_eq!(read(&mut d).1, wanted);
+    assert_eq!(read(&mut d).1, wanted);
+    let all = d.until("the file", |all| all_done(all) && !all.is_empty());
+    assert_eq!((all.len(), all[0].url.ends_with("/thr.bin")), (1, true));
+
+    let name = all[0].file.as_ref().unwrap().file_name().unwrap().to_string_lossy();
+    assert!(name.starts_with("three") && name.ends_with("b.bin"), "{name}");
+    d.call(Request::TakeItems {
+        id: 1,
+        urls: vec![s.url("/one.bin")],
+    });
+    assert!(read(&mut d).1[2].1);
+    d.until("the file that was asked for", |all| all.len() == 2 && all_done(all));
+}

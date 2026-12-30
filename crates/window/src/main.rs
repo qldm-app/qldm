@@ -13,6 +13,7 @@ mod desk;
 mod details;
 mod dialogs;
 mod entries;
+mod feeds;
 mod files;
 mod flags;
 mod flow;
@@ -226,6 +227,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--library" => start.page = Page::Library,
             "--queues" => start.page = Page::Queues,
             "--schedule" => start.page = Page::Schedule,
+            "--feeds" => start.page = Page::Feeds,
             "--statistics" => start.page = Page::Statistics,
             "--links" => orders.push(Order::Links("https://example.org/coast".into())),
             "--ending" => orders.push(Order::Ending),

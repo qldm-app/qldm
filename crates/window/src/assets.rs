@@ -73,6 +73,7 @@ const ICONS: &[(&str, &str)] = &[
     ("columns", "M4 5h16v14H4zM9.5 5v14M14.5 5v14"),
     ("panel", "M4 5h16v14H4zM14.5 5v14"),
     ("queue", "M4 7h10M4 12h10M4 17h6M17 11v8M14 16l3 3 3-3"),
+    ("feed", "M5 19v.1M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14"),
     ("clock", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2.5"),
     ("chart", "M4 20h16M7 16v-5M12 16V6M17 16v-8"),
     ("tiles", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),

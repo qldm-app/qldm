@@ -135,7 +135,7 @@ pub fn fitting(mut settings: Map<String, Value>) -> Map<String, Value> {
     if categories.is_some_and(|all| !all.iter().all(|c| is_there(&c["dir"]))) {
         settings.remove("categories");
     }
-    for name in ["sites", "ask_except"] {
+    for name in ["sites", "ask_except", "feeds"] {
         for one in settings
             .get_mut(name)
             .and_then(Value::as_array_mut)

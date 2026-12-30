@@ -120,6 +120,8 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Traffic { since } => return Ok(Reply::Traffic(queue.traffic(since)?)),
         Request::Stay => queue.stay()?,
         Request::Links(page) => return Ok(Reply::Links(queue.links(page)?)),
+        Request::Feed { id, again } => return Ok(Reply::Feed(Box::new(queue.feed(id, again)?))),
+        Request::TakeItems { id, urls } => queue.take_items(id, &urls)?,
         Request::Export { path, prefs } => return Ok(Reply::Count(queue.export(&path, prefs)?)),
         Request::Import(path) => return Ok(Reply::Imported(Box::new(queue.import(&path)?))),
         Request::Archive { id } => return Ok(Reply::Archive(queue.archive(id)?)),

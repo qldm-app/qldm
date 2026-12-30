@@ -136,6 +136,7 @@ pub struct Queue {
     cut: AtomicI32,
     data_dir: PathBuf,
     web: Web,
+    pub(crate) feeds: crate::feeds::Feeds,
 }
 
 struct Entry {
@@ -195,6 +196,7 @@ impl Queue {
             cut: AtomicI32::new(0),
             data_dir: data_dir.to_path_buf(),
             web: Web::new()?,
+            feeds: Default::default(),
             store,
         };
         let mut jobs = BTreeMap::new();
@@ -1174,11 +1176,22 @@ impl Queue {
         if size > qldm_torrent::LARGEST as u64 {
             return Err(invalid("the torrent file is too large"));
         }
-        let info = self
-            .torrents
-            .remember(&std::fs::read(file).map_err(failed)?)
-            .map_err(failed)?;
+        self.learn_torrent(&std::fs::read(file).map_err(failed)?)
+    }
+
+    /// Keeps the information of a torrent file for when its link is added.
+    pub(crate) fn learn_torrent(&self, bytes: &[u8]) -> Answer<Contents> {
+        let info = self.torrents.remember(bytes);
+        let info = info.map_err(|e| Problem::new(Code::Failed, e.to_string()))?;
         Ok(contents(&info, &[], None))
+    }
+
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
+
+    pub(crate) fn log(&self) -> &Log {
+        &self.log
     }
 
     pub fn swarm(&self, id: i64) -> Answer<Swarm> {
@@ -1929,6 +1942,12 @@ impl Queue {
         new.check().map_err(invalid)?;
         if !names_categories {
             move_categories(&mut new, &state.settings).map_err(internal)?;
+        }
+        for old in &state.settings.feeds {
+            // An item is only known in the feed that it is from.
+            if !new.feeds.iter().any(|f| (f.id, &f.url) == (old.id, &old.url)) {
+                self.store.forget_feed(old.id).map_err(internal)?;
+            }
         }
         self.store.save_settings(&new).map_err(internal)?;
         self.hosts.set_limit(new.connections_per_host as usize);

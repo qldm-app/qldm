@@ -3,6 +3,7 @@
 #[cfg_attr(unix, path = "socket.rs")]
 pub mod archive;
 mod client;
+pub mod feed;
 mod frame;
 pub mod pipe;
 mod place;
@@ -143,6 +144,17 @@ pub enum Request {
     Stay,
     /// The links on a web page.
     Links(video::Page),
+    /// The contents of a feed. `again` reads it from the server first.
+    Feed {
+        id: u32,
+        #[serde(default)]
+        again: bool,
+    },
+    /// Downloads items of a feed, given by their addresses.
+    TakeItems {
+        id: u32,
+        urls: Vec<String>,
+    },
     /// Saves the settings, the preferences of the window and the list to a file, without passwords and cookies.
     Export {
         path: PathBuf,
@@ -571,6 +583,7 @@ pub struct Settings {
     /// When all downloads are completed. Applies once.
     pub when_done: plan::Then,
     pub sites: Vec<plan::Site>,
+    pub feeds: Vec<feed::Feed>,
     /// Proxy for everything except torrents.
     pub proxy: plan::ProxyUse,
     /// `host:port`
@@ -688,6 +701,7 @@ impl Default for Settings {
             schedule: Vec::new(),
             when_done: plan::Then::Nothing,
             sites: Vec::new(),
+            feeds: Vec::new(),
             proxy: plan::ProxyUse::System,
             proxy_address: String::new(),
             proxy_user: String::new(),
@@ -764,6 +778,14 @@ impl Settings {
         }
         if self.queues.iter().any(|q| q.max_active > 50) {
             return Err("max_active of a queue must be 0 to 50".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        if !self.feeds.iter().all(|f| ids.insert(f.id)) {
+            return Err("two feeds have the same id".into());
+        }
+        let is_web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
+        if !self.feeds.iter().all(|f| is_web(&f.url)) {
+            return Err("the address of a feed must start with https:// or http://".into());
         }
         if self.schedule.iter().any(|r| r.from >= plan::DAY || r.to >= plan::DAY) {
             return Err("times of the schedule must be 0 to 1439".into());
@@ -888,6 +910,7 @@ pub enum Reply {
     Traffic(Vec<plan::Traffic>),
     Links(Vec<Link>),
     Archive(Vec<archive::Member>),
+    Feed(Box<feed::Contents>),
     Count(usize),
     Imported(Box<Imported>),
     Mirrors(Vec<Mirror>),
