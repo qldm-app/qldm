@@ -25,6 +25,7 @@ const missing = Object.fromEntries(
     harfrust: ["harfrust"],
     lyon: ["lyon_geom", "lyon_path"],
     pathfinder: ["pathfinder_geometry", "pathfinder_simd"],
+    qrcodegen: ["qrcodegen"],
     profiling: ["profiling", "profiling-procmacros"],
     rqbit: [
       ...["librqbit", "librqbit-bencode", "librqbit-buffers", "librqbit-clone-to-owned", "librqbit-core", "librqbit-dht"],
@@ -58,6 +59,8 @@ const hyperdownload = noted("## HyperDownload");
 add("QLDM", own);
 add("HyperDownload (download engine)", hyperdownload);
 add("Archivo (typeface for titles)", read(at("crates", "window", "assets", "Archivo-OFL.txt")));
+add("flag-icons (flags of countries)", read(at("tools", "licenses", "flag-icons.txt")));
+add("Unicode CLDR (names of countries)", read(at("tools", "licenses", "Unicode-3.0.txt")));
 add("QuickJS", noted("[QuickJS-ng]"));
 // yt-dlp includes its own license texts
 
