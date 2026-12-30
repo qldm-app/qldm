@@ -163,6 +163,8 @@ function inside(what, value) {
     shown: shown(root.querySelector(".bar")),
     text: root.querySelector(".panel")?.innerText ?? null,
     ground: [".bar", ".panel"].map((c) => root.querySelector(c) && getComputedStyle(root.querySelector(c)).backgroundColor),
+    key: getComputedStyle(root.querySelector(".skin")).getPropertyValue("--key").trim(),
+    icon: getComputedStyle(root.querySelector(".main svg")).color,
     options: [...root.querySelectorAll("option")].map((o) => o.textContent),
     buttons: all.map((e) => e.ariaLabel ?? e.textContent),
   };
@@ -281,26 +283,38 @@ export function videoTests({ browser, origin, qldm, list, standIn, components, p
         "dark-glass": [{ theme: "dark" }, "rgba(16, 19, 21, 0.75", "dark"],
         "dark-clear": [{ theme: "dark", transparency: 75 }, "rgba(16, 19, 21, 0.56", "dark"],
         "dark-solid": [{ theme: "dark", glass: false }, "rgb(24, 28, 31)", "dark"],
-        "light-glass": [{ theme: "light" }, "rgba(244, 247, 247, 0.78", "light"],
+        "light-glass": [{ theme: "light" }, "rgba(247, 248, 248, 0.78", "light"],
         "light-solid": [{ theme: "light", glass: false }, "rgb(255, 255, 255)", "light"],
+        "midnight-blue": [{ theme: "midnight", accent: "blue" }, "rgba(15, 22, 38, 0.75", "dark", "#5ea8ff", "rgb(23, 32, 54)"],
+        "black-green": [{ theme: "black", accent: "green", glass: false }, "rgb(12, 14, 15)", "dark", "#68d070"],
+        "paper-violet": [{ theme: "paper", accent: "violet", glass: false }, "rgb(255, 251, 243)", "light", "#664ed8"],
       };
-      for (const [name, [prefs, ground, scheme]] of Object.entries(looks)) {
+      for (const [name, [prefs, ground, scheme, key = scheme === "dark" ? "#ff7f2a" : "#ec5f00", own]] of Object.entries(looks)) {
         writeFileSync(appearance, JSON.stringify(prefs));
         await page.moveTo([300, 200]);
         await button(page);
         await press(page, "Download this video");
         await says(page, "360p");
         // Windows can switch glass off with its own setting.
-        const solid = scheme === "dark" ? "rgb(24, 28, 31)" : "rgb(255, 255, 255)";
-        const wanted = (await helper.run(`chrome.storage.local.get("look").then((s) => s.look.glass)`)) ? ground : solid;
+        const solid = own ?? (scheme === "dark" ? "rgb(24, 28, 31)" : "rgb(255, 255, 255)");
+        const wanted = !ground.startsWith("rgba") || (await helper.run(`chrome.storage.local.get("look").then((s) => s.look.glass)`)) ? ground : solid;
         await until(`${name}: ${wanted}`, async () => (await asked(page)).ground.every((g) => g?.startsWith(wanted))).catch(async (e) => {
           throw new Error(`${e.message}, but it is ${(await asked(page)).ground}`);
         });
+        const shown = (await asked(page)).key;
+        expect(shown === key, `${name}: the buttons are ${shown}`);
         const popup = await helper.run("getComputedStyle(document.documentElement).colorScheme");
         expect(popup === scheme, `${name}: the popup is ${popup}`);
         await picture(`look-${name}`, page);
         await press(page, "Download this video");
       }
+      // A button that is already there changes when the user comes back from the application window.
+      const other = await open("watch?other");
+      writeFileSync(appearance, JSON.stringify({ theme: "dark", accent: "pink" }));
+      await sleep(1600);
+      await other.close();
+      await page.front();
+      await until("the new color", async () => (await asked(page)).icon === "rgb(255, 130, 176)");
       rmSync(appearance);
       await page.close();
     },

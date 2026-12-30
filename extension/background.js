@@ -89,7 +89,7 @@ async function wear(look) {
 }
 
 function checkLook() {
-  if (Date.now() - lookedAt < 10_000) return;
+  if (Date.now() - lookedAt < 1_500) return;
   lookedAt = Date.now();
   ask({ type: "hello" });
 }
@@ -638,6 +638,10 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message.version) {
     reply({ version: VERSION });
+    return false;
+  }
+  if (message.dress) {
+    checkLook();
     return false;
   }
   if (message.prepare) {

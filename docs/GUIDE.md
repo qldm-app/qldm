@@ -74,7 +74,7 @@ open its window with the connections, the speed graph, the server, limits and th
 
 **Settings** contains all options.
 
-*Settings → Appearance* sets the theme, the accent color, the row height, the mini window and the *Glass effect*, which makes the windows translucent.
+*Settings → Appearance* sets the theme, the accent color, the row height, the mini window and the *Glass effect*, which makes the windows translucent. The video button and the popup in the browser use the same appearance.
 *Transparency* controls how much of the background shows through; above 50 %, text can be hard to read on some backgrounds. Windows turns transparency off in
 battery saver mode or when *Transparency effects* are disabled under *Personalization → Colors*. QLDM then uses its normal colors. On Linux, the background is
 visible through the window only if the desktop can blur it, such as KDE Plasma with Wayland. Other desktops show a colored background instead.

@@ -45,83 +45,45 @@ pub struct Look {
 
 impl Global for Look {}
 
-/// The color of buttons, and that of the text on them
-fn key(accent: Accent, dark: bool) -> (Hsla, Hsla) {
-    let (key, on_key) = match (accent, dark) {
-        (Accent::Orange, true) => (0xff7f2a, 0x1c0d02),
-        (Accent::Orange, false) => (0xec5f00, 0x1c0d02),
-        (Accent::Yellow, true) => (0xf7c02c, 0x1d1400),
-        (Accent::Yellow, false) => (0xb57a00, 0x140d00),
-        (Accent::Red, true) => (0xff6f61, 0x240604),
-        (Accent::Red, false) => (0xc9352b, 0xffffff),
-        (Accent::Pink, true) => (0xff82b0, 0x2a0616),
-        (Accent::Pink, false) => (0xbf3274, 0xffffff),
-        (Accent::Violet, true) => (0xa995ff, 0x130a33),
-        (Accent::Violet, false) => (0x664ed8, 0xffffff),
-        (Accent::Blue, true) => (0x5ea8ff, 0x03162c),
-        (Accent::Blue, false) => (0x1c69c6, 0xffffff),
-        (Accent::Teal, true) => (0x2fc8b4, 0x02211d),
-        (Accent::Teal, false) => (0x0b786a, 0xffffff),
-        (Accent::Green, true) => (0x68d070, 0x05210a),
-        (Accent::Green, false) => (0x297a35, 0xffffff),
-    };
-    (rgb(key).into(), rgb(on_key).into())
-}
-
 impl Look {
     /// `theme` must not be that of the system.
     pub fn new(theme: SetTheme, accent: Accent) -> Look {
-        let c = |v: u32| rgb(v).into();
-        let look = match theme {
-            SetTheme::System | SetTheme::Dark => Look::dark(),
-            SetTheme::Light => Look::light(),
-            SetTheme::Paper => Look {
-                bg: c(0xf8f3e9),
-                rail: c(0xe9e0cf),
-                pane: c(0xfffbf3),
-                sheet: c(0xfffbf3),
-                up: c(0xfffbf3),
-                up2: c(0xeee6d8),
-                up3: c(0xe3d9c7),
-                ink: c(0x231c12),
-                dim: c(0x5f5546),
-                faint: c(0x625848),
-                line: rgba(0x231c121c).into(),
-                warn: c(0x825400),
-                track: rgba(0x231c1217).into(),
-                ..Look::light()
-            },
-            SetTheme::Midnight => Look {
-                bg: c(0x0f1626),
-                rail: c(0x0a0f1c),
-                pane: c(0x172036),
-                sheet: c(0x172036),
-                up: c(0x172036),
-                up2: c(0x1f2a45),
-                up3: c(0x2a3757),
-                ink: c(0xe9eefa),
-                dim: c(0x9dabc8),
-                faint: c(0x8f9dbb),
-                ..Look::dark()
-            },
-            SetTheme::Black => Look {
-                bg: c(0x000000),
-                rail: c(0x000000),
-                pane: c(0x0c0e0f),
-                sheet: c(0x121516),
-                up: c(0x111415),
-                up2: c(0x1a1e20),
-                up3: c(0x262b2e),
-                line: rgba(0xffffff1c).into(),
-                ..Look::dark()
-            },
+        let c = |v: u32| Hsla::from(rgb(v));
+        let look = if theme.is_dark(true) {
+            Look::dark()
+        } else {
+            Look::light()
         };
-        let (key, on_key) = key(accent, look.dark);
+        let warn = if theme == SetTheme::Paper {
+            c(0x825400)
+        } else {
+            look.warn
+        };
+        let track = if theme == SetTheme::Paper {
+            rgba(0x231c1217).into()
+        } else {
+            look.track
+        };
+        let (own, (key, on_key)) = (theme.colors(true), accent.key(look.dark));
+        let [up, up2, up3] = own.up.map(c);
         Look {
             theme,
             accent,
-            key,
-            on_key,
+            bg: c(own.bg),
+            rail: c(own.rail),
+            pane: c(own.pane),
+            sheet: c(own.sheet),
+            up,
+            up2,
+            up3,
+            ink: c(own.ink),
+            dim: c(own.dim),
+            faint: c(own.faint),
+            line: rgba(own.line).into(),
+            key: c(key),
+            on_key: c(on_key),
+            warn,
+            track,
             ..look
         }
     }

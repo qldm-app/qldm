@@ -182,10 +182,17 @@
     skin.className = `skin ${look ? (look.dark ? "dark" : "light") : ""} ${look?.glass ? "glass" : ""}`;
     skin.dir = texts.direction();
     skin.lang = texts.code();
-    if (!look?.glass) return;
-    const usual = look.dark ? 0.753 : 0.78;
-    const part = look.transparency / 50;
-    skin.style.setProperty("--veil", part <= 1 ? 1 - (1 - usual) * part : usual * (1.5 - part / 2));
+    const own = look?.colors ?? {};
+    const put = (name, value) => (value ? skin.style.setProperty(`--${name}`, value) : skin.style.removeProperty(`--${name}`));
+    const usual = look?.dark ? 0.753 : 0.78;
+    const part = (look?.transparency ?? 50) / 50;
+    put("veil", String(part <= 1 ? 1 - (1 - usual) * part : usual * (1.5 - part / 2)));
+    for (const name of ["key", "on-key"]) put(name, own[name]);
+    // Glass has its own text colors, which can be read on any background.
+    for (const name of ["pane", "up2", "up3", "ink", "dim", "line"]) put(name, look?.glass ? null : own[name]);
+    put("field", look?.glass ? null : own.bg);
+    put("sheet", look?.glass && !look.dark ? own.bg : own.sheet);
+    if (look?.glass && own.bg) put("pane", `rgb(${own.bg.match(/\w\w/g).map((c) => parseInt(c, 16)).join(" ")} / var(--veil))`);
   }
 
   function show(video) {
@@ -482,14 +489,14 @@
     .skin { color-scheme: light dark;
       --pane: light-dark(#ffffff, #181c1f); --sheet: light-dark(#ffffff, #181c1f); --field: light-dark(#f7f8f8, #101315); --up2: light-dark(#e9ecec, #20262a); --up3: light-dark(#dde2e2, #2a3136);
       --ink: light-dark(#14191b, #eceff0); --dim: light-dark(#566165, #9aa4a8); --line: light-dark(#14191b17, #ffffff14); --edge: light-dark(#7c888d, #77838a);
-      --key: light-dark(#ec5f00, #ff7f2a); --on-key: #1c0d02; --flow: light-dark(#dd5b00, #f0711c); --good: light-dark(#0b7466, #1baf9a); --bad: light-dark(#b3362b, #f08a80);
+      --key: light-dark(#ec5f00, #ff7f2a); --on-key: #1c0d02; --flow: var(--key); --good: light-dark(#0b7466, #1baf9a); --bad: light-dark(#b3362b, #f08a80);
       --rim: 0 0 #0000; --round: 10px; --capsule: 9px; --backdrop: none; }
     .skin.dark { color-scheme: dark; }
     .skin.light { color-scheme: light; }
     .skin.glass {
-      --pane: light-dark(rgb(244 247 247 / var(--veil)), rgb(16 19 21 / var(--veil))); --sheet: light-dark(#f0f3f5, #181c1f); --field: light-dark(#ffffff66, #10131550); --up2: light-dark(#14191b0d, #ffffff14); --up3: light-dark(#14191b1a, #ffffff22);
+      --pane: light-dark(rgb(247 248 248 / var(--veil)), rgb(16 19 21 / var(--veil))); --sheet: light-dark(#f0f3f5, #181c1f); --field: light-dark(#ffffff66, #10131550); --up2: light-dark(#14191b0d, #ffffff14); --up3: light-dark(#14191b1a, #ffffff22);
       --ink: light-dark(#0c1011, #f6f8f8); --dim: light-dark(#2f393c, #d6dddf); --line: light-dark(#14191b26, #ffffff24); --edge: light-dark(#56616a, #98a3a9);
-      --flow: light-dark(#c04d00, #ff8a3d); --good: light-dark(#006d5c, #4fd0bd); --bad: light-dark(#7d1c14, #ffc4bd);
+      --flow: light-dark(color-mix(in srgb, var(--key) 80%, #000), var(--key)); --good: light-dark(#006d5c, #4fd0bd); --bad: light-dark(#7d1c14, #ffc4bd);
       --rim: inset .8px 1.2px 1px light-dark(#fffffff2, #ffffff6b), inset -.8px -1px 1px light-dark(#ffffff80, #ffffff29);
       --round: 16px; --capsule: 999px; }
     .skin.glass.light { --backdrop: blur(28px) saturate(1.6) brightness(1.12); }
@@ -561,6 +568,10 @@
   for (const e of ["keydown", "keyup", "keypress", "beforeinput", "input", "paste", "copy", "cut"]) window.addEventListener(e, keys, true);
   window.addEventListener("pointermove", pointed, { capture: true, passive: true });
   window.addEventListener("scroll", () => current && place(), { capture: true, passive: true });
+  // The appearance may have been changed in the application window in the meantime.
+  const back = (event) => event.isTrusted && !document.hidden && (ui || whole) && alive() && chrome.runtime.sendMessage({ dress: true }).catch(() => {});
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
   window.addEventListener("resize", () => current && place(), { passive: true });
   document.addEventListener("fullscreenchange", () => current && (document.fullscreenElement ? leave() : 0));
   window.addEventListener("pointerdown", (event) => ui?.panel && event.isTrusted && event.target !== ui.host && closePanel(), { capture: true, passive: true });

@@ -218,6 +218,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
         const { data } = await ask("Page.captureScreenshot", {}, { sessionId });
         return Buffer.from(data, "base64");
       },
+      front: () => ask("Target.activateTarget", { targetId }),
       close: () => ask("Target.closeTarget", { targetId }),
     };
   };

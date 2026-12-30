@@ -31,6 +31,7 @@ async function wear() {
   if (!look) return;
   document.documentElement.style.colorScheme = look.dark ? "dark" : "light";
   document.documentElement.classList.toggle("glass", look.glass);
+  for (const [name, color] of Object.entries(look.colors ?? {})) document.documentElement.style.setProperty(`--${name}`, color);
 }
 wear();
 

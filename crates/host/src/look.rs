@@ -1,5 +1,8 @@
 //! Appearance of the application window, which the extension uses for its button and panels.
 
+use std::collections::BTreeMap;
+
+use qldm_ipc::colors::{Accent, Theme};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -8,6 +11,8 @@ pub struct Look {
     glass: bool,
     /// In percent.
     transparency: u8,
+    /// Colors by their name in the style sheets of the extension
+    colors: BTreeMap<&'static str, String>,
     /// The code of the chosen language; nothing for the one of the system.
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
@@ -17,7 +22,10 @@ pub struct Look {
 #[derive(Deserialize)]
 #[serde(default)]
 struct Chosen {
-    theme: String,
+    #[serde(deserialize_with = "known")]
+    theme: Theme,
+    #[serde(deserialize_with = "known")]
+    accent: Accent,
     glass: bool,
     transparency: u8,
     language: Option<String>,
@@ -26,12 +34,39 @@ struct Chosen {
 impl Default for Chosen {
     fn default() -> Self {
         Chosen {
-            theme: "system".into(),
+            theme: Theme::System,
+            accent: Accent::Orange,
             glass: true,
             transparency: 50,
             language: None,
         }
     }
+}
+
+/// The usual value instead of one that this version does not know.
+fn known<'de, D: serde::Deserializer<'de>, T: Default + serde::de::DeserializeOwned>(from: D) -> Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn colors(theme: Theme, accent: Accent, dark: bool) -> BTreeMap<&'static str, String> {
+    let (own, (key, on_key)) = (theme.colors(dark), accent.key(dark));
+    let [up, up2, up3] = own.up;
+    let all = [
+        ("key", key),
+        ("on-key", on_key),
+        ("bg", own.bg),
+        ("pane", own.pane),
+        ("sheet", own.sheet),
+        ("up", up),
+        ("up2", up2),
+        ("up3", up3),
+        ("ink", own.ink),
+        ("dim", own.dim),
+    ];
+    let mut all: BTreeMap<_, _> = all.map(|(name, c)| (name, format!("#{c:06x}"))).into();
+    all.insert("line", format!("#{:08x}", own.line));
+    all
 }
 
 /// The current appearance, or nothing if the theme of the system is unknown.
@@ -46,15 +81,15 @@ pub fn look() -> Option<Look> {
 }
 
 fn worn(chosen: Chosen, light: Option<bool>, transparent: Option<bool>) -> Option<Look> {
-    let dark = match chosen.theme.as_str() {
-        "dark" => true,
-        "light" => false,
-        _ => !light?,
+    let dark = match chosen.theme {
+        Theme::System => !light?,
+        theme => theme.is_dark(false),
     };
     Some(Look {
         dark,
         glass: chosen.glass && transparent != Some(false),
         transparency: chosen.transparency.min(100),
+        colors: colors(chosen.theme, chosen.accent, dark),
         language: chosen.language,
     })
 }
@@ -110,6 +145,7 @@ mod tests {
                 dark,
                 glass,
                 transparency,
+                colors: colors(Theme::System, Accent::Orange, dark),
                 language: None,
             })
         };
@@ -124,5 +160,24 @@ mod tests {
             worn(set(r#"{"theme": "light"}"#), Some(false), None),
             look(false, true, 50)
         );
+    }
+
+    #[test]
+    fn colors_of_the_theme_and_the_accent() {
+        let look = |json: &str, light| worn(serde_json::from_str(json).unwrap(), Some(light), None).unwrap();
+        let blue = look(r#"{"theme": "midnight", "accent": "blue"}"#, true);
+        assert!(blue.dark, "whatever the system uses");
+        assert_eq!((&*blue.colors["key"], &*blue.colors["bg"]), ("#5ea8ff", "#0f1626"));
+        assert!(look(r#"{"theme": "black"}"#, true).dark && !look(r#"{"theme": "paper"}"#, false).dark);
+        let green = look(r#"{"accent": "green"}"#, true);
+        assert_eq!(
+            (&*green.colors["key"], &*green.colors["on-key"]),
+            ("#297a35", "#ffffff")
+        );
+        let line = &look(r#"{"theme": "light"}"#, false).colors["line"];
+        assert_eq!(line, "#14191b17");
+        let newer = look(r#"{"theme": "sunset", "accent": "gold", "glass": false}"#, false);
+        assert!(newer.dark && !newer.glass);
+        assert_eq!(newer.colors["key"], "#ff7f2a");
     }
 }

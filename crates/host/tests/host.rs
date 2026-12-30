@@ -256,9 +256,16 @@ fn each_answer_tells_the_look_of_the_window() {
     let i = Installed::new("appearance");
     std::fs::create_dir_all(i.data()).unwrap();
     let set = |text: &str| std::fs::write(i.data().join("desktop.json"), text).unwrap();
-    set(r#"{"theme": "dark", "glass": false, "transparency": 30}"#);
-    let look = json!({"dark": true, "glass": false, "transparency": 30});
-    assert_eq!(i.ask(json!({"type": "hello"}))["look"], look);
+    set(r#"{"theme": "midnight", "accent": "blue", "glass": false, "transparency": 30}"#);
+    let look = i.ask(json!({"type": "hello"}))["look"].clone();
+    assert_eq!(
+        (&look["dark"], &look["glass"], &look["transparency"]),
+        (&json!(true), &json!(false), &json!(30))
+    );
+    assert_eq!(
+        (&look["colors"]["key"], &look["colors"]["bg"]),
+        (&json!("#5ea8ff"), &json!("#0f1626"))
+    );
     assert_eq!(i.ask(json!({"type": "unknown"}))["look"], look);
     set(r#"{"theme": "light", "glass": false}"#);
     assert_eq!(i.ask(json!({"type": "hello"}))["look"]["dark"], false);

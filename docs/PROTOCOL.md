@@ -377,7 +377,7 @@ progress is available in `status`.
 
 The browser extension communicates with `qldm-host` through the native messaging interface of the browser. Messages are JSON with a 4-byte length prefix. The maximum size is 256 KiB for
 requests and 1 MB for responses. The browser starts the host for each message. Each response contains `ok`, and `error` if it is false.
-`look` in a response is the appearance of the application window: `dark`, `glass` and `transparency` in percent. It is missing if the theme is unknown.
+`look` in a response is the appearance of the application window: `dark`, `glass`, `transparency` in percent and the `colors` of the theme and the accent. It is missing if the theme is unknown.
 
 | `type` | Fields | Response |
 |---|---|---|

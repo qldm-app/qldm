@@ -3,6 +3,7 @@
 use std::io;
 use std::path::PathBuf;
 
+pub use qldm_ipc::colors::{Accent, Theme};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,48 +83,6 @@ pub struct ColumnWidth {
 pub struct Sort {
     pub column: String,
     pub down: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Theme {
-    #[default]
-    System,
-    Light,
-    /// Light with a warm background
-    Paper,
-    Dark,
-    /// Dark with a blue background
-    Midnight,
-    Black,
-}
-
-/// The color of the main buttons and switches
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Accent {
-    #[default]
-    Orange,
-    Yellow,
-    Red,
-    Pink,
-    Violet,
-    Blue,
-    Teal,
-    Green,
-}
-
-impl Accent {
-    pub const ALL: [Accent; 8] = [
-        Accent::Orange,
-        Accent::Yellow,
-        Accent::Red,
-        Accent::Pink,
-        Accent::Violet,
-        Accent::Blue,
-        Accent::Teal,
-        Accent::Green,
-    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

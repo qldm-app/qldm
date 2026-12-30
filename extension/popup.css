@@ -11,7 +11,7 @@
   --key: light-dark(#ec5f00, #ff7f2a);
   --on-key: #1c0d02;
   --good: light-dark(#0b7466, #1baf9a);
-  --flow: light-dark(#dd5b00, #f0711c);
+  --flow: var(--key);
   --warn: light-dark(#8a5a00, #e6b450);
   --bad: light-dark(#b3362b, #f08a80);
   --round: 12px;

@@ -2,6 +2,7 @@
 
 pub mod archive;
 mod client;
+pub mod colors;
 pub mod feed;
 mod frame;
 #[cfg_attr(unix, path = "socket.rs")]
