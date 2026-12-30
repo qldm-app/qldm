@@ -33,6 +33,7 @@ const GROUPS = {
   downloads: {},
   names: {},
   list: {},
+  table: { prefs: { view: "table" } },
   trouble: {},
   video: {},
   torrents: {},
@@ -87,7 +88,7 @@ async function run(group) {
   const prefsFile = join(place.dir, "data", "desktop.json");
   if (!fresh) {
     mkdirSync(join(place.dir, "data"));
-    const quiet = { welcomed: true, offer_browsers: false, language: "en", told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", quiet_in_full_screen: false };
+    const quiet = { welcomed: true, offer_browsers: false, language: "en", told_about_tray: true, told_about_asking: true, notify_finished: false, notify_failed: false, notify_started: false, after: "nothing", view: "list", quiet_in_full_screen: false };
     writeFileSync(prefsFile, JSON.stringify({ ...quiet, ...prefs }));
     qldm("daemon", "start");
     qldm("queue", "settings", "download_dir", place.files);
@@ -619,7 +620,7 @@ async function run(group) {
         await v.wait("Download 3 videos", "Button");
         await v.wait("Example: Lighthouses\\Season 01\\S01E02 - The light of part 1.2");
         await v.click(/^Subtitles: /, { role: "Button" });
-        await v.click("German", { role: "MenuItem" });
+        await v.click("Deutsch", { role: "MenuItem" });
         await v.click("Download later", { role: "Button" });
         await closed("Video");
         const mine = () => place.list().filter((d) => d.list?.title === "Lighthouses");
@@ -777,9 +778,9 @@ async function run(group) {
         await w.key("a", { ctrl: true });
         await until("all", async () => (await picked()).length > 5);
         await w.key("Delete");
-        await w.wait("Remove 2001 downloads?", "Window");
+        await w.wait("Remove 2,001 downloads?", "Window");
         await w.key("Enter");
-        await w.gone("Remove 2001 downloads?", "Window");
+        await w.gone("Remove 2,001 downloads?", "Window");
         await until("the list to be empty", () => place.list().length === 0);
         await w.wait(/^No active downloads\. /);
       },
@@ -794,6 +795,11 @@ async function run(group) {
         await w.wait("Open", "MenuItem");
         check(!(await w.find("Pause", "MenuItem")), "it can still be paused");
         await fromOpenMenu("Details");
+        const details = await opened("menu.iso");
+        await details.wait(/^Size: /);
+        await details.close();
+        await closed("menu.iso");
+        await w.key("d", { ctrl: true });
         await w.wait("Close details", "Button");
         await w.key("d", { ctrl: true });
         await w.gone("Close details", "Button");
@@ -850,6 +856,143 @@ async function run(group) {
           const outside = (await w.read()).filter((e) => /Button|Edit|TabItem/.test(e.role) && e.depth > 1 && e.width && (e.x + e.width > me.x + me.width + 1 || e.x < me.x)).map((e) => e.name);
           same([width, outside], [width, []]);
         }
+      },
+    },
+
+    table: {
+      async "the downloads are in a table that can be sorted and filtered"() {
+        await download(web.url("beta.zip", { size: 300_000 }));
+        await inState("beta.zip", "done");
+        await download(web.url("alpha.mp4", { size: 200_000 }));
+        await inState("alpha.mp4", "done");
+        await download(web.url("long.iso", { size: 40 * MB, rate: 60_000 }));
+        await rowSays("long.iso", /, 40\.0 MB, \d+ %, .+\/s, .+, Downloading$/);
+        const rows = async () => (await w.read()).filter((e) => e.role === "ListItem" && /^(alpha|beta|long)\./.test(e.name)).map((e) => e.name.split(",")[0]);
+        const order = (want) => until(`the order ${want}`, async () => JSON.stringify(await rows()) === JSON.stringify(want));
+        const title = (text) => w.click(new RegExp(`^${text}(, (a|de)scending)?$`));
+        await title("Name");
+        await order(["alpha.mp4", "beta.zip", "long.iso"]);
+        await title("Name");
+        await order(["long.iso", "beta.zip", "alpha.mp4"]);
+        await title("Size");
+        await title("Size");
+        await until("the order to be kept", () => JSON.parse(readFileSync(prefsFile)).sort);
+        await picture("table");
+        await w.click("Completed 2", { role: "RadioButton" });
+        await until("only the completed ones", async () => (await rows()).length === 2);
+        await w.click("All", { role: "RadioButton" });
+        await fill("Search the downloads", "alph");
+        await order(["alpha.mp4"]);
+        await w.key("a", { ctrl: true });
+        await w.key("Delete");
+        await until("all of them", async () => (await rows()).length === 3);
+      },
+      async "columns can be added, and the list is one click away"() {
+        await w.click("Columns", { role: "Button" });
+        await w.click("Folder", { role: "MenuItem" });
+        await until("the column", () => JSON.parse(readFileSync(prefsFile)).columns.some((c) => c.column === "folder"));
+        await w.key("Escape");
+        await w.click("Show as list", { role: "Button" });
+        await w.click("Show as table", { role: "Button" });
+        await w.wait("Show as list", "Button");
+      },
+      async "a double click opens the window of a download"() {
+        await w.click(/^long\.iso, /, { role: "ListItem", times: 2 });
+        const pid = await windowPid();
+        const mine = async () => (await windows(help, pid)).find((x) => /^\d+ % long\.iso$/.test(x.title));
+        const v = over(help, (await until("the window of the download", mine)).id);
+        await v.wait(/^Downloaded: .+ of 40\.0 MB/);
+        for (const [tab, what] of [["Connections", /^Connection 1, /], ["Speed", /^Highest: /], ["Server", "Encryption: None, HTTP"], ["History", /^Started/], ["Limits", undefined], ["Overview", /^Resumable: Yes/]]) {
+          await v.click(tab, { role: "TabItem" });
+          if (what) await v.wait(what);
+          await picture(`one-${tab.toLowerCase()}`, v);
+        }
+        await pick("When completed", "Open the file", v);
+        await until("the wish", () => job("long.iso").then === "open");
+        await pick("When completed", "Do nothing", v);
+        await until("no wish", () => (job("long.iso").then ?? "nothing") === "nothing");
+        await v.click("Limits", { role: "TabItem" });
+        await v.click("512 KB/s");
+        await until("the limit", () => job("long.iso").rate_limit === MB / 2);
+        await v.click("Pause", { role: "Button" });
+        await inState("long.iso", "paused");
+        await v.click("Hide details", { role: "Button" });
+        await v.wait("Show details", "Button");
+        await v.close();
+        await until("it to close", async () => !(await mine()));
+      },
+      async "queues and the schedule"() {
+        await go("Queues");
+        await w.click("New queue", { role: "Button" });
+        await fill("Name of the queue", "Night");
+        await w.key("Enter");
+        await until("the queue", () => setting("queues").some((q) => q.name === "Night"));
+        await picture("queues");
+        await go("Downloads");
+        await w.click(/^long\.iso, /, { role: "ListItem", right: true });
+        await sleep(500);
+        await w.click("Move to queue", { role: "MenuItem" });
+        await w.click("Night", { role: "MenuItem" });
+        const night = setting("queues").find((q) => q.name === "Night").id;
+        await until("the queue of the download", () => job("long.iso").queue === night);
+        await go("Schedule");
+        await w.click("Run a queue", { role: "Button" });
+        await pick("Queue", "Night");
+        await until("the rule", () => JSON.stringify(setting("schedule")[0]?.does) === JSON.stringify({ run: night }));
+        await picture("schedule");
+        await w.click("Remove rule", { role: "Button" });
+        await until("no rule", () => !setting("schedule").length);
+        await go("Statistics");
+        await w.wait("Files: 2");
+        await picture("statistics");
+        await go("Downloads");
+      },
+      async "the links on a page"() {
+        web.html.set("coast.html", `<!doctype html><title>Coast</title><a href="map.zip">Map of the coast</a> <a href="/tides.pdf">Tides</a> <a href="photo.jpg?size=5000"><img src="photo-small.jpg"></a> <a href="about">About</a>`);
+        await take(web.url("coast.html"), () => w.click(/^List the links on this page/));
+        await w.wait("map.zip", "CheckBox");
+        check(!(await w.find("about", "CheckBox")), "pages are shown with the files");
+        await fill("Filter", "map");
+        await until("one link", async () => !(await w.find("tides.pdf", "CheckBox")));
+        await w.click("Select all", { role: "CheckBox" });
+        await picture("links");
+        await w.click("Download 1 file");
+        await inState("map.zip", "done");
+        check(has("map.zip"), "the file is wrong");
+      },
+      async "numbered links"() {
+        const link = web.url("part-NN.bin", { size: 3000 }).replace("NN", "[08-10]");
+        const offered = await give(link);
+        check(/^Download 3 files/.test(offered[0]), offered[0]);
+        await w.key("Enter");
+        await w.wait("3 links", "Window");
+        await w.click("Download 3 files");
+        for (const n of ["08", "09", "10"]) await inState(`part-${n}.bin`, "done");
+        check(has("part-09.bin", 3000), "the file is wrong");
+      },
+      async "a proxy and a rule for a site"() {
+        await go("Settings");
+        await w.click("Network", { role: "TabItem" });
+        await pick("Proxy", "HTTP proxy");
+        await fill("Proxy address", "http://127.0.0.1:9/");
+        await w.click("Save", { role: "Button" });
+        await until("the proxy", () => setting("proxy") === "http" && setting("proxy_address") === "127.0.0.1:9");
+        await pick("Proxy", "No proxy");
+        await until("no proxy", () => setting("proxy") === "none");
+        await w.click("Add site");
+        await fill("Site", "http://127.0.0.1/files");
+        await pick("Queue", "Night");
+        await w.scroll("Site", 20);
+        await w.click("Save", { role: "Button" });
+        await until("the rule", () => setting("sites")[0]?.site === "127.0.0.1" && setting("sites")[0].queue > 0);
+        await picture("sites");
+        await go("Downloads");
+        await download(web.url("by-rule.zip"));
+        await until("the queue of the rule", () => job("by-rule.zip")?.queue === setting("sites")[0].queue);
+        await go("Settings");
+        await w.click("Remove site", { role: "Button" });
+        await until("no rule", () => !setting("sites").length);
+        await go("Downloads");
       },
     },
 
@@ -918,9 +1061,13 @@ async function run(group) {
         await inState("Tide tables", "done");
         check(tables.same(join(place.files, "Tide tables"), "Part 01.bin"), "the file is wrong");
         same(await start(place, tables.file).ended, 0);
-        await attach();
-        await w.wait(/^Info hash: /);
+        const known = await opened("Tide tables");
+        await known.wait(/^Info hash: /);
+        await known.close();
+        await closed("Tide tables");
         same(place.list().length, 2);
+        same(await start(place).ended, 0);
+        await attach();
       },
       async "the settings for sharing"() {
         await go("Settings");

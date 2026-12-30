@@ -29,6 +29,10 @@ pub(crate) fn asked() -> Option<IpAddr> {
     ASKED.get()
 }
 
+pub(crate) fn reached(address: IpAddr) {
+    ASKED.set(Some(address));
+}
+
 /// The request went through a proxy, so that the address of the server is not known.
 pub(crate) fn hidden() {
     ASKED.set(None);

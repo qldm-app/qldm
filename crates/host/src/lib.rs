@@ -15,7 +15,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use qldm_ipc::video::{Found, Known, Page, Wish};
-use qldm_ipc::{Address, Category, Client, Destination, Download, Error, NewDownload, Reply, Request, State, Which};
+use qldm_ipc::{
+    Address, Category, Client, Destination, Download, Error, Link, NewDownload, Reply, Request, State, Which,
+};
 use serde::{Deserialize, Serialize};
 
 pub const HOST_NAME: &str = "qldm.host";
@@ -30,7 +32,7 @@ pub fn chromium_ids() -> impl Iterator<Item = &'static str> {
 }
 
 const PROGRAM: &str = concat!("qldm-host ", env!("CARGO_PKG_VERSION"));
-const LONGEST: usize = 256 * 1024;
+const LONGEST: usize = 1024 * 1024;
 /// Browsers reject messages above 1 MB.
 const LONGEST_ANSWER: usize = 1024 * 1024;
 const MOST_ENTRIES: usize = 200;
@@ -51,6 +53,11 @@ enum Message {
     Hello,
     Add(Box<Offer>),
     Video(Box<Offer>),
+    /// The links on a page
+    Links {
+        page: Box<Offer>,
+        links: Vec<Link>,
+    },
     Look(Box<Offer>),
     Take {
         page: Box<Offer>,
@@ -96,6 +103,7 @@ impl Offer {
             cookie: text(self.cookie),
             known: self.known,
             entries: Vec::new(),
+            links: Vec::new(),
         }
     }
 }
@@ -205,6 +213,14 @@ fn handle(message: Message) -> Result<Answer, Error> {
             qldm_ipc::started(PROGRAM)?.call(Request::Remember(offer.page()))?;
             let folder = qldm_ipc::data_dir()?;
             qldm_ipc::start_beside("qldm-desktop", &["--video", &url], &folder)?;
+            Ok(yes)
+        }
+        Message::Links { page, links } => {
+            let url = page.url.clone();
+            let page = Page { links, ..page.page() };
+            qldm_ipc::started(PROGRAM)?.call(Request::Remember(page))?;
+            let folder = qldm_ipc::data_dir()?;
+            qldm_ipc::start_beside("qldm-desktop", &["--links", &url], &folder)?;
             Ok(yes)
         }
         Message::Look(offer) if offer.prepare && qldm_ipc::running(PROGRAM)?.is_none() => Ok(Answer::default()),

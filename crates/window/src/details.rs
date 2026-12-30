@@ -167,7 +167,7 @@ impl Details {
     }
 }
 
-fn pairs(rows: Vec<(&'static str, String)>, l: &Look) -> impl IntoElement + use<> {
+pub fn pairs(rows: Vec<(&'static str, String)>, l: &Look) -> impl IntoElement + use<> {
     let dim = l.dim;
     div()
         .flex()
@@ -369,7 +369,7 @@ fn part(name: impl Into<SharedString>, rows: impl IntoIterator<Item = AnyElement
         .children(rows)
 }
 
-fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
+pub fn swarm(d: &Download, swarm: &Swarm, l: &Look) -> AnyElement {
     let dim = l.dim;
     let known = |count: fn(&Tracker) -> Option<u32>| swarm.trackers.iter().filter_map(count).max();
     // Trackers usually list the same peers, so the largest count is the best estimate.
@@ -473,7 +473,7 @@ fn is_seeding(t: &qldm_ipc::torrent::Torrent) -> bool {
     matches!(t.sharing, Some(Sharing::UntilEnough | Sharing::UntilStopped))
 }
 
-fn history(events: &[qldm_ipc::Event], l: &Look) -> AnyElement {
+pub fn history(events: &[qldm_ipc::Event], l: &Look) -> AnyElement {
     let words = |what: Happened| match what {
         Happened::Added => t!("Added"),
         Happened::Started => t!("Started"),

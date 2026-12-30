@@ -2,6 +2,7 @@
 
 use gpui::{Bounds, Hsla, IntoElement, Pixels, Styled, Window, canvas, fill, point, px, size};
 use qldm_ipc::{Download, Piece};
+use qldm_language::is_rtl;
 
 use crate::text;
 
@@ -81,10 +82,15 @@ fn draw(
                 }],
             };
             let free = width - 2.0 * (parts.len() as f32 - 1.0);
-            let mut x = bounds.left();
+            let mut x = px(0.);
             for part in parts {
                 let wide = px(free * part.weight);
-                let area = Bounds::new(point(x, bounds.top()), size(wide, bounds.size.height));
+                let left = if is_rtl() {
+                    bounds.right() - x - wide
+                } else {
+                    bounds.left() + x
+                };
+                let area = Bounds::new(point(left, bounds.top()), size(wide, bounds.size.height));
                 paint_part(part, area, colours, window);
                 x += wide + px(2.);
             }
@@ -101,10 +107,12 @@ fn paint_part(part: Part, area: Bounds<Pixels>, (colour, track, ink): (Hsla, Hsl
         return;
     }
     let long = (area.size.width * part.done).max(px(if part.active { 4. } else { 1. }));
-    window.paint_quad(fill(Bounds::new(area.origin, size(long, area.size.height)), colour).corner_radii(round));
+    let left = if is_rtl() { area.right() - long } else { area.left() };
+    let done = Bounds::new(point(left, area.top()), size(long, area.size.height));
+    window.paint_quad(fill(done, colour).corner_radii(round));
     if part.active {
         let edge = Bounds::new(
-            point(area.left() + long - px(4.), area.top()),
+            point(if is_rtl() { left } else { left + long - px(4.) }, area.top()),
             size(px(4.), area.size.height),
         );
         window.paint_quad(fill(edge, ink).corner_radii(px(2.)));
@@ -163,6 +171,8 @@ mod tests {
             done,
             active,
             speed: 0,
+            server: None,
+            waiting: false,
         }
     }
 

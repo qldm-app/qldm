@@ -42,7 +42,7 @@ impl Installed {
 
     fn ready(test: &str, settings: Value) -> Installed {
         let i = Installed::new(test);
-        let missing = i.ask(json!({"type": "add", "url": "ftp://x/"}));
+        let missing = i.ask(json!({"type": "add", "url": "sftp://x/"}));
         assert_eq!(missing["ok"], false, "{missing}");
         let mut all = json!({"download_dir": *i.dir, "categories": [], "retries": 0, "ask": "never"});
         all.as_object_mut()

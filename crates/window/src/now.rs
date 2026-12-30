@@ -10,6 +10,7 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollableElement;
 use qldm_ipc::{Decision, Destination, Download, Request, video::Step};
+use qldm_system::prefs::View;
 
 use crate::acts::{Act, can_pause, doing, page_of};
 use crate::current::Current;
@@ -21,6 +22,7 @@ use crate::stack::{Seen, Stack};
 use crate::state::{Group, Live, REST};
 use crate::store::{Measured, Store};
 use crate::strip::{bar, strip};
+use crate::table::Table;
 use crate::text::{self, Kind, Remedy};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,30 +64,49 @@ pub struct NowPage {
     current: Entity<Current>,
     head: Entity<Head>,
     list: Entity<List>,
+    table: Entity<Table>,
 }
 
 impl NowPage {
-    pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         NowPage {
             current: cx.new(|cx| Current::new(store.clone(), px(250.), cx)),
             head: cx.new(|cx| Head::new(store.clone(), cx)),
             list: cx.new(|cx| List::new(store.clone(), cx)),
+            table: cx.new(|cx| Table::new(store.clone(), window, cx)),
             store,
         }
     }
 
     pub fn focus(&self, cx: &App) -> FocusHandle {
-        self.list.read(cx).focus.clone()
+        match self.store.read(cx).prefs.view {
+            View::List => self.list.read(cx).focus.clone(),
+            View::Table => self.table.read(cx).focus.clone(),
+        }
     }
 }
 
 impl Render for NowPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let high = f32::from(window.viewport_size().height);
-        let high = match self.store.read(cx).prefs.compact {
-            true => (high * 0.2).clamp(108., 156.),
-            false => (high * 0.27).clamp(132., 214.),
+        let prefs = &self.store.read(cx).prefs;
+        let high = match (prefs.view, prefs.compact) {
+            (View::Table, _) => 104.,
+            (View::List, true) => (high * 0.2).clamp(108., 156.),
+            (View::List, false) => (high * 0.27).clamp(132., 214.),
         };
+        let list = match prefs.view {
+            View::Table => still(&self.table, window),
+            View::List => still(&self.list, window),
+        };
+        let as_table = (prefs.view == View::List).then(|| {
+            let store = self.store.clone();
+            let button = Button::icon_only("as-table", "table", t!("Show as table"));
+            let button = button
+                .height(30.)
+                .on_click(move |_, _, cx| store.update(cx, |s, cx| s.prefer(|p| p.view = View::Table, cx)));
+            div().absolute().end(px(14.)).top(px(12.)).child(button)
+        });
         div()
             .flex()
             .flex_col()
@@ -97,9 +118,10 @@ impl Render for NowPage {
                     .h(px(high))
                     .w_full()
                     .child(still(&self.current, window))
-                    .child(self.head.clone()),
+                    .child(self.head.clone())
+                    .children(as_table),
             )
-            .child(div().flex_1().min_h_0().w_full().child(still(&self.list, window)))
+            .child(div().flex_1().min_h_0().w_full().child(list))
     }
 }
 
@@ -134,7 +156,7 @@ impl Render for Head {
             .values()
             .filter(|d| d.state == qldm_ipc::State::Running)
             .count();
-        let (top, big, small) = match store.prefs.compact {
+        let (top, big, small) = match store.prefs.compact || store.prefs.view == View::Table {
             true => (18., 48., 20.),
             false => (24., 68., 25.),
         };

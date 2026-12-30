@@ -623,7 +623,7 @@ pub fn entry(name: impl Into<SharedString>, picture: Option<&str>, cx: &App) -> 
 }
 
 #[derive(IntoElement)]
-struct Opener {
+pub struct Opener {
     body: Stateful<Div>,
     open: bool,
 }
@@ -699,7 +699,32 @@ pub fn pick(
         .into_any_element()
 }
 
-fn choices_menu(
+/// An icon button that opens a menu
+pub fn menu_button(id: &'static str, picture: &'static str, name: &'static str, cx: &App) -> Opener {
+    let l = look(cx).clone();
+    let body = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .row()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(30.))
+        .rounded(l.capsule(9.))
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .focusable()
+        .tab_index(0)
+        .cursor_pointer()
+        .hover(|s| s.bg(l.up2))
+        .focus_visible(|s| s.border_color(l.ink))
+        .tooltip(move |w, cx| Tooltip::new(name).build(w, cx))
+        .child(icon(picture, 16., l.dim));
+    Opener { body, open: false }
+}
+
+pub fn choices_menu(
     choices: Vec<(SharedString, bool)>,
     choose: Choose,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {

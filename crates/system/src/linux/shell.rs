@@ -198,16 +198,21 @@ pub fn wait_for_end(pid: u32, patience: Duration) {
     }
 }
 
-pub fn sound() {
-    std::thread::spawn(|| {
+/// Plays a WAV file, or the sound of the system.
+pub fn play(file: Option<&Path>) {
+    let own = file.map(Path::to_path_buf);
+    std::thread::spawn(move || {
         let quiet = |command: &mut Command| {
             let command = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
             command.status().is_ok_and(|s| s.success())
         };
-        let file = "/usr/share/sounds/freedesktop/stereo/complete.oga";
-        let _ = quiet(Command::new("canberra-gtk-play").args(["-i", "complete"]))
-            || quiet(Command::new("pw-play").arg(file))
-            || quiet(Command::new("paplay").arg(file));
+        let played = |file: &Path| {
+            let mut players = ["pw-play", "paplay", "aplay"].into_iter();
+            players.any(|player| quiet(Command::new(player).arg(file)))
+        };
+        let _ = own.is_some_and(|file| played(&file))
+            || quiet(Command::new("canberra-gtk-play").args(["-i", "complete"]))
+            || played(Path::new("/usr/share/sounds/freedesktop/stereo/complete.oga"));
     });
 }
 

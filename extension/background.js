@@ -287,6 +287,8 @@ chrome.webRequest.onBeforeRequest.addListener(
 const install = () =>
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "download", title: t("Download with {name}", { name: NAME }), contexts: ["link", "image", "video", "audio"] });
+    chrome.contextMenus.create({ id: "selected", title: t("List the selected links with {name}", { name: NAME }), contexts: ["selection"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
+    chrome.contextMenus.create({ id: "links", title: t("List the links on this page with {name}", { name: NAME }), contexts: ["page", "frame"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
     chrome.contextMenus.create({ id: "page", title: t("Find videos on this page with {name}", { name: NAME }), contexts: ["page", "frame", "video"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   });
 const begin = async () => {
@@ -334,6 +336,7 @@ async function storeOf(tab) {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   remember("save", []);
+  if (info.menuItemId === "links" || info.menuItemId === "selected") return badge((await showLinks(tab, info.menuItemId === "selected")).ok);
   if (info.menuItemId === "page") return badge((await showVideo(info.pageUrl, tab)).ok);
   const url = info.linkUrl || info.srcUrl || "";
   if (/^blob:/i.test(url) && info.pageUrl) return badge((await showVideo(info.pageUrl, tab)).ok);
@@ -353,6 +356,38 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   log(item, reply.ok, reply.unreachable ? t("{name} is not available", { name: NAME }) : reply.error);
   if (!reply.ok && !item.incognito) chrome.downloads.download({ url }).catch(() => {});
 });
+
+// Runs in the page. Returns the links, or only those in the selection.
+function linksHere(selected) {
+  const selection = getSelection();
+  const wanted = (element) => !selected || selection.containsNode(element, true);
+  const words = (text) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const links = [...document.querySelectorAll("a[href], area[href]")].filter(wanted).map((a) => [a.href, words(a.innerText || a.title || a.getAttribute("aria-label") || a.alt)]);
+  const media = [...document.querySelectorAll("img, video, audio, source[src]")].filter(wanted).map((m) => [m.currentSrc || m.src, words(m.alt || m.title)]);
+  return [...links, ...media];
+}
+
+// The host accepts messages of up to 1 MB.
+const LONGEST_LIST = 900_000;
+
+async function showLinks(tab, selected = false) {
+  const url = bare(tab?.url ?? "");
+  if (!/^https?:/i.test(url)) return { ok: false, error: "unsupported address" };
+  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: linksHere, args: [selected] }).catch(() => []);
+  const links = new Map();
+  let long = 0;
+  for (const [address, text] of frames.flatMap((f) => f.result ?? [])) {
+    if (!/^(https?|ftp|magnet):/i.test(address ?? "") || address.length > 4000) continue;
+    const link = /^magnet:/i.test(address) ? address : bare(address);
+    if (links.get(link)) continue;
+    long += (link.length + text.length) * 2 + 24;
+    if (long > LONGEST_LIST) break;
+    links.set(link, text);
+  }
+  if (!links.size) return { ok: false, error: "no links" };
+  const page = { url, title: tab.title, cookie: await cookies(url, await storeOf(tab)), userAgent: navigator.userAgent };
+  return ask({ type: "links", page, links: [...links].map(([url, text]) => ({ url, text })) });
+}
 
 const STREAM = /^(application|audio)\/(vnd\.apple\.mpegurl|x-mpegurl|mpegurl|dash\+xml)/i;
 const MOST_FOUND = 8;
@@ -578,9 +613,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.video && sender.url?.startsWith(chrome.runtime.getURL(""))) {
-    const { tab, look, take } = message.video;
+    const { tab, look, take, links } = message.video;
     if (isLeftOut(tab.url)) reply(null);
     else if (look) showVideo(tab.url, tab).then(reply);
+    else if (links) showLinks(tab).then(reply);
     else if (take) takeFound(tab, take).then(reply);
     else foundBefore.then(() => reply(found.get(tab.id) ?? []));
     return true;

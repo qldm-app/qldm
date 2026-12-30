@@ -39,6 +39,7 @@ pub struct Status {
     pub resumable: bool,
     pub segments: Vec<Segment>,
     pub server: Server,
+    pub mirrors: Vec<Mirror>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +94,39 @@ fn segments_of(b: &Book) -> Vec<Segment> {
     out
 }
 
+/// Another address of the same file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mirror {
+    pub url: String,
+    pub standing: Standing,
+    /// Active connections
+    pub connections: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Standing {
+    #[default]
+    New,
+    Checking,
+    /// The file is the same.
+    Good,
+    Bad(String),
+}
+
+/// A mirror while the download runs.
+struct Twin {
+    url: String,
+    standing: Standing,
+    /// The address after redirects
+    location: String,
+    identity: Identity,
+    /// The server accepts no more connections.
+    is_full: bool,
+}
+
+/// The server of the main address
+const MAIN: usize = 0;
+
 struct Book {
     phase: Phase,
     finished: Option<std::time::SystemTime>,
@@ -113,6 +147,11 @@ struct Book {
     busy: Vec<bool>,
     paces: Vec<Option<Pace>>,
     servers: Vec<Option<IpAddr>>,
+    /// The source of each segment: the main address, or the number of the mirror plus one
+    sources: Vec<usize>,
+    twins: Vec<Twin>,
+    /// The main address does not answer. The mirrors are used until then.
+    main_rests: Option<Instant>,
     server: Server,
     /// Time until the server answers a request.
     setup: Duration,
@@ -169,7 +208,10 @@ impl Shared {
             global: Default::default(),
             hosts: Default::default(),
             limit: crate::Limit::new(0),
-            book: Mutex::new(Book::new(req.url.clone())),
+            book: Mutex::new(Book {
+                twins: req.mirrors.iter().map(|m| Twin::new(m)).collect(),
+                ..Book::new(req.url.clone())
+            }),
             sent: Mutex::new(Arc::new(req.clone())),
             stale: AtomicBool::new(false),
             req,
@@ -240,6 +282,15 @@ impl Shared {
 
     fn sent(&self) -> Arc<Request> {
         self.sent.lock().unwrap().clone()
+    }
+
+    /// Mirrors get no cookies or credentials.
+    fn for_mirror(&self, url: &str) -> Arc<Request> {
+        Arc::new(Request {
+            url: url.to_owned(),
+            user_agent: self.req.user_agent.clone(),
+            ..Request::default()
+        })
     }
 
     fn hosts(&self) -> &Hosts {
@@ -340,6 +391,7 @@ impl Download {
             b.busy = vec![false; saved.pieces.len()];
             b.paces = vec![None; saved.pieces.len()];
             b.servers = vec![None; saved.pieces.len()];
+            b.sources = vec![MAIN; saved.pieces.len()];
             b.pieces = saved.pieces;
         }
         Ok(d)
@@ -416,6 +468,25 @@ impl Download {
             resumable: b.ranges && b.total.is_some(),
             segments: segments_of(&b),
             server: b.server.clone(),
+            mirrors: b.mirrors(),
+        }
+    }
+
+    /// Replaces the mirrors. Known ones keep their state.
+    pub fn set_mirrors(&self, urls: &[String]) {
+        let mut b = self.shared.book.lock().unwrap();
+        for twin in &mut b.twins {
+            // The positions must not change while the download runs.
+            if !urls.contains(&twin.url) {
+                twin.standing = Standing::Bad(REMOVED.into());
+            }
+        }
+        for url in urls {
+            match b.twins.iter_mut().find(|t| t.url == *url) {
+                Some(twin) if matches!(twin.standing, Standing::Bad(_)) => twin.standing = Standing::New,
+                Some(_) => {}
+                None => b.twins.push(Twin::new(url)),
+            }
         }
     }
 
@@ -479,7 +550,62 @@ impl Download {
     }
 }
 
+const REMOVED: &str = "removed";
+
+impl Twin {
+    fn new(url: &str) -> Twin {
+        Twin {
+            url: url.to_owned(),
+            standing: Standing::New,
+            location: url.to_owned(),
+            identity: Identity::default(),
+            is_full: false,
+        }
+    }
+}
+
 impl Book {
+    fn mirrors(&self) -> Vec<Mirror> {
+        let shown = self.twins.iter().enumerate();
+        let shown = shown.filter(|(_, t)| t.standing != Standing::Bad(REMOVED.into()));
+        shown
+            .map(|(i, t)| Mirror {
+                url: t.url.clone(),
+                standing: t.standing.clone(),
+                connections: self.load(i + 1),
+            })
+            .collect()
+    }
+
+    fn load(&self, source: usize) -> usize {
+        let pieces = self.busy.iter().zip(&self.sources);
+        pieces.filter(|(busy, s)| **busy && **s == source).count()
+    }
+
+    /// The source with the fewest connections. `now` is kept unless another one has clearly fewer.
+    fn pick(&self, now: usize) -> usize {
+        let is_main_good = self.main_rests.is_none_or(|until| until <= Instant::now());
+        let twins = self.twins.iter().enumerate();
+        let good = twins.filter(|(_, t)| t.standing == Standing::Good && !t.is_full);
+        let mut all: Vec<usize> = good.map(|(i, _)| i + 1).collect();
+        if is_main_good || all.is_empty() {
+            all.insert(0, MAIN);
+        }
+        let best = all.iter().copied().min_by_key(|s| self.load(*s)).unwrap_or(MAIN);
+        match all.contains(&now) && self.load(now) <= self.load(best) + 1 {
+            true => now,
+            false => best,
+        }
+    }
+
+    /// The address and the identity of a source
+    fn route(&self, source: usize) -> (String, Identity) {
+        match source.checked_sub(1).and_then(|i| self.twins.get(i)) {
+            Some(twin) => (twin.location.clone(), twin.identity.clone()),
+            None => (self.location.clone().unwrap_or_default(), self.identity.clone()),
+        }
+    }
+
     fn new(url: String) -> Book {
         Book {
             phase: Phase::Starting,
@@ -498,6 +624,9 @@ impl Book {
             busy: Vec::new(),
             paces: Vec::new(),
             servers: Vec::new(),
+            sources: Vec::new(),
+            twins: Vec::new(),
+            main_rests: None,
             server: Server::default(),
             setup: Duration::from_millis(100),
             tails: Vec::new(),
@@ -759,6 +888,10 @@ fn probe_with_fallback(
     };
     let mut others: std::collections::VecDeque<String> =
         fallback.into_iter().chain(location).filter(|u| *u != address).collect();
+    if req.locate.is_none() {
+        let b = shared.book.lock().unwrap();
+        others.extend(b.twins.iter().map(|t| t.url.clone()));
+    }
     let mut retried_403 = false;
     loop {
         let Some(mut slot) = shared
@@ -1028,6 +1161,21 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
         b.busy = vec![false; pieces.len()];
         b.paces = vec![None; pieces.len()];
         b.servers = vec![None; pieces.len()];
+        b.sources = vec![MAIN; pieces.len()];
+        b.main_rests = None;
+        for twin in &mut b.twins {
+            if matches!(twin.standing, Standing::Checking | Standing::Good) {
+                twin.standing = Standing::New;
+            }
+        }
+        if req.locate.is_none() && b.twins.is_empty() {
+            let found = std::mem::take(&mut probe.duplicates);
+            b.twins = found
+                .iter()
+                .filter(|u| **u != probe.url)
+                .map(|u| Twin::new(u))
+                .collect();
+        }
         b.server = probe.server.clone();
         if fresh {
             b.tails.clear();
@@ -1201,7 +1349,7 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
             for _ in 0..grown.max(yielded.min(1)) {
                 let host = {
                     let b = shared.book.lock().unwrap();
-                    net::host_of(b.location.as_deref().unwrap_or_default())
+                    net::host_of(&b.route(b.pick(MAIN)).0)
                 };
                 // Must not run while the state is locked.
                 let Some(slot) = shared.hosts().try_take(&host, shared.owner) else {
@@ -1218,6 +1366,9 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
                 let (sh, file, agent) = (shared.clone(), Arc::downgrade(&file), agent.clone());
                 handles.push(thread::spawn(move || work(&sh, run, &file, &agent, None, Some(slot))));
             }
+        }
+        if !finished && !stopped() && !halted {
+            check_mirrors(shared, run, agent);
         }
         if saved_at.elapsed() >= save_every {
             let began = Instant::now();
@@ -1529,13 +1680,103 @@ fn give_up_for_others(shared: &Shared, run: u64) -> bool {
     true
 }
 
+/// Leaves a mirror that fails, or the main address if there is a mirror. Returns false if there is no other source.
+fn give_up_source(shared: &Shared, run: u64, source: usize, why: &Fail) -> bool {
+    let Some(mut b) = shared.book_of(run) else { return false };
+    let Some(i) = source.checked_sub(1) else {
+        let may_rest = matches!(why, Fail::Refused(_) | Fail::Again(_) | Fail::Busy(..));
+        let is_good = b.twins.iter().any(|t| t.standing == Standing::Good);
+        if may_rest && is_good {
+            b.main_rests = Some(Instant::now() + MAIN_RESTS);
+        }
+        return may_rest && is_good;
+    };
+    let others = b.load(source) > 1;
+    let twin = &mut b.twins[i];
+    match why {
+        Fail::Busy(..) | Fail::Refused(403) if others => twin.is_full = true,
+        why => twin.standing = Standing::Bad(why.to_string()),
+    }
+    true
+}
+
+const MAIN_RESTS: Duration = Duration::from_secs(30);
+/// Smaller files are complete before a mirror is checked.
+const WORTH_MIRRORS: u64 = 4 << 20;
+const SAMPLE: u64 = 16 * 1024;
+
+/// Compares new mirrors with the main address, one thread for each.
+fn check_mirrors(shared: &Arc<Shared>, run: u64, agent: &ureq::Agent) {
+    let Some(mut b) = shared.book_of(run) else { return };
+    let Some(total) = b.total.filter(|t| *t >= WORTH_MIRRORS) else {
+        return;
+    };
+    for i in 0..b.twins.len() {
+        if b.twins[i].standing != Standing::New {
+            continue;
+        }
+        b.twins[i].standing = Standing::Checking;
+        let (shared, agent, url) = (shared.clone(), agent.clone(), b.twins[i].url.clone());
+        let main = b.route(MAIN);
+        thread::spawn(move || {
+            let compared = compare(&shared, &agent, &url, main, total);
+            let Some(mut b) = shared.book_of(run) else { return };
+            let Some(twin) = b.twins.get_mut(i).filter(|t| t.standing == Standing::Checking) else {
+                return;
+            };
+            match compared {
+                Ok((location, identity)) => {
+                    (twin.location, twin.identity) = (location, identity);
+                    (twin.standing, twin.is_full) = (Standing::Good, false);
+                }
+                Err(why) => twin.standing = Standing::Bad(why),
+            }
+        });
+    }
+}
+
+/// Checks the size and samples of a mirror.
+fn compare(
+    shared: &Shared,
+    agent: &ureq::Agent,
+    url: &str,
+    (main, known): (String, Identity),
+    total: u64,
+) -> Result<(String, Identity), String> {
+    let req = shared.for_mirror(url);
+    let found = net::probe(agent, url, &req).map_err(|e| e.to_string())?;
+    if found.identity.total != Some(total) {
+        return Err("the file has another size".into());
+    }
+    if !found.ranges {
+        return Err("the server does not support partial downloads".into());
+    }
+    if found.url == main {
+        return Err("same address as the download".into());
+    }
+    drop(found.body);
+    let sent = shared.sent();
+    for from in [0, (total - SAMPLE) / 2, total - SAMPLE] {
+        let sample = |url: &str, req: &Request, identity: &Identity| {
+            let mut bytes = vec![0; SAMPLE as usize];
+            let mut body = net::fetch(agent, url, req, from, from + SAMPLE, identity).map_err(|e| e.to_string())?;
+            body.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+            Ok::<_, String>(bytes)
+        };
+        if sample(&found.url, &req, &found.identity)? != sample(&main, &sent, &known)? {
+            return Err("the file is different".into());
+        }
+    }
+    Ok((found.url, found.identity))
+}
+
 /// Worker thread: downloads segments over one connection until none are left.
 fn work(
     shared: &Arc<Shared>,
     run: u64,
     file: &Weak<File>,
     agent: &ureq::Agent,
-    initial_claim: Option<(usize, ureq::BodyReader<'static>)>,
+    initial_claim: Option<(usize, net::Body)>,
     mut slot: Option<Slot>,
 ) {
     let stopped = || shared.stopped() || shared.run.load(Ordering::SeqCst) != run;
@@ -1546,6 +1787,7 @@ fn work(
     };
     let mut initial_at: u64 = 0;
     let mut waiting_since: Option<Instant> = None;
+    let mut source = MAIN;
     let mut counted = true;
     'pieces: loop {
         if stopped() {
@@ -1556,7 +1798,7 @@ fn work(
             }
             break;
         }
-        let (ix, url, identity, from, to, overlap) = {
+        let (ix, url, identity, own, from, to, overlap) = {
             let Some(mut b) = shared.book_of(run) else { return };
             if b.fruitless >= MAX_FRUITLESS || b.halt.is_some() {
                 if let Some(ix) = claimed_ix.take() {
@@ -1611,6 +1853,7 @@ fn work(
                                 b.busy.push(true);
                                 b.paces.push(None);
                                 b.servers.push(None);
+                                b.sources.push(source);
                                 i
                             }
                             None => {
@@ -1628,18 +1871,27 @@ fn work(
                     }
                 }
             };
+            // A segment is not counted before its source is chosen.
+            b.sources[ix] = usize::MAX;
+            source = match initial.is_some() {
+                true => MAIN,
+                false => b.pick(source),
+            };
+            b.sources[ix] = source;
+            let (location, identity) = b.route(source);
             let p = b.pieces[ix];
             let beyond = if b.identity.is_named() { 0 } else { TAIL };
             (
                 ix,
-                b.location.clone().unwrap_or_default(),
-                b.identity.clone(),
+                location,
+                identity,
+                source.checked_sub(1).map(|i| shared.for_mirror(&b.twins[i].url)),
                 p.next(),
                 (p.end + beyond).min(b.total.unwrap_or(p.end)),
                 p.done.min(OVERLAP),
             )
         };
-        let sent = shared.sent();
+        let sent = own.unwrap_or_else(|| shared.sent());
         let to = match sent.most_at_once {
             0 => to,
             most => to.min(from - overlap + most.max(2 * OVERLAP)),
@@ -1696,6 +1948,11 @@ fn work(
             });
             match answer {
                 Ok(r) => Some(r),
+                Err(f) if give_up_source(shared, run, source, &f) => {
+                    release();
+                    slot = None;
+                    continue;
+                }
                 Err(f) => {
                     let throttle = matches!(f, Fail::Refused(403) | Fail::Busy(..));
                     let is_full = matches!(f, Fail::Busy(..));
@@ -1841,6 +2098,10 @@ fn work(
         }
         release();
         if cut && !brought {
+            if give_up_source(shared, run, source, &Fail::Again("the connection was lost".into())) {
+                slot = None;
+                continue;
+            }
             let tries = {
                 let Some(mut b) = shared.book_of(run) else { return };
                 b.fruitless += 1;

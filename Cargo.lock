@@ -6743,6 +6743,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "jiff 1.1.1",
+ "qldm-countries",
  "qldm-ipc",
  "qldm-language",
  "qldm-system",

@@ -24,8 +24,10 @@ use crate::look::{self, BAR, CONTROL, Look, RAIL, Type, look};
 use crate::now::NowPage;
 use crate::omni::{Left, Omni, pasted};
 use crate::places;
+use crate::plans::{self, Queues, Schedule};
 use crate::settings::{Section, SettingsPage};
 use crate::side::Side as _;
+use crate::stats::Statistics;
 use crate::store::{Measured, Page, Store};
 use crate::text;
 
@@ -35,6 +37,9 @@ pub struct Frame {
     now: Entity<NowPage>,
     library: Entity<Library>,
     settings: Entity<SettingsPage>,
+    queues: Entity<Queues>,
+    schedule: Entity<Schedule>,
+    statistics: Entity<Statistics>,
     details: Entity<Details>,
     menu: Option<Menu>,
     dialog: Option<(AnyView, Subscription)>,
@@ -110,9 +115,12 @@ impl Frame {
         });
         let frame = Frame {
             omni,
-            now: cx.new(|cx| NowPage::new(store.clone(), cx)),
+            now: cx.new(|cx| NowPage::new(store.clone(), window, cx)),
             library: cx.new(|cx| Library::new(store.clone(), cx)),
             settings: cx.new(|cx| SettingsPage::new(store.clone(), window, cx)),
+            queues: cx.new(|cx| Queues::new(store.clone(), cx)),
+            schedule: cx.new(|cx| Schedule::new(store.clone(), cx)),
+            statistics: cx.new(|cx| Statistics::new(store.clone(), cx)),
             details: cx.new(|cx| Details::new(store.clone(), cx)),
             menu: None,
             dialog: None,
@@ -155,7 +163,7 @@ impl Frame {
         match self.page {
             Page::Now => self.now.read(cx).focus(cx),
             Page::Library => self.library.read(cx).focus.clone(),
-            Page::Settings => self.focus.clone(),
+            _ => self.focus.clone(),
         }
     }
 
@@ -174,7 +182,20 @@ impl Frame {
         let store = self.store.clone();
         let (chosen, offers) = (ids.clone(), groups.clone());
         let ready = std::time::Instant::now() + if changed { NOTICED } else { Default::default() };
-        let view = PopupMenu::build(window, cx, move |mut menu, _, cx| {
+        let to_queue = {
+            let store = self.store.read(cx);
+            let open = |id: &i64| {
+                store
+                    .state
+                    .downloads
+                    .get(id)
+                    .is_some_and(|d| d.state != qldm_ipc::State::Done)
+            };
+            let choices = plans::queue_choices(store, &ids);
+            (choices.len() > 1 && ids.iter().all(open)).then_some(choices)
+        };
+        let assign = plans::assign(&self.store, ids.clone());
+        let view = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             menu = menu.min_w(px(226.));
             for (i, group) in groups.into_iter().enumerate() {
                 if i > 0 {
@@ -192,6 +213,19 @@ impl Frame {
                         window.defer(cx, move |_, cx| store.update(cx, |_, cx| cx.emit(Wish::Menu(at, ids))));
                     }));
                 }
+            }
+            if let Some(choices) = to_queue {
+                let assign = assign.clone();
+                menu = menu
+                    .separator()
+                    .submenu(t!("Move to queue"), window, cx, move |mut menu, _, cx| {
+                        for (queue, name, here) in choices.clone() {
+                            let assign = assign.clone();
+                            let item = entry(name, None, cx).checked(here);
+                            menu = menu.item(item.on_click(move |_, _, cx| assign(queue, cx)));
+                        }
+                        menu
+                    });
             }
             menu
         });
@@ -324,6 +358,9 @@ impl Frame {
             .pb(px(14.))
             .child(button(Page::Now, t!("Downloads"), "download"))
             .child(button(Page::Library, t!("Completed"), "ok"))
+            .child(button(Page::Queues, t!("Queues"), "queue"))
+            .child(button(Page::Schedule, t!("Schedule"), "clock"))
+            .child(button(Page::Statistics, t!("Statistics"), "chart"))
             .child(div().flex_1())
             .child(button(Page::Settings, t!("Settings"), "settings"))
     }
@@ -422,7 +459,7 @@ impl Frame {
     }
 }
 
-fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
+pub fn controls(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     let theirs = !cfg!(windows) && matches!(window.window_decorations(), gpui::Decorations::Server);
     if cfg!(target_os = "macos") || theirs {
         return None;
@@ -568,9 +605,12 @@ impl Render for Frame {
         let page: AnyElement = match self.page {
             Page::Now => self.now.clone().into_any_element(),
             Page::Library => still(&self.library, window),
+            Page::Queues => still(&self.queues, window),
+            Page::Schedule => still(&self.schedule, window),
+            Page::Statistics => still(&self.statistics, window),
             Page::Settings => still(&self.settings, window),
         };
-        let details = self.store.read(cx).details && self.page != Page::Settings;
+        let details = self.store.read(cx).details && matches!(self.page, Page::Now | Page::Library);
         let beside = window.viewport_size().width > px(960.);
         let panel = details.then(|| {
             div()

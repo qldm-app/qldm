@@ -33,6 +33,9 @@ pub enum Page {
     #[default]
     Now,
     Library,
+    Queues,
+    Schedule,
+    Statistics,
     Settings,
 }
 
@@ -520,7 +523,7 @@ impl Store {
     }
 
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
-        if page == Page::Settings {
+        if matches!(page, Page::Settings | Page::Queues | Page::Schedule) {
             self.fetch_settings(cx);
         }
         if page == Page::Library {

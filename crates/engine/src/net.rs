@@ -79,6 +79,7 @@ impl Identity {
     }
 }
 
+pub(crate) type Body = Box<dyn std::io::Read + Send>;
 type Response = ureq::http::Response<ureq::Body>;
 
 pub(crate) struct Probe {
@@ -88,7 +89,9 @@ pub(crate) struct Probe {
     pub identity: Identity,
     pub content_type: Option<String>,
     pub server: Server,
-    pub body: Option<ureq::BodyReader<'static>>,
+    pub body: Option<Body>,
+    /// Other addresses of the file that the server names (RFC 6249)
+    pub duplicates: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -248,6 +251,33 @@ fn failure(resp: &Response) -> Option<Fail> {
     }
 }
 
+/// The addresses in `Link: <https://…>; rel=duplicate; pri=1`, the best ones first.
+fn duplicates(resp: &Response, url: &str) -> Vec<String> {
+    let links = resp.headers().get_all("link").iter().filter_map(|v| v.to_str().ok());
+    let mut all: Vec<(u32, String)> = links.flat_map(|l| duplicates_in(l, url)).collect();
+    all.sort_by_key(|(priority, _)| *priority);
+    all.into_iter().map(|(_, url)| url).take(MOST_DUPLICATES).collect()
+}
+
+const MOST_DUPLICATES: usize = 8;
+
+fn duplicates_in(links: &str, url: &str) -> Vec<(u32, String)> {
+    let base = Url::parse(url).ok();
+    let one = |link: &str| {
+        let (address, about) = link.split_once('>')?;
+        let value = |name: &str| {
+            let mut all = about.split([';', ',']).filter_map(|p| p.trim().split_once('='));
+            let found = all.find(|(n, _)| n.trim().eq_ignore_ascii_case(name))?;
+            Some(found.1.trim().trim_matches('"').to_ascii_lowercase())
+        };
+        let address = base.as_ref()?.join(address.trim()).ok()?;
+        let is_web = matches!(address.scheme(), "http" | "https");
+        let priority = value("pri").and_then(|p| p.parse().ok()).unwrap_or(999_999);
+        (is_web && value("rel").as_deref() == Some("duplicate")).then(|| (priority, address.to_string()))
+    };
+    links.split('<').skip(1).filter_map(one).collect()
+}
+
 pub(crate) fn host_of(url: &str) -> String {
     Url::parse(url)
         .ok()
@@ -257,6 +287,9 @@ pub(crate) fn host_of(url: &str) -> String {
 
 /// Requests the first byte to find out the size, the name and whether ranges are supported.
 pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Probe, Fail> {
+    if crate::ftp::is_ftp(url) {
+        return crate::ftp::probe(url, req);
+    }
     let to = (req.most_at_once > 0).then(|| req.most_at_once - 1);
     let (url, resp) = get(agent, url, req, Some((0, to)), None)?;
     let status = resp.status().as_u16();
@@ -267,6 +300,7 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
         .and_then(|d| crate::names::from_disposition(&d))
         .or_else(|| crate::names::from_url(&url));
     let content_type = header(&resp, "content-type");
+    let duplicates = duplicates(&resp, &url);
     let server = Server {
         host: host_of(&url),
         encrypted: url.starts_with("https:"),
@@ -278,7 +312,7 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
             return Err(Fail::Again("the server sent a partial response without a range".into()));
         };
         let identity = Identity::of(&resp, Some(total));
-        let body = (from == 0).then(|| resp.into_body().into_reader());
+        let body = (from == 0).then(|| -> Body { Box::new(resp.into_body().into_reader()) });
         return Ok(Probe {
             url,
             ranges: true,
@@ -287,6 +321,7 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
             content_type,
             server,
             body,
+            duplicates,
         });
     }
     let total = header(&resp, "content-length").and_then(|v| v.trim().parse().ok());
@@ -298,7 +333,8 @@ pub(crate) fn probe(agent: &ureq::Agent, url: &str, req: &Request) -> Result<Pro
         identity,
         content_type,
         server,
-        body: Some(resp.into_body().into_reader()),
+        body: Some(Box::new(resp.into_body().into_reader())),
+        duplicates,
     })
 }
 
@@ -309,7 +345,10 @@ pub(crate) fn fetch(
     from: u64,
     to: u64,
     expected: &Identity,
-) -> Result<ureq::BodyReader<'static>, Fail> {
+) -> Result<Body, Fail> {
+    if crate::ftp::is_ftp(url) {
+        return crate::ftp::fetch(url, req, from, to, expected);
+    }
     let (_, resp) = get(
         agent,
         url,
@@ -334,7 +373,7 @@ pub(crate) fn fetch(
     if start != from {
         return Err(Fail::Again("the server sent a different range".into()));
     }
-    Ok(resp.into_body().into_reader())
+    Ok(Box::new(resp.into_body().into_reader()))
 }
 
 pub(crate) fn whole(
@@ -447,6 +486,20 @@ mod tests {
         assert_eq!(content_range("bytes 0-0/12345"), Some((0, 0, Some(12345))));
         assert_eq!(content_range("bytes 5-99/*"), Some((5, 99, None)));
         assert_eq!(content_range("bytes */12345"), None);
+    }
+
+    #[test]
+    fn addresses_of_the_same_file() {
+        let header = "<https://a.example/f.iso>; rel=duplicate; pri=2; geo=de, </g.iso>; pri=1; rel=\"duplicate\", \
+                      <https://b.example/f.meta4>; rel=describedby, <ftp://c.example/f>; rel=duplicate";
+        assert_eq!(
+            duplicates_in(header, "https://main.example/x/f.iso"),
+            [
+                (2, "https://a.example/f.iso".to_owned()),
+                (1, "https://main.example/g.iso".to_owned())
+            ]
+        );
+        assert!(duplicates_in("nonsense>, <; rel=duplicate", "https://a.example").is_empty());
     }
 
     #[test]

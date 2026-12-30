@@ -18,6 +18,9 @@ pub struct Page {
     /// Addresses of entries of the playlist whose title, season and episode are wanted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<String>,
+    /// Links that the browser found on the page.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::Link>,
 }
 
 /// Information from the page's video player. Shown until the lookup is complete; never used as a URL.

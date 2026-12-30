@@ -109,6 +109,8 @@ fn read_request(conn: &TcpStream) -> Option<(String, HashMap<String, String>)> {
 #[derive(Clone, Copy, Default)]
 pub struct Serve<'a> {
     pub etag: Option<&'a str>,
+    /// More header lines, each with its end
+    pub headers: &'a str,
     pub rate: usize,
     pub cut_after: Option<usize>,
 }
@@ -124,9 +126,10 @@ pub fn send_file(asked: &Asked, out: &mut TcpStream, body: &[u8], how: Serve<'_>
     });
     let etag = how.etag.map(|e| format!("ETag: {e}\r\n")).unwrap_or_default();
     let head = format!(
-        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{}\r\n{etag}Connection: close\r\n\r\n",
+        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{}\r\n{etag}{}Connection: close\r\n\r\n",
         to + 1 - from,
-        body.len()
+        body.len(),
+        how.headers
     );
     if out.write_all(head.as_bytes()).is_err() {
         return;

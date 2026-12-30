@@ -15,10 +15,14 @@ pub enum Order {
     Tray,
     Add(Vec<String>),
     Video(String),
+    /// The links on a page
+    Links(String),
     Place(i64),
     Details(i64),
     About,
     Finished(Vec<i64>),
+    /// The computer is about to be switched off.
+    Ending,
     Panel(i32, i32),
     Closed,
     Quit,

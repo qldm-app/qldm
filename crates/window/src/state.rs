@@ -25,6 +25,8 @@ pub struct State {
     pub downloads: BTreeMap<i64, Download>,
     pub settings: Settings,
     pub release: Release,
+    /// The computer is about to be switched off.
+    pub ending: Option<qldm_ipc::plan::Ending>,
     pub pieces: HashMap<i64, Vec<Piece>>,
     pub missing: HashSet<i64>,
     colours: HashMap<i64, usize>,
@@ -108,6 +110,7 @@ impl State {
         }
         if let Some(status) = changes.status {
             self.release = *status.release;
+            self.ending = status.ending;
         }
         self.live = Live::Yes;
         self.give_colours();

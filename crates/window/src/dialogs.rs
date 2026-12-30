@@ -7,6 +7,7 @@ use gpui::{AnyView, App, AppContext, Entity, EventEmitter, Render, Subscription,
 use crate::acts::{Act, Wish};
 use crate::connect::Connect;
 use crate::options::{Options, SignIn};
+use crate::plans::Ending;
 use crate::question::{Answered, Question};
 use crate::several::Several;
 use crate::small::Small;
@@ -55,10 +56,14 @@ pub fn open(wish: &Wish, store: Entity<Store>, window: &mut Window, cx: &mut App
         Wish::Several(links) => Some(shown::<Closed, _>(
             cx.new(|cx| Several::new(store, links.clone(), window, cx)),
         )),
+        Wish::Links(page) => Some(shown::<Closed, _>(
+            cx.new(|cx| Several::of_page(store, page.clone(), window, cx)),
+        )),
         Wish::Options(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Options::new(store, link.clone(), window, cx)),
         )),
         Wish::Welcome => Some(shown::<Closed, _>(cx.new(|cx| Welcome::new(store, window, cx)))),
+        Wish::Ending => Some(shown::<Closed, _>(cx.new(|cx| Ending::new(store, window, cx)))),
         Wish::Connect => Some(shown::<Closed, _>(cx.new(|cx| Connect::new(store, window, cx)))),
         Wish::Video(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Video::new(store, link.clone(), window, cx)),

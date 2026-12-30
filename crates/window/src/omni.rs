@@ -23,6 +23,7 @@ enum Does {
     Download(Vec<String>),
     Read(PathBuf),
     LookFor(String),
+    Links(String),
     Options(String),
     Show(i64),
     Ask(Request),
@@ -79,6 +80,18 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
             None => item("download", t!("Download torrent").into(), name, Does::Download(links)),
         }];
     }
+    if let [link] = &links[..]
+        && let Some(many) = text::numbered(link)
+    {
+        let name = |link: Option<&String>| text::shown(&text::name_in(link.map_or("", |l| l)));
+        let (first, last) = (name(many.first()), name(many.last()));
+        return vec![item(
+            "list",
+            n!(many.len(), "Download 1 file", "Download {n} files"),
+            t!("{first} to {last}"),
+            Does::Download(many),
+        )];
+    }
     if let [link] = &links[..] {
         let get = item(
             "download",
@@ -92,6 +105,12 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
             text::host(link),
             Does::LookFor(link.clone()),
         );
+        let grab = item(
+            "link",
+            t!("List the links on this page").into(),
+            text::host(link),
+            Does::Links(link.clone()),
+        );
         let options = item(
             "settings",
             t!("Download with options…").into(),
@@ -99,9 +118,9 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
             Does::Options(link.clone()),
         );
         let mut all = if text::is_video_page(link) {
-            vec![look, get, options]
+            vec![look, get, grab, options]
         } else {
-            vec![get, look, options]
+            vec![get, look, grab, options]
         };
         let known = store.state.downloads.values().find(|d| d.url == *link);
         if let Some(d) = known.filter(|d| d.state != qldm_ipc::State::Done) {
@@ -292,6 +311,7 @@ impl Omni {
         self.store.update(cx, |s, cx| match item.does {
             Does::Download(links) => add(s, links, cx),
             Does::Read(file) => read_torrent(s, file, cx),
+            Does::Links(link) => cx.emit(Wish::Links(link)),
             Does::LookFor(link) => cx.emit(Wish::Video(link)),
             Does::Options(link) => cx.emit(Wish::Options(link)),
             Does::Show(id) => {

@@ -63,6 +63,7 @@ fn an_address_that_runs_out_is_looked_up_again_and_nothing_is_fetched_twice() {
         }
         count.fetch_add(1, SeqCst);
         let how = Serve {
+            headers: "",
             etag: Some("\"v\""),
             rate: 4 * MB,
             cut_after: (link(asked) == 1).then_some(MB),

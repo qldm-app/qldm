@@ -120,6 +120,7 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Traffic { since } => return Ok(Reply::Traffic(queue.traffic(since)?)),
         Request::Stay => queue.stay()?,
         Request::Links(page) => return Ok(Reply::Links(queue.links(page)?)),
+        Request::Mirrors { id, urls } => return Ok(Reply::Mirrors(queue.mirrors(id, urls)?)),
         Request::Pieces { id } => return Ok(Reply::Pieces(queue.pieces(id)?)),
         Request::Pause(which) => queue.pause(&which)?,
         Request::Resume(which) => queue.resume(&which)?,

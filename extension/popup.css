@@ -54,6 +54,7 @@ summary { padding: 5px 0; cursor: pointer; }
 button { font: inherit; font-weight: 600; color: inherit; background: var(--up2); border: 0; border-radius: var(--capsule); min-height: 30px; padding: 4px 12px; cursor: pointer; }
 button:hover { box-shadow: inset 0 0 0 1px var(--edge); }
 #look { width: 100%; min-height: 34px; margin-bottom: 4px; background: var(--key); color: var(--on-key); }
+#links { width: 100%; min-height: 34px; margin-bottom: 4px; }
 #look:hover { box-shadow: none; opacity: .9; }
 #found:not(:empty) { margin: 4px 0; }
 #found li { display: flex; align-items: center; gap: 10px; }

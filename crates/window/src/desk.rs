@@ -1,7 +1,7 @@
 //! Opens, positions and closes the windows.
 
 use qldm_language::t;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -20,12 +20,13 @@ use crate::dialogs;
 use crate::frame::Frame;
 use crate::kit;
 use crate::look::{self, Type, look};
+use crate::one::{HIGH, One, WIDE};
 use crate::panel::Panel;
 use crate::places::{self, Pane, Where};
 use crate::question::{Answered, Question};
 use crate::settings::Section;
 use crate::side::Side as _;
-use crate::store::{Began, Eyes, Page, Store};
+use crate::store::{Began, Eyes, Store};
 use crate::{omni, text};
 
 type LocalBoxFuture<T> = std::pin::Pin<Box<dyn Future<Output = T>>>;
@@ -67,6 +68,10 @@ pub struct Desk {
     capsule: Option<(AnyWindowHandle, Entity<Capsule>)>,
     panel: Option<AnyWindowHandle>,
     panel_closed: Option<Instant>,
+    /// The windows of downloads; `None` while one is opening
+    ones: HashMap<i64, Option<AnyWindowHandle>>,
+    /// The tab that download windows open with
+    pub first_tab: usize,
     opening: usize,
     empty: usize,
     _news: Vec<Subscription>,
@@ -118,6 +123,8 @@ impl Desk {
                 capsule: None,
                 panel: None,
                 panel_closed: None,
+                ones: HashMap::new(),
+                first_tab: 0,
                 opening: 0,
                 empty: 0,
                 _news: news,
@@ -157,6 +164,7 @@ impl Desk {
                 frame.receive(&links.join("\n"), window, cx);
             }),
             Order::Video(page) => self.alone(Wish::Video(page), cx),
+            Order::Links(page) => self.alone(Wish::Links(page), cx),
             Order::Place(id) => self.place(id, cx),
             Order::Details(id) => self.details(id, cx),
             Order::About => {
@@ -172,6 +180,8 @@ impl Desk {
                     self.capsule(ids, cx);
                 }
             }
+            Order::Ending if self.store.read(cx).state.ending.is_some() => self.alone(Wish::Ending, cx),
+            Order::Ending => self.ending(cx),
             Order::Panel(x, y) => self.panel(x, y, cx),
         }
         self.look_whether_empty(cx);
@@ -198,6 +208,7 @@ impl Desk {
         }
         match self.store.read(cx).prefs.after {
             After::Progress => self.capsule(vec![id], cx),
+            After::Window => self.details(id, cx),
             After::Main => self.with_main(cx, |_, _, _| {}),
             After::Nothing => {}
         }
@@ -312,18 +323,91 @@ impl Desk {
                 let Ok(Reply::Download(d)) = got else {
                     return desk.with_main(cx, |_, _, _| {});
                 };
-                desk.with_main(cx, move |_, _, cx| {
-                    store.update(cx, |s, cx| {
-                        let there = s.state.now(crate::text::now()).finished.contains(&id);
-                        let done = d.state == qldm_ipc::State::Done;
-                        s.learn(*d, cx);
-                        s.go(if done && !there { Page::Library } else { Page::Now }, cx);
-                        s.open_details(id, cx);
-                    });
-                });
+                store.update(cx, |s, cx| s.learn(*d, cx));
+                desk.one(id, cx);
             });
         })
         .detach();
+    }
+
+    /// The order can arrive before the news from the daemon.
+    fn ending(&mut self, cx: &mut Context<Self>) {
+        self.opening += 1;
+        let got = self.store.read(cx).call(Request::Status, cx);
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let got = got.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                if let Ok(Reply::Status(status)) = got
+                    && status.ending.is_some()
+                {
+                    desk.store.update(cx, |s, _| s.state.ending = status.ending);
+                    desk.alone(Wish::Ending, cx);
+                }
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the window of a download.
+    fn one(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(open) = self.ones.get(&id) {
+            if let Some(window) = *open {
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, _| window.activate_window());
+                });
+            }
+            return;
+        }
+        let mut bounds = Bounds::centered(None, size(px(WIDE), px(HIGH)), cx);
+        let aside = px((self.ones.len() % 8) as f32 * 30.);
+        bounds.origin += gpui::point(aside, aside);
+        self.ones.insert(id, None);
+        self.opening += 1;
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(560.), px(250.))),
+            is_resizable: true,
+            app_owns_titlebar_drag: true,
+            focus: true,
+            show: true,
+            ..bare(WindowKind::Normal, WIDE, HIGH, t!("Download"), cx)
+        };
+        let (store, desk) = (self.store.clone(), cx.entity().downgrade());
+        let opened = cx.open_window(options, move |window, cx| {
+            dress(&store, window, cx);
+            let one = cx.new(|cx| One::new(store, desk, id, window, cx));
+            cx.new(|cx| Root::new(one, window, cx))
+        });
+        cx.spawn(async move |desk, cx: &mut AsyncApp| {
+            let opened = opened.await;
+            let _ = desk.update(cx, |desk: &mut Desk, cx| {
+                desk.opening -= 1;
+                match opened {
+                    Ok(window) => {
+                        desk.ones.insert(id, Some(window.into()));
+                        cx.activate(true);
+                    }
+                    Err(e) => {
+                        desk.ones.remove(&id);
+                        qldm_system::log::note(&format!("download window error: {e}"));
+                    }
+                }
+                desk.see(cx);
+                desk.look_whether_empty(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Shows a dialog that was asked for in another window.
+    pub fn in_front(&mut self, wish: Wish, cx: &mut Context<Self>) {
+        if matches!(self.main, Place::Closed) {
+            return self.alone(wish, cx);
+        }
+        let store = self.store.clone();
+        self.with_main(cx, move |_, _, cx| store.update(cx, |_, cx| cx.emit(wish)));
     }
 
     fn place(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -373,6 +457,8 @@ impl Desk {
         let store = self.store.clone();
         let (title, height) = match &wish {
             Wish::Video(_) => (t!("Video"), 250.),
+            Wish::Links(_) => (t!("Links"), 560.),
+            Wish::Ending => (t!("Shut down"), 250.),
             Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),
             _ => (t!("Download file"), 500.),
         };
@@ -506,12 +592,13 @@ impl Desk {
         if self.panel.is_some_and(|w| w.window_id() == id) {
             (self.panel, self.panel_closed) = (None, Some(Instant::now()));
         }
+        self.ones.retain(|_, w| w.is_none_or(|w| w.window_id() != id));
         self.see(cx);
         self.look_whether_empty(cx);
     }
 
     fn see(&self, cx: &mut Context<Self>) {
-        let small = self.capsule.is_some() || self.panel.is_some();
+        let small = self.capsule.is_some() || self.panel.is_some() || !self.ones.is_empty();
         let main = matches!(self.main, Place::Open(_));
         let eyes = match small || self.asked.is_some() || (main && !self.away) {
             true => Eyes::Open,
@@ -526,7 +613,8 @@ impl Desk {
 
     fn look_whether_empty(&mut self, cx: &mut Context<Self>) {
         let nothing = |d: &Desk| d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none();
-        let empty = move |d: &Desk| nothing(d) && d.panel.is_none() && matches!(d.main, Place::Closed);
+        let empty =
+            move |d: &Desk| nothing(d) && d.panel.is_none() && d.ones.is_empty() && matches!(d.main, Place::Closed);
         self.empty += 1;
         let round = self.empty;
         if !empty(self) {

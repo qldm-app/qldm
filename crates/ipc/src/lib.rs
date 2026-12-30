@@ -124,6 +124,12 @@ pub enum Request {
     Traffic {
         since: i32,
     },
+    /// The mirrors of a download, after replacing them with `urls`.
+    Mirrors {
+        id: i64,
+        #[serde(default)]
+        urls: Option<Vec<String>>,
+    },
     /// Keeps the computer on, see `Status::ending`.
     Stay,
     /// The links on a web page.
@@ -229,6 +235,9 @@ pub struct NewDownload {
     pub authorization: Option<String>,
     /// Used if `url` fails.
     pub fallback_url: Option<String>,
+    /// Other addresses of the same file
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mirrors: Vec<String>,
     pub sha256: Option<String>,
     /// 0 selects the number automatically.
     pub connections: u32,
@@ -432,6 +441,27 @@ pub struct Leftover {
     pub size: u64,
     pub since: i64,
 }
+
+/// Another address of the file of a download.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mirror {
+    pub url: String,
+    pub standing: Standing,
+    /// Active connections
+    pub connections: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    /// Not compared with the file yet
+    New,
+    Good,
+    /// Not used, because of an error or another file
+    Bad(String),
+}
+
+pub const MOST_MIRRORS: usize = 20;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Link {
@@ -722,6 +752,20 @@ impl Settings {
     }
 }
 
+/// `Authorization` header for a user name and a password.
+pub fn basic(user: &str, password: &str) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut header = "Basic ".to_owned();
+    for part in format!("{user}:{password}").as_bytes().chunks(3) {
+        let bits = (0..3).fold(0u32, |b, i| b << 8 | u32::from(part.get(i).copied().unwrap_or(0)));
+        for i in 0..4 {
+            let digit = DIGITS[(bits >> (18 - 6 * i)) as usize & 63];
+            header.push(if i > part.len() { '=' } else { digit.into() });
+        }
+    }
+    header
+}
+
 pub fn is_host_and_port(address: &str) -> bool {
     let Some((host, port)) = address.rsplit_once(':') else {
         return false;
@@ -797,6 +841,7 @@ pub enum Reply {
     Speeds(Box<plan::Speeds>),
     Traffic(Vec<plan::Traffic>),
     Links(Vec<Link>),
+    Mirrors(Vec<Mirror>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

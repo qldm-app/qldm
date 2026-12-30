@@ -126,6 +126,7 @@ fn site_at(rate: usize) -> Server {
 
 fn serve(rate: usize) -> Serve<'static> {
     Serve {
+        headers: "",
         etag: Some("\"1\""),
         rate,
         cut_after: None,

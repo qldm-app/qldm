@@ -30,12 +30,14 @@ export async function site() {
   const refuse = new Set();
   const expired = new Set();
   const pages = new Map();
+  const html = new Map();
   const released = new Set();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const name = decodeURIComponent(url.pathname.slice(1));
     const q = url.searchParams;
     asked.push({ name, range: req.headers.range, link: q.get("link") });
+    if (html.has(name)) return res.writeHead(200, { "content-type": "text/html" }).end(html.get(name));
     if (pages.has(name) && !req.headers["x-command-line"]) return res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>A page whose video only yt-dlp finds");
     if (pages.has(name)) {
       const page = pages.get(name);
@@ -71,6 +73,7 @@ export async function site() {
   return {
     asked,
     pages,
+    html,
     release: (name) => released.add(name),
     expire: (link) => expired.add(link),
     bringBack: (name) => refuse.add(`${name} is there now`),

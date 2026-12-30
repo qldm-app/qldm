@@ -14,6 +14,7 @@ mod details;
 mod dialogs;
 mod entries;
 mod files;
+mod flags;
 mod flow;
 mod folder;
 mod frame;
@@ -23,9 +24,11 @@ mod library;
 mod look;
 mod now;
 mod omni;
+mod one;
 mod options;
 mod panel;
 mod places;
+mod plans;
 mod question;
 mod real;
 mod settings;
@@ -34,9 +37,11 @@ mod side;
 mod small;
 mod stack;
 mod state;
+mod stats;
 mod store;
 mod strip;
 mod system;
+mod table;
 mod text;
 mod video;
 mod welcome;
@@ -201,6 +206,7 @@ fn show(mut args: impl Iterator<Item = String>) {
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
     let mut unconnected = false;
+    let (mut one, mut tab) = (false, 0);
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
         match arg.as_str() {
@@ -208,8 +214,15 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--dark" => start.light = Some(false),
             "--language" => start.language = args.next(),
             "--library" => start.page = Page::Library,
+            "--queues" => start.page = Page::Queues,
+            "--schedule" => start.page = Page::Schedule,
+            "--statistics" => start.page = Page::Statistics,
+            "--links" => orders.push(Order::Links("https://example.org/coast".into())),
+            "--ending" => orders.push(Order::Ending),
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),
+            "--network" => start.section = Some(settings::Section::Network),
+            "--notifications" => start.section = Some(settings::Section::Notifications),
             "--details" => start.details = true,
             "--still" => start.still = true,
             "--solid" => start.glass = false,
@@ -219,12 +232,14 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--crowd" => start.crowd = number() as usize,
             "--size" => size = (number(), number()),
             "--ask" => ask = number() as usize,
-            "--video" => orders.push(Order::Video("https://www.youtube.com/watch?v=harbour".into())),
+            "--video" => orders.push(Order::Video("https://videos.example.org/watch?v=harbour".into())),
             "--series" => orders.push(Order::Video("https://www.example.org/series".into())),
             "--torrent" => {
                 let link = "magnet:?xt=urn:btih:00000000000000000000000000000000000000ff&dn=Charts+of+the+coast";
                 orders.push(Order::Add(vec![link.into()]));
             }
+            "--one" => one = true,
+            "--tab" => tab = number() as usize,
             "--capsule" => orders.push(Order::Finished(vec![1, 2, 12])),
             "--welcome" => welcomed = false,
             "--connect" => unconnected = true,
@@ -271,6 +286,7 @@ fn show(mut args: impl Iterator<Item = String>) {
                 }
             });
             let desk = Desk::new(store.clone(), cx);
+            desk.update(cx, |d, _| d.first_tab = tab);
             cx.spawn(async move |cx: &mut AsyncApp| {
                 cx.background_executor().timer(Duration::from_millis(20)).await;
                 store.update(cx, |s, _| s.pretend());
@@ -287,6 +303,10 @@ fn show(mut args: impl Iterator<Item = String>) {
                     if let Ok(Reply::Download(d)) = added.await {
                         orders.push(Order::Place(d.id));
                     }
+                }
+                if one {
+                    let running = store.read_with(cx, |s, _| s.state.now(0).running.first().copied());
+                    orders.extend(running.map(Order::Details));
                 }
                 if orders.is_empty() {
                     orders.push(Order::Show);

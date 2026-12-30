@@ -141,6 +141,88 @@ pub fn weekday(day: i8) -> &'static str {
     }
 }
 
+pub fn short_weekday(day: i8) -> &'static str {
+    match day {
+        0 => t!("Mon"),
+        1 => t!("Tue"),
+        2 => t!("Wed"),
+        3 => t!("Thu"),
+        4 => t!("Fri"),
+        5 => t!("Sat"),
+        _ => t!("Sun"),
+    }
+}
+
+/// The day of the week from Monday, and the minute of the day
+pub fn minute_of_week() -> (usize, u16) {
+    let now = local(now());
+    let day = now.weekday().to_monday_zero_offset() as usize;
+    (day, now.hour() as u16 * 60 + now.minute() as u16)
+}
+
+/// Local days since 1970-01-01, as in the statistics
+pub fn today() -> i32 {
+    let start = jiff::civil::date(1970, 1, 1);
+    let span = local(now()).date().since(start);
+    span.map_or(0, |span| span.get_days())
+}
+
+fn date_of(day: i32) -> jiff::civil::Date {
+    let days = jiff::Span::new().try_days(day).unwrap_or_default();
+    jiff::civil::date(1970, 1, 1).saturating_add(days)
+}
+
+pub fn weekday_of(day: i32) -> i8 {
+    date_of(day).weekday().to_monday_zero_offset()
+}
+
+/// Months since January 1970
+pub fn month_of(day: i32) -> i32 {
+    let date = date_of(day);
+    (i32::from(date.year()) - 1970) * 12 + i32::from(date.month()) - 1
+}
+
+pub fn first_of_month(month: i32) -> i32 {
+    let (year, month) = (1970 + month.div_euclid(12), month.rem_euclid(12) + 1);
+    let first = jiff::civil::date(year as i16, month as i8, 1);
+    first
+        .since(jiff::civil::date(1970, 1, 1))
+        .map_or(0, |span| span.get_days())
+}
+
+/// Such as `3 December`
+pub fn day_name(day: i32) -> String {
+    let there = date_of(day);
+    date(there.day(), there.month())
+}
+
+/// Such as `3 Dec`
+pub fn short_day(day: i32) -> String {
+    format!("{} {}", date_of(day).day(), short_month(month_of(day)))
+}
+
+pub fn short_month(month: i32) -> String {
+    let name = match month.rem_euclid(12) {
+        0 => t!("Jan"),
+        1 => t!("Feb"),
+        2 => t!("Mar"),
+        3 => t!("Apr"),
+        4 => t!("May"),
+        5 => t!("Jun"),
+        6 => t!("Jul"),
+        7 => t!("Aug"),
+        8 => t!("Sep"),
+        9 => t!("Oct"),
+        10 => t!("Nov"),
+        _ => t!("Dec"),
+    };
+    name.into()
+}
+
+pub fn month_name(month: i32) -> String {
+    format!("{} {}", short_month(month), 1970 + month.div_euclid(12))
+}
+
 fn date(day: i8, month: i8) -> String {
     match month {
         1 => t!("{day} January"),
@@ -323,11 +405,7 @@ pub fn host(address: &str) -> String {
 pub fn source(d: &Download) -> String {
     let host = host(&d.url);
     let Some(wish) = &d.video else { return host };
-    let site = match host.trim_start_matches("m.") {
-        "youtube.com" | "youtu.be" | "music.youtube.com" => "YouTube",
-        "vimeo.com" => "Vimeo",
-        other => other,
-    };
+    let site = host.trim_start_matches("m.");
     match (wish.kind, wish.height) {
         (video::Kind::Audio, _) => t!("{site}, audio"),
         (_, Some(h)) => t!("{site}, {h}p"),
@@ -457,18 +535,7 @@ pub enum Remedy {
     SignIn,
 }
 
-pub fn basic(user: &str, password: &str) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut header = "Basic ".to_owned();
-    for part in format!("{user}:{password}").as_bytes().chunks(3) {
-        let bits = (0..3).fold(0u32, |b, i| b << 8 | u32::from(part.get(i).copied().unwrap_or(0)));
-        for i in 0..4 {
-            let digit = DIGITS[(bits >> (18 - 6 * i)) as usize & 63];
-            header.push(if i > part.len() { '=' } else { digit.into() });
-        }
-    }
-    header
-}
+pub use qldm_ipc::basic;
 
 /// Converts error messages of the daemon to a title and a remedy. Matches parts of the message text.
 pub fn trouble(d: &Download) -> (String, Remedy) {
@@ -606,8 +673,12 @@ pub fn addresses(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         let mut word = word.trim_start_matches(['<', '(', '"', '\'', '[']);
+        let closed = |word: &str, open: char, close: char| {
+            word.ends_with(close) && word.matches(open).count() >= word.matches(close).count()
+        };
         while let Some(shorter) = word.strip_suffix(['>', ')', '"', '\'', ',', ';', ']'])
-            && !(word.ends_with(')') && word.matches('(').count() >= word.matches(')').count())
+            && !closed(word, '(', ')')
+            && !closed(word, '[', ']')
         {
             word = shorter;
         }
@@ -619,7 +690,7 @@ pub fn addresses(text: &str) -> Vec<String> {
         }
         let scheme = word.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
         let word = match scheme.as_deref() {
-            Some("http" | "https") => word.to_owned(),
+            Some("http" | "https" | "ftp") => word.to_owned(),
             None if word.split_once('/').is_some_and(|(h, p)| {
                 let ok = |c: char| c.is_alphanumeric() || matches!(c, '-' | '.' | ':' | '_');
                 !p.is_empty() && h.contains('.') && !h.starts_with('.') && h.chars().all(ok)
@@ -634,6 +705,57 @@ pub fn addresses(text: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// The links that a pattern such as `https://example.org/photo[001-120].jpg` or `part-[a-f].zip` stands for.
+pub fn numbered(link: &str) -> Option<Vec<String>> {
+    const MOST: usize = 5000;
+    let mut all = vec![String::new()];
+    let (mut rest, mut some) = (link, false);
+    while let Some(at) = rest.find('[') {
+        let values = rest[at + 1..].split_once(']').and_then(|(inside, after)| {
+            let (from, to) = inside.split_once('-')?;
+            Some((values(from, to)?, after))
+        });
+        let (before, more) = match values {
+            Some((values, after)) => {
+                some = true;
+                let before = &rest[..at];
+                rest = after;
+                (before, values)
+            }
+            None => {
+                let before = &rest[..at + 1];
+                rest = &rest[at + 1..];
+                (before, vec![String::new()])
+            }
+        };
+        if all.len() * more.len() > MOST {
+            return None;
+        }
+        let join = |start: &String| {
+            let start = format!("{start}{before}");
+            more.iter().map(move |v| format!("{start}{v}")).collect::<Vec<_>>()
+        };
+        all = all.iter().flat_map(join).collect();
+    }
+    all.iter_mut().for_each(|link| link.push_str(rest));
+    some.then_some(all)
+}
+
+fn values(from: &str, to: &str) -> Option<Vec<String>> {
+    let is_number = |t: &str| !t.is_empty() && t.len() < 10 && t.bytes().all(|b| b.is_ascii_digit());
+    if is_number(from) && is_number(to) {
+        let (first, last): (u32, u32) = (from.parse().ok()?, to.parse().ok()?);
+        let width = if from.starts_with('0') { from.len() } else { 0 };
+        return (first <= last && last - first < 10_000)
+            .then(|| (first..=last).map(|n| format!("{n:0width$}")).collect());
+    }
+    let (&[a], &[b]) = (from.as_bytes(), to.as_bytes()) else {
+        return None;
+    };
+    let same = (a.is_ascii_lowercase() && b.is_ascii_lowercase()) || (a.is_ascii_uppercase() && b.is_ascii_uppercase());
+    (same && a <= b).then(|| (a..=b).map(|c| char::from(c).to_string()).collect())
 }
 
 pub fn is_video_page(address: &str) -> bool {
@@ -790,9 +912,35 @@ pub mod tests {
     }
 
     #[test]
+    fn numbered_links() {
+        let all = |link: &str| numbered(link).unwrap_or_default();
+        assert_eq!(
+            all("https://a.org/p[08-11].jpg"),
+            ["08", "09", "10", "11"].map(|n| format!("https://a.org/p{n}.jpg"))
+        );
+        assert_eq!(all("https://a.org/[a-c]/[1-2]").len(), 6);
+        assert_eq!(all("https://a.org/[a-c]/[1-2]")[3], "https://a.org/b/2");
+        assert_eq!(
+            all("https://a.org/x[1]y[9-10]"),
+            ["https://a.org/x[1]y9", "https://a.org/x[1]y10"]
+        );
+        for plain in [
+            "https://a.org/x",
+            "https://[::1]/x",
+            "https://a.org/[9-1]",
+            "https://a.org/[1-9999999]",
+        ] {
+            assert_eq!(numbered(plain), None, "{plain}");
+        }
+        assert_eq!(addresses("https://a.org/x[1-3]"), ["https://a.org/x[1-3]"]);
+        assert_eq!(addresses("[https://a.org/x]"), ["https://a.org/x"]);
+    }
+
+    #[test]
     fn addresses_in_text() {
-        let text = "see <https://a.org/x.zip>, example.org/y and https://a.org/x.zip; not 3/4 or a/b or ftp://c.org/z";
+        let text = "see <https://a.org/x.zip>, example.org/y and https://a.org/x.zip; not 3/4 or a/b or ftp:/c or sftp://c.org/z";
         assert_eq!(addresses(text), ["https://a.org/x.zip", "https://example.org/y"]);
+        assert_eq!(addresses("ftp://me@c.org/z.iso"), ["ftp://me@c.org/z.iso"]);
         assert_eq!(addresses("https://a.org/a_(b).zip"), ["https://a.org/a_(b).zip"]);
         assert_eq!(addresses("(see https://a.org/a_(b))"), ["https://a.org/a_(b)"]);
         let magnet = "magnet:?xt=urn:btih:0123456789ABCDEF0123456789abcdef01234567&dn=Tide+tables%202026";

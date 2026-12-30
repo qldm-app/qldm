@@ -128,6 +128,7 @@ async function videos() {
   if (!found) return;
   $("videos").hidden = false;
   $("look").onclick = () => go({ look: true });
+  $("links").onclick = () => go({ links: true });
   $("found").replaceChildren(
     ...found.map((f) => {
       const li = make("li", "", "");

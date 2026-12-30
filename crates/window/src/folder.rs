@@ -28,12 +28,14 @@ pub struct FolderField {
 
 /// The last two parts of a path, for places where the full path does not fit.
 pub fn short_name(dir: &Path) -> String {
-    let parts: Vec<_> = dir.components().rev().take(2).collect();
-    let short: std::path::PathBuf = parts.into_iter().rev().collect();
-    if short == dir {
+    use std::path::Component;
+    let names = dir.components().filter(|c| matches!(c, Component::Normal(_)));
+    if names.count() <= 2 {
         return text::shown(&dir.display().to_string());
     }
-    text::shown(&format!("…\\{}", short.display()))
+    let parts: Vec<_> = dir.components().rev().take(2).collect();
+    let short: std::path::PathBuf = parts.into_iter().rev().collect();
+    text::shown(&format!("…{}{}", std::path::MAIN_SEPARATOR, short.display()))
 }
 
 pub fn base_name(dir: &Path) -> String {

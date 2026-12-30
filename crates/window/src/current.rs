@@ -1,6 +1,6 @@
 //! Speed graph of the *Active* page.
 
-use qldm_language::t;
+use qldm_language::{is_rtl, t};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -54,7 +54,7 @@ impl Current {
     fn find(&self, at: Point<Pixels>, cx: &gpui::App) -> Option<i64> {
         let store = self.store.read(cx);
         let area = stage(self.bounds, self.start);
-        let x = f32::from(at.x - area.left()) / f32::from(area.size.width);
+        let x = along(f32::from(at.x - area.left()) / f32::from(area.size.width));
         let y = (f32::from(at.y - area.top()) / f32::from(area.size.height) - 0.5) / FILL;
         let shapes = store.flow.shapes(store.clock(), store.state.settings.rate_limit);
         shapes
@@ -82,10 +82,22 @@ fn wait(this: Entity<Current>, since: Instant, window: &Window) {
 
 fn stage(bounds: Bounds<Pixels>, start: Pixels) -> Bounds<Pixels> {
     let width = (bounds.size.width - start).max(px(1.));
+    // The words are at the start.
+    let left = if is_rtl() { px(0.) } else { start };
     Bounds::new(
-        point(bounds.left() + start, bounds.top()),
+        point(bounds.left() + left, bounds.top()),
         size(width, bounds.size.height),
     )
+}
+
+/// The newest values are at the end of the line.
+fn along(x: f32) -> f32 {
+    if is_rtl() { 1. - x } else { x }
+}
+
+/// To the end of the line
+fn angle() -> f32 {
+    if is_rtl() { 270. } else { 90. }
 }
 
 fn strength(x: f32) -> f32 {
@@ -134,8 +146,9 @@ fn paint_part(shape: &Shape, from: f32, to: f32, area: Bounds<Pixels>, colour: H
     }
     let place = |x: f32, y: f32| {
         point(
-            area.left() + area.size.width * x,
-            area.top() + area.size.height * 0.5 + px(y * height),
+            area.left() + area.size.width * along(x),
+            // The scale follows a sudden rise with a delay.
+            area.top() + area.size.height * 0.5 + px(y.clamp(-0.5, 0.5) * height),
         )
     };
     let gap = |e: &(f32, f32, f32)| (((e.2 - e.1) * height * 0.5).min(GAP) / 2.0) / height;
@@ -151,7 +164,7 @@ fn paint_part(shape: &Shape, from: f32, to: f32, area: Bounds<Pixels>, colour: H
         let stop = |x: f32, at: f32| linear_color_stop(colour.opacity(strength(x)), at);
         window.paint_path(
             path,
-            linear_gradient(90., stop(edge[0].0, 0.), stop(edge[edge.len() - 1].0, 1.)),
+            linear_gradient(angle(), stop(edge[0].0, 0.), stop(edge[edge.len() - 1].0, 1.)),
         );
     }
 }
@@ -210,18 +223,22 @@ impl Render for Current {
                         if shapes.is_empty() {
                             let thin = Bounds::new(point(area.left(), middle), size(area.size.width, px(1.5)));
                             let stop = |a: f32, at: f32| linear_color_stop(line.faint.opacity(a), at);
-                            window.paint_quad(fill(thin, linear_gradient(90., stop(0., 0.), stop(0.45, 1.))));
+                            window.paint_quad(fill(thin, linear_gradient(angle(), stop(0., 0.), stop(0.45, 1.))));
                         }
                         paint(&shapes, pointed, area, &line, window);
                         paint_uploads(&uploads, area, &line, window);
                         if let Some(part) = limit_line {
                             let y = middle - area.size.height * (part * FILL * 0.5) - px(1.);
                             let dash = |x: Pixels| Bounds::new(point(x, y), size(px(6.), px(1.)));
-                            let from = area.left() + area.size.width * 0.35;
-                            let count = (f32::from(area.right() - from) / 11.) as usize;
+                            let wide = area.size.width * 0.65;
+                            let count = (f32::from(wide) / 11.) as usize;
                             for i in 0..count {
                                 let part = (i as f32 / count as f32 * 3.).min(1.);
-                                let x = from + px(i as f32 * 11.);
+                                let x = px(i as f32 * 11.);
+                                let x = match is_rtl() {
+                                    true => area.left() + wide - x,
+                                    false => area.right() - wide + x,
+                                };
                                 window.paint_quad(fill(dash(x), line.dim.opacity(0.75 * part)));
                             }
                         }
@@ -234,7 +251,7 @@ impl Render for Current {
                 d.child(
                     div()
                         .absolute()
-                        .right(px(32.))
+                        .end(px(32.))
                         .top(top)
                         .text_color(l.dim)
                         .text_size(px(12.))

@@ -18,6 +18,7 @@ use qldm_ipc::{
 use qldm_system::browsers::{Browser, Family, family};
 use qldm_system::disks::{Room, root};
 use qldm_system::prefs::{After, Prefs, Theme};
+use qldm_system::shell;
 use serde_json::{Value, json};
 
 use crate::combo::{self, combo, count};
@@ -28,6 +29,10 @@ use crate::small::limit_name;
 use crate::store::{Page, Store};
 use crate::system::Document;
 use crate::text;
+
+mod network;
+
+use network::{ProxyForm, SiteForm};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -79,8 +84,8 @@ pub struct SettingsPage {
     components: Vec<Component>,
     editing: Option<(usize, Entity<InputState>, Entity<InputState>)>,
     adapters: Vec<Adapter>,
-    /// Address, user name and password while the proxy is edited
-    proxy: Option<[Entity<InputState>; 3]>,
+    proxy: Option<ProxyForm>,
+    site: Option<SiteForm>,
     watching: bool,
     transparency: Entity<SliderState>,
     _news: [Subscription; 2],
@@ -234,6 +239,7 @@ impl SettingsPage {
             editing: None,
             adapters: Vec::new(),
             proxy: None,
+            site: None,
             watching: false,
             transparency,
             _news: [news, slid],
@@ -250,6 +256,7 @@ impl SettingsPage {
     pub fn show(&mut self, section: Section, cx: &mut Context<Self>) {
         (self.section, self.looking, self.editing) = (section, false, None);
         self.proxy = None;
+        self.site = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         self.look_around(cx);
         cx.notify();
@@ -676,7 +683,8 @@ impl SettingsPage {
         ));
         let store = self.store.clone();
         let afters = [
-            (After::Progress, t!("Progress window")),
+            (After::Progress, t!("Small progress window")),
+            (After::Window, t!("Download window")),
             (After::Nothing, t!("Nothing")),
             (After::Main, t!("Main window")),
         ];
@@ -947,46 +955,6 @@ impl SettingsPage {
         });
     }
 
-    fn network(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let s = self.store.read(cx).state.settings.clone();
-        const M: u32 = MB as u32;
-        let name = |zero: &'static str| move |n: u32| if n == 0 { zero.to_owned() } else { n.to_string() };
-        vec![
-            self.number(
-                "rate_limit",
-                t!("Speed limit"),
-                t!("Applies to all downloads combined."),
-                (s.rate_limit, &[0, M / 2, M, 2 * M, 5 * M, 10 * M, 25 * M]),
-                (limit_name, combo::speed),
-                cx,
-            ),
-            self.number(
-                "connections",
-                t!("Connections per download"),
-                t!("Automatic adjusts the number while downloading."),
-                (s.connections, &[0, 1, 2, 4, 8, 16, 32]),
-                (name(t!("Automatic")), count(0..=32, t!("Automatic"))),
-                cx,
-            ),
-            self.number(
-                "connections_per_host",
-                t!("Connections per server"),
-                t!("Applies to all downloads combined. Some servers reject too many connections."),
-                (s.connections_per_host, &[0, 4, 8, 16, 32, 64]),
-                (name(t!("No limit")), count(0..=256, t!("No limit"))),
-                cx,
-            ),
-            self.number(
-                "retries",
-                t!("Retries after a connection error"),
-                t!("The delay increases with each retry."),
-                (s.retries, &[0, 1, 3, 5, 10, 50]),
-                (name(t!("None")), count(0..=1000, t!("None"))),
-                cx,
-            ),
-        ]
-    }
-
     fn videos(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let last = self.store.read(cx).prefs.video.clone();
         let rules = crate::video::rules();
@@ -1038,102 +1006,6 @@ impl SettingsPage {
             }),
             cx,
         )
-    }
-
-    fn proxy(&self, now: Option<&str>, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let title = t!("SOCKS5 proxy");
-        let about = t!("Torrents connect only through this proxy.");
-        let Some(fields) = &self.proxy else {
-            let edit = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, window, cx| this.edit_proxy(window, cx));
-            let says = now.map_or(about.into(), |p| t!("{} is used for all torrents.", text::shown(p)));
-            let button = Button::new(
-                "proxy",
-                if now.is_some() {
-                    t!("Change…")
-                } else {
-                    t!("Set up…")
-                },
-            );
-            return vec![line(title, says, button.height(30.).on_click(edit), cx)];
-        };
-        let save = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-            let Some(fields) = &this.proxy else { return };
-            let [address, user, password] = fields.each_ref().map(|f| f.read(cx).value().to_string());
-            let address = address.trim();
-            let address = address
-                .strip_prefix("socks5://")
-                .unwrap_or(address)
-                .trim_end_matches('/');
-            if !address.is_empty() && !is_host_and_port(address) {
-                let why = t!("Enter the proxy as host and port, such as 127.0.0.1:1080.");
-                this.store.update(cx, |s, cx| s.say(why, None, cx));
-                return;
-            }
-            this.proxy = None;
-            this.save_proxy(address, user.trim(), &password, cx);
-            cx.notify();
-        });
-        let cancel = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-            this.proxy = None;
-            cx.notify();
-        });
-        let remove = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-            this.proxy = None;
-            this.save_proxy("", "", "", cx);
-            cx.notify();
-        });
-        let [address, user, password] = fields;
-        let row = || div().row().gap(px(10.)).max_w(px(WIDE)).px(px(16.)).pb(px(12.));
-        let buttons = row()
-            .child(Button::new("save-proxy", t!("Save")).key().on_click(save))
-            .child(Button::new("cancel-proxy", t!("Cancel")).on_click(cancel))
-            .when(now.is_some(), |d| {
-                d.child(Button::new("remove-proxy", t!("Remove")).quiet().on_click(remove))
-            });
-        let says = t!("DHT, UDP trackers and incoming connections are turned off while a proxy is used.");
-        vec![
-            line(title, format!("{about} {says}"), div(), cx),
-            row()
-                .child(field(t!("Proxy address"), address, window, cx).flex_1().min_w_0())
-                .child(field(t!("User name"), user, window, cx).w(px(180.)).flex_none())
-                .child(field(t!("Password"), password, window, cx).w(px(180.)).flex_none())
-                .into_any_element(),
-            buttons.into_any_element(),
-        ]
-    }
-
-    fn save_proxy(&self, address: &str, user: &str, password: &str, cx: &mut Context<Self>) {
-        let changes = [
-            ("torrent_proxy", json!(Some(address).filter(|a| !a.is_empty()))),
-            ("torrent_proxy_user", json!(user)),
-            ("torrent_proxy_password", json!(password)),
-        ];
-        let changes = changes.into_iter().map(|(name, value)| (name.into(), value));
-        self.store.update(cx, |s, cx| s.set_all(changes.collect(), cx));
-    }
-
-    fn edit_proxy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let s = self.store.read(cx).state.settings.clone();
-        let mut input = |value: String, example: &'static str, is_secret: bool| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(is_secret)
-                    .placeholder(example)
-                    .default_value(value)
-            })
-        };
-        let fields = [
-            input(
-                s.torrent_proxy.unwrap_or_default(),
-                t!("Host and port, e.g. 127.0.0.1:1080"),
-                false,
-            ),
-            input(s.torrent_proxy_user, t!("User name"), false),
-            input(s.torrent_proxy_password, t!("Password"), true),
-        ];
-        fields[0].update(cx, |i, cx| i.focus(window, cx));
-        self.proxy = Some(fields);
-        cx.notify();
     }
 
     fn torrents(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1197,7 +1069,7 @@ impl SettingsPage {
             cx,
         ));
         lines.push(self.adapter(s.torrent_adapter.as_deref(), cx));
-        lines.extend(self.proxy(s.torrent_proxy.as_deref(), window, cx));
+        lines.extend(self.torrent_proxy(s.torrent_proxy.as_deref(), window, cx));
         lines.push(line(
             t!("Allow incoming connections"),
             match s.torrent_proxy {
@@ -1568,6 +1440,7 @@ impl SettingsPage {
                 cx,
             ),
             self.wish(t!("Play a sound"), "", p.sound, |p, on| p.sound = on, cx),
+            self.sound(&p, cx),
             self.wish(
                 t!("Mute in full-screen mode"),
                 t!("Confirmations are also held back until you leave full-screen mode."),
@@ -1576,6 +1449,56 @@ impl SettingsPage {
                 cx,
             ),
         ]
+    }
+
+    fn sound(&self, p: &Prefs, cx: &mut Context<Self>) -> AnyElement {
+        let choose = cx.listener(|_: &mut Self, _: &gpui::ClickEvent, _, cx| {
+            let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(t!("Choose").into()),
+            });
+            cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
+                let Ok(Ok(Some(mut files))) = answer.await else { return };
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    let Some(file) = files.pop() else { return };
+                    let is_sound = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+                    this.store.update(cx, |s, cx| match is_sound {
+                        true => {
+                            shell::play(Some(&file));
+                            s.prefer(|p| p.sound_file = Some(file), cx)
+                        }
+                        false => s.say(t!("Choose a WAV file."), None, cx),
+                    });
+                });
+            })
+            .detach();
+        });
+        let usual = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| {
+            this.store.update(cx, |s, cx| s.prefer(|p| p.sound_file = None, cx));
+        });
+        let file = p.sound_file.as_ref().and_then(|f| f.file_name());
+        let buttons = div()
+            .row()
+            .gap(px(8.))
+            .when(file.is_some(), |d| {
+                d.child(
+                    Button::new("usual-sound", t!("Use system sound"))
+                        .height(30.)
+                        .on_click(usual),
+                )
+            })
+            .child(
+                Button::new("sound-file", t!("Choose file…"))
+                    .height(30.)
+                    .on_click(choose),
+            );
+        let says = match file {
+            Some(name) => text::shown(&name.to_string_lossy()),
+            None => t!("System sound").into(),
+        };
+        line(t!("Sound for completed downloads"), says, buttons, cx)
     }
 
     fn versions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1806,7 +1729,7 @@ impl Render for SettingsPage {
                 t!("Storage"),
                 t!("Unfinished downloads are kept in a temporary folder and moved when complete."),
             ),
-            Section::Network => (t!("Network"), t!("Speed, connections and retries.")),
+            Section::Network => (t!("Network"), t!("Speed, connections, proxy and rules for sites.")),
             Section::Videos => (t!("Videos"), t!("Default quality.")),
             Section::Torrents => (t!("Torrents"), t!("Seeding and connections.")),
             Section::Browsers => (
@@ -1821,7 +1744,7 @@ impl Render for SettingsPage {
             Section::Downloads => self.downloads(window, cx),
             Section::Asking => self.asking(cx),
             Section::Storage => self.storage(cx),
-            Section::Network => self.network(cx),
+            Section::Network => self.network(window, cx),
             Section::Videos => self.videos(cx),
             Section::Torrents => self.torrents(window, cx),
             Section::Browsers => self.browsers(cx),

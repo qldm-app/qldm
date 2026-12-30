@@ -170,9 +170,12 @@ pub enum Wish {
     Details(i64),
     Ask(Act, Vec<i64>),
     Several(Vec<String>),
+    /// The links on a page
+    Links(String),
     Options(String),
     Video(String),
     Welcome,
+    Ending,
     Connect,
 }
 
@@ -269,7 +272,7 @@ impl Store {
                 };
                 self.tell(Request::Add(Box::new(new)), cx);
             }
-            Act::Details => self.open_details(d.id, cx),
+            Act::Details => cx.emit(Wish::Details(d.id)),
             Act::Remove
                 if ids
                     .iter()

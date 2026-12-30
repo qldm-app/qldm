@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{all_done, connect, files, spawn, start};
+use common::{Daemon, all_done, connect, files, spawn, start};
 use qldm_ipc::{Code, Error, NewDownload, Place, Reply, Request, State, Which};
 use serde_json::json;
 use testkit::{MB, Serve, Server, folder, noise, send_file, send_plain, send_status};
@@ -568,4 +568,33 @@ fn a_long_list_is_removed_in_one_go() {
     assert!(d.list().is_empty());
     println!("300 removed in {took:?}");
     assert!(took < Duration::from_millis(600), "{took:?}");
+}
+
+#[test]
+fn mirrors_are_kept_and_ftp_passwords_are_not_shown() {
+    let data = folder("queue", "mirrors");
+    let mut d = start(&data, None);
+    let new = NewDownload {
+        url: "ftp://me:s%40cret@127.0.0.1:9/pub/a.iso".into(),
+        mirrors: vec!["http://127.0.0.1:9/a.iso".into()],
+        paused: true,
+        ..Default::default()
+    };
+    let Reply::Download(added) = d.call(Request::Add(Box::new(new))) else {
+        panic!()
+    };
+    assert_eq!(added.url, "ftp://127.0.0.1:9/pub/a.iso");
+    let urls = |d: &mut Daemon, urls: Option<Vec<String>>| match d.call(Request::Mirrors { id: added.id, urls }) {
+        Reply::Mirrors(all) => all.into_iter().map(|m| m.url).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(urls(&mut d, None), ["http://127.0.0.1:9/a.iso"]);
+    let two = vec![
+        "https://127.0.0.1:9/b.iso".to_owned(),
+        "ftp://127.0.0.1:9/c.iso".to_owned(),
+    ];
+    assert_eq!(urls(&mut d, Some(two.clone())), two);
+    drop(d);
+    let mut d = start(&data, None);
+    assert_eq!(urls(&mut d, None), two);
 }

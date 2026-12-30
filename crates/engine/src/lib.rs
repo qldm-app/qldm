@@ -1,10 +1,11 @@
-//! HTTP download engine.
+//! HTTP and FTP download engine.
 //!
 //! Derived from `hd-engine` of HyperDownload (MIT, see THIRD-PARTY-NOTICES.md).
 
 mod addresses;
 pub mod check;
 pub mod faults;
+mod ftp;
 pub mod hls;
 mod hosts;
 mod job;
@@ -19,7 +20,8 @@ mod server;
 
 pub use hosts::Hosts;
 pub use job::{
-    Download, Phase, Segment, Status, carry, free_space, part_of, readdress, rename_patiently, state_of, tidy_up,
+    Download, Mirror, Phase, Segment, Standing, Status, carry, free_space, part_of, readdress, rename_patiently,
+    state_of, tidy_up,
 };
 pub use limit::Limit;
 pub use net::{Glance, Identity, fetch_small, glance, refuses, sizes};
@@ -77,6 +79,8 @@ pub struct Request {
     pub sha256: Option<String>,
     pub ledger: Option<Arc<dyn Ledger>>,
     pub locate: Option<Arc<dyn Locate>>,
+    /// Other addresses of the same file
+    pub mirrors: Vec<String>,
     pub headers: Vec<(String, String)>,
     pub most_at_once: u64,
 }

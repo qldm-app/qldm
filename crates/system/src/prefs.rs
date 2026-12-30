@@ -18,6 +18,8 @@ pub struct Prefs {
     pub notify_failed: bool,
     pub notify_started: bool,
     pub sound: bool,
+    /// Played when downloads are completed, instead of the sound of the system
+    pub sound_file: Option<PathBuf>,
     pub quiet_in_full_screen: bool,
     pub after: After,
     pub finished_card: bool,
@@ -32,6 +34,31 @@ pub struct Prefs {
     pub told_about_asking: bool,
     pub told_version: Option<String>,
     pub main: Option<Spot>,
+    /// How the downloads are shown.
+    pub view: View,
+    /// The columns of the table from the start to the end. Empty: the usual ones.
+    pub columns: Vec<ColumnWidth>,
+    pub sort: Option<Sort>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum View {
+    #[default]
+    Table,
+    List,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColumnWidth {
+    pub column: String,
+    pub width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sort {
+    pub column: String,
+    pub down: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +75,8 @@ pub enum Theme {
 pub enum After {
     #[default]
     Progress,
+    /// The window of the download
+    Window,
     Nothing,
     Main,
 }
@@ -81,6 +110,7 @@ impl Default for Prefs {
             notify_failed: true,
             notify_started: true,
             sound: true,
+            sound_file: None,
             quiet_in_full_screen: true,
             after: After::Progress,
             finished_card: true,
@@ -94,6 +124,9 @@ impl Default for Prefs {
             told_about_asking: false,
             told_version: None,
             main: None,
+            view: View::Table,
+            columns: Vec::new(),
+            sort: None,
         }
     }
 }

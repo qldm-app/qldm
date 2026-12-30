@@ -29,7 +29,7 @@ pub struct Small {
 impl EventEmitter<Closed> for Small {}
 
 const MB: u32 = 1 << 20;
-const LIMITS: [u32; 6] = [0, MB / 2, MB, 2 * MB, 5 * MB, 10 * MB];
+pub const LIMITS: [u32; 6] = [0, MB / 2, MB, 2 * MB, 5 * MB, 10 * MB];
 
 fn typed(limit: u32) -> String {
     match limit {

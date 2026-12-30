@@ -326,6 +326,7 @@ impl Queue {
             user_agent: row.user_agent.clone(),
             connections,
             fallback_url: row.fallback_url.clone(),
+            mirrors: row.mirrors.clone(),
             sha256: row.sha256.clone(),
             ledger,
             ..Default::default()
@@ -600,6 +601,9 @@ impl Queue {
     pub fn links(&self, page: Page) -> Answer<Vec<ipc::Link>> {
         const LARGEST: usize = 16 << 20;
         let host = check_page(&page)?;
+        if let Some(links) = self.looker.links(&page.url) {
+            return Ok(links);
+        }
         let page = self.looker.completed(page);
         let source = qldm_engine::Source {
             url: page.url,
@@ -978,13 +982,45 @@ impl Queue {
         }
     }
 
+    /// Uses what the browser has sent for the page of a link.
+    fn sign_in_like(&self, new: &mut NewDownload, url: &url::Url) {
+        let page = new.referer.as_deref().and_then(|r| url::Url::parse(r).ok());
+        let from_browser = new.cookie.is_some() || new.user_agent.is_some();
+        let Some(page) = page.filter(|_| !from_browser) else {
+            return;
+        };
+        let known = self.looker.completed(Page {
+            url: page.to_string(),
+            ..Default::default()
+        });
+        if known.user_agent.is_none() {
+            return;
+        }
+        new.user_agent = known.user_agent;
+        if page.origin() == url.origin() {
+            new.cookie = known.cookie;
+        } else {
+            // As browsers do for other sites
+            new.referer = Some(format!("{}/", page.origin().ascii_serialization()));
+        }
+    }
+
     pub fn add(&self, mut new: NewDownload) -> Answer<ipc::Download> {
         if is_magnet(&new.url) {
             return self.add_torrent(new);
         }
         new.torrent = None;
-        let url = check_address(&new.url)?;
+        let mut url = check_address(&new.url)?;
         new.url = new.url.trim().to_string();
+        if url.scheme() == "ftp" && !url.username().is_empty() {
+            // The password belongs in the encrypted part of the list.
+            let (user, password) = (decoded(url.username()), decoded(url.password().unwrap_or_default()));
+            new.authorization = Some(ipc::basic(&user, &password));
+            let _ = url.set_password(None);
+            let _ = url.set_username("");
+            new.url = url.to_string();
+        }
+        check_mirrors(&new.mirrors)?;
         let headers = [
             &new.referer,
             &new.user_agent,
@@ -1006,6 +1042,7 @@ impl Queue {
             (new.referer, new.user_agent, new.cookie) = (page.referer, page.user_agent, page.cookie);
         } else {
             new.list = None;
+            self.sign_in_like(&mut new, &url);
         }
         if let Some(list) = &new.list {
             check_fields([&list.url, &list.title].into_iter())?;
@@ -1526,6 +1563,51 @@ impl Queue {
         }
         self.poke();
         Ok(())
+    }
+
+    /// The mirrors of a download, after replacing them with `urls`.
+    pub fn mirrors(&self, id: i64, urls: Option<Vec<String>>) -> Answer<Vec<ipc::Mirror>> {
+        if let Some(urls) = &urls {
+            check_mirrors(urls)?;
+        }
+        let mut state = self.lock();
+        let job = state.jobs.get_mut(&id).ok_or_else(|| missing(id))?;
+        let is_file = job.row.video.is_none() && job.row.torrent.is_none();
+        if let Some(urls) = urls {
+            if !is_file || job.row.want == Want::Done {
+                return Err(invalid("only unfinished files can have mirrors"));
+            }
+            self.store.mirror(id, &urls).map_err(internal)?;
+            job.row.mirrors = urls;
+            if let Some(Work::File(d)) = &job.download {
+                d.set_mirrors(&job.row.mirrors);
+            }
+        }
+        use qldm_engine::Standing;
+        Ok(match &job.download {
+            Some(Work::File(d)) => d
+                .status()
+                .mirrors
+                .into_iter()
+                .map(|m| ipc::Mirror {
+                    url: m.url,
+                    standing: match m.standing {
+                        Standing::New | Standing::Checking => ipc::Standing::New,
+                        Standing::Good => ipc::Standing::Good,
+                        Standing::Bad(why) => ipc::Standing::Bad(why),
+                    },
+                    connections: m.connections as u32,
+                })
+                .collect(),
+            _ => {
+                let new = |url: &String| ipc::Mirror {
+                    url: url.clone(),
+                    standing: ipc::Standing::New,
+                    connections: 0,
+                };
+                job.row.mirrors.iter().map(new).collect()
+            }
+        })
     }
 
     pub fn destine(&self, id: i64, to: ipc::Destination) -> Answer<()> {
@@ -2097,10 +2179,24 @@ fn shown_name(job: &Job) -> String {
 
 fn check_address(url: &str) -> Answer<url::Url> {
     let url = url::Url::parse(url.trim()).map_err(|e| invalid(format!("invalid address: {e}")))?;
-    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-        return Err(invalid("only http and https addresses are supported"));
+    if !matches!(url.scheme(), "http" | "https" | "ftp") || !url.has_host() {
+        return Err(invalid("only http, https and ftp addresses are supported"));
     }
     Ok(url)
+}
+
+fn decoded(text: &str) -> String {
+    let pairs = format!("x={}", text.replace('+', "%2B"));
+    let found = url::form_urlencoded::parse(pairs.as_bytes()).next();
+    found.map_or(String::new(), |(_, value)| value.into_owned())
+}
+
+fn check_mirrors(urls: &[String]) -> Answer<()> {
+    if urls.len() > ipc::MOST_MIRRORS {
+        return Err(invalid("too many mirrors"));
+    }
+    check_fields(urls.iter())?;
+    urls.iter().try_for_each(|url| check_address(url).map(drop))
 }
 
 fn check_fields<'a>(mut all: impl Iterator<Item = &'a String>) -> Answer<()> {

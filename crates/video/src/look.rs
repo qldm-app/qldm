@@ -271,6 +271,13 @@ impl Looker {
         page
     }
 
+    /// The links that the browser found on a page.
+    pub fn links(&self, page: &str) -> Option<Vec<qldm_ipc::Link>> {
+        let asks = self.asks.lock().unwrap();
+        let (_, known) = asks.get(page).filter(|(at, _)| at.elapsed() < RECENT)?;
+        (!known.links.is_empty()).then(|| known.links.clone())
+    }
+
     pub fn find(&self, page: Page, stopped: &dyn Fn() -> bool) -> Result<Arc<Video>, Unfound> {
         let page = self.completed(page);
         let video = self.look(&page, RECENT, &[], stopped)?;
@@ -282,6 +289,7 @@ impl Looker {
                 self.remember(Page {
                     url: url.clone(),
                     list: false,
+                    links: Vec::new(),
                     ..page.clone()
                 });
             }

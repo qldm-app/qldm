@@ -46,11 +46,11 @@ impl Clock {
             .schedule
             .iter()
             .filter(|r| r.applies(self.weekday, self.minute));
-        let limits = now.filter_map(|r| match r.does {
+        let mut limits = now.filter_map(|r| match r.does {
             Does::Limit(limit) => Some(limit),
             Does::Run(_) => None,
         });
-        limits.last().unwrap_or(settings.rate_limit)
+        limits.next_back().unwrap_or(settings.rate_limit)
     }
 }
 

@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use qldm_ipc::plan::{Does, Ending, Line, MAIN, Rule, Site, Speeds, Then, Traffic};
 use qldm_ipc::torrent::{Contents, File, Peer, Sharing, Swarm, Torrent, Tracker};
 use qldm_ipc::{
-    Changes, Code, Decision, Download, Event, Folder, Happened, Leftover, Piece, Problem, Reply, Request, Settings,
-    State, Suggestions, Which, Why, video,
+    Changes, Code, Decision, Download, Event, Folder, Happened, Leftover, Link, Mirror, Piece, Problem, Reply, Request,
+    Settings, Standing, State, Status, Suggestions, Which, Why, video,
 };
 
 use crate::text;
@@ -28,6 +29,7 @@ struct Made {
     pieces: Vec<Piece>,
     pace: f64,
     events: Vec<Event>,
+    speeds: Vec<u32>,
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -38,11 +40,119 @@ fn dir(name: &str) -> PathBuf {
     }
 }
 
+/// Some addresses in different countries
+const SERVERS: [&str; 8] = [
+    "185.125.190.40",
+    "151.101.2.132",
+    "193.0.6.139",
+    "129.132.19.216",
+    "133.11.93.1",
+    "207.241.224.2",
+    "141.76.2.4",
+    "130.225.254.116",
+];
+
+fn address_of(host: &str, connection: usize) -> std::net::IpAddr {
+    let at = host.bytes().map(usize::from).sum::<usize>() % SERVERS.len();
+    // A second server for some of the connections
+    let at = at + usize::from(connection % 3 == 2);
+    SERVERS[at % SERVERS.len()].parse().expect("an address")
+}
+
+fn server_of(host: &str) -> qldm_ipc::Server {
+    let host = host.split('/').next().unwrap_or_default().to_owned();
+    qldm_ipc::Server {
+        address: Some(address_of(&host, 0)),
+        encrypted: true,
+        software: Some("nginx".into()),
+        host,
+    }
+}
+
+fn traffic() -> Vec<Traffic> {
+    let today = text::today();
+    let sites = [
+        ("releases.ubuntu.com", "iso", 6300),
+        ("videos.example.org", "mp4", 900),
+        ("github.com", "zip", 420),
+        ("archive.org", "flac", 640),
+        ("download.qgis.org", "msi", 1240),
+        ("example.org", "pdf", 30),
+        ("photos.example.net", "jpg", 180),
+        ("films.example.org", "webm", 700),
+        ("data.example.org", "csv", 90),
+    ];
+    let mut all = Vec::new();
+    for day in 0..400 {
+        for (i, (site, extension, megabytes)) in sites.iter().enumerate() {
+            let chance = (day * 7 + i as i32 * 13 + day * day % 11) % 10;
+            if chance < 3 {
+                all.push(Traffic {
+                    day: today - day,
+                    site: (*site).into(),
+                    extension: (*extension).into(),
+                    bytes: megabytes * MB * (4 + chance as u64) / 6,
+                    files: 1 + chance as u32,
+                });
+            }
+        }
+    }
+    all
+}
+
+fn past(id: i64, pace: f64) -> Vec<u32> {
+    let wave = |i: usize| {
+        let t = i as f64 + id as f64 * 7.;
+        let start = (i as f64 / 9.).min(1.);
+        pace * start * (1. + 0.16 * (t * 0.21).sin() + 0.1 * (t * 0.67).cos() + 0.05 * (t * 1.9).sin())
+    };
+    (0..150).map(|i| wave(i) as u32).collect()
+}
+
 impl Demo {
     pub fn new() -> Demo {
         let settings = Settings {
             download_dir: Some(dir("Downloads")),
             max_active: 3,
+            queues: vec![
+                Line::default(),
+                Line {
+                    id: 1,
+                    name: "Night".into(),
+                    max_active: 2,
+                    stopped: false,
+                },
+            ],
+            sites: vec![
+                Site {
+                    site: "archive.org".into(),
+                    dir: Some(dir("Music")),
+                    connections: 4,
+                    ..Default::default()
+                },
+                Site {
+                    site: "films.example.org".into(),
+                    queue: Some(1),
+                    rate_limit: 2 << 20,
+                    ..Default::default()
+                },
+            ],
+            schedule: vec![
+                Rule {
+                    on: true,
+                    days: [true; 7],
+                    from: 23 * 60,
+                    to: 7 * 60,
+                    does: Does::Run(1),
+                },
+                Rule {
+                    on: true,
+                    days: [true, true, true, true, true, false, false],
+                    from: 9 * 60,
+                    to: 17 * 60 + 30,
+                    does: Does::Limit(2 * MB as u32),
+                },
+            ],
             ..Settings::default()
         };
         let mut demo = Demo {
@@ -85,8 +195,8 @@ impl Demo {
                 9 * MB + 800 * 1024,
                 12000,
             ),
-            ("Harbour, short cut.mp4", "Videos", "vimeo.com", 96 * MB, 13000),
-            ("Over the ridge.webm", "Videos", "vimeo.com", 512 * MB, 86400),
+            ("Harbour, short cut.mp4", "Videos", "films.example.org", 96 * MB, 13000),
+            ("Over the ridge.webm", "Videos", "films.example.org", 512 * MB, 86400),
             ("Field recordings, vol. 2.flac", "Music", "archive.org", 588 * MB, 87400),
             (
                 "debian-13.3.0-amd64-netinst.iso",
@@ -157,7 +267,7 @@ impl Demo {
         );
         demo.fill(iso, &[1.0, 1.0, 1.0, 0.86, 1.0, 0.55, 1.0, 0.4, 0.71, 0.22, 0.3, 0.15]);
         let film = "Harbour at dawn, one hour of slow waves.mp4";
-        let film = demo.make(film, "www.youtube.com/watch", 412 * MB, State::Running, 1.6);
+        let film = demo.make(film, "videos.example.org/watch", 412 * MB, State::Running, 1.6);
         demo.fill(film, &[1.0, 0.62, 0.55, 0.4, 0.2, 0.18, 0.0, 0.0]);
         let wish = video::Wish {
             height: Some(1080),
@@ -248,14 +358,14 @@ impl Demo {
             let number = i as u32 + 1;
             let size = (180 + self.random(200)) * MB;
             let name = format!("{number:02} - Knots and splices, part {number}.mp4");
-            let id = self.make(&name, "www.youtube.com/watch", size, state, 2.0);
+            let id = self.make(&name, "videos.example.org/watch", size, state, 2.0);
             if state == State::Running {
                 self.fill(id, &[1.0, 0.5, 0.4, 0.1]);
             }
             let d = &mut self.downloads.get_mut(&id).expect("just made").d;
             d.video = Some(video::Wish::default());
             d.list = Some(video::InList {
-                url: "https://www.youtube.com/playlist?list=knots".into(),
+                url: "https://videos.example.org/playlist?list=knots".into(),
                 title: "Knots and splices".into(),
                 number,
                 count: 12,
@@ -337,6 +447,9 @@ impl Demo {
             moving: false,
             page: Some(format!("https://{host}/")),
             torrent: None,
+            server: Some(server_of(host)),
+            queue: MAIN,
+            then: Default::default(),
         };
         let events = vec![
             Event {
@@ -367,6 +480,7 @@ impl Demo {
                 pieces: Vec::new(),
                 pace: pace * MB as f64,
                 events,
+                speeds: past(id, pace * MB as f64),
             },
         );
         self.fill(id, &[0.0; 8]);
@@ -380,6 +494,7 @@ impl Demo {
             return;
         };
         let (all, size) = (weights.iter().sum::<u64>(), made.d.total.unwrap_or(0));
+        let host = made.d.server.as_ref().map(|s| s.host.clone()).unwrap_or_default();
         let mut start = 0;
         made.pieces = Vec::new();
         for (i, part) in parts.iter().enumerate() {
@@ -395,6 +510,8 @@ impl Demo {
                 done,
                 active: false,
                 speed: 0,
+                server: (done > 0).then(|| address_of(&host, i)),
+                waiting: false,
             });
             start = end;
         }
@@ -444,9 +561,11 @@ impl Demo {
                 let p = &mut made.pieces[*i];
                 p.done = (p.done + (share * seconds) as u64).min(p.end - p.start);
                 (p.active, p.speed) = (true, share as u64);
+                p.server = made.d.server.as_ref().map(|s| address_of(&s.host, *i));
             }
             made.d.connections = busy.len() as u32;
             made.d.speed = speed as u64;
+            made.speeds.push(speed as u32);
             made.d.done = made.pieces.iter().map(|p| p.done).sum();
             if open.is_empty() {
                 (made.d.state, made.d.speed, made.d.connections) = (State::Done, 0, 0);
@@ -532,6 +651,79 @@ impl Demo {
                     .get(&id)
                     .map(|m| Reply::Pieces(m.pieces.clone()))
                     .ok_or_else(unknown);
+            }
+            Request::Speeds { id } => {
+                let values = self.downloads.get(&id).ok_or_else(unknown)?.speeds.clone();
+                let all: u64 = values.iter().map(|v| u64::from(*v)).sum();
+                return Ok(Reply::Speeds(Box::new(Speeds {
+                    every: 2,
+                    average: all / values.len().max(1) as u64,
+                    peak: values.iter().copied().max().unwrap_or(0).into(),
+                    values,
+                })));
+            }
+            Request::Status => {
+                return Ok(Reply::Status(Status {
+                    daemon: String::new(),
+                    pid: 0,
+                    running: 0,
+                    queued: 0,
+                    speed: 0,
+                    data_dir: PathBuf::new(),
+                    release: Box::default(),
+                    ending: Some(Ending {
+                        what: Then::ShutDown,
+                        at: text::now() + 52,
+                    }),
+                }));
+            }
+            Request::Mirrors { .. } => {
+                let mirror = |url: &str, standing, connections| Mirror {
+                    url: url.into(),
+                    standing,
+                    connections,
+                };
+                return Ok(Reply::Mirrors(vec![
+                    mirror("https://mirror.example.net/iso/coast.iso", Standing::Good, 5),
+                    mirror("ftp://ftp.example.org/coast.iso", Standing::Good, 2),
+                    mirror(
+                        "https://old.example.com/coast.iso",
+                        Standing::Bad("the file has another size".into()),
+                        0,
+                    ),
+                ]));
+            }
+            Request::Links(_) => {
+                let link = |(url, text): (&str, &str)| Link {
+                    url: format!("https://example.org/{url}"),
+                    text: text.into(),
+                };
+                let mut all: Vec<Link> = [
+                    ("tides/2026-winter.pdf", "Tide tables, winter"),
+                    ("tides/2026-summer.pdf", "Tide tables, summer"),
+                    ("charts/north-coast.zip", "Charts of the north coast"),
+                    ("charts/south-coast.zip", "Charts of the south coast"),
+                    ("films/harbour.mp4", "Film: the harbour"),
+                    ("about", "About us"),
+                    ("contact", "Contact"),
+                ]
+                .map(link)
+                .into();
+                all.extend((1..=24).map(|n| link((&format!("photos/coast-{n:02}.jpg"), ""))));
+                return Ok(Reply::Links(all));
+            }
+            Request::Traffic { since } => {
+                let mut all = traffic();
+                all.retain(|t| t.day >= since);
+                return Ok(Reply::Traffic(all));
+            }
+            Request::Assign { ids, queue, then } => {
+                for id in ids {
+                    self.change(id, |d| {
+                        d.queue = queue.unwrap_or(d.queue);
+                        d.then = then.unwrap_or(d.then);
+                    });
+                }
             }
             Request::History { id } => {
                 return self

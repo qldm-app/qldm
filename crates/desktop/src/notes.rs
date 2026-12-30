@@ -3,6 +3,7 @@
 use qldm_language::{n, t};
 use std::collections::HashMap;
 
+use qldm_ipc::plan::Then;
 use qldm_ipc::{Changes, Download, Release, State};
 
 use crate::prefs::Prefs;
@@ -119,6 +120,15 @@ impl Watcher {
         .collect()
     }
 
+    /// Completed downloads that are to be opened. Call it before `notes`.
+    pub fn to_open(&self, changes: &Changes) -> Vec<i64> {
+        let Some(known) = &self.known else { return Vec::new() };
+        let ends = |d: &&Download| {
+            d.state == State::Done && d.then == Then::Open && known.get(&d.id).is_some_and(|s| *s != State::Done)
+        };
+        changes.items.iter().filter(ends).map(|d| d.id).collect()
+    }
+
     pub fn release(release: &Release, prefs: &Prefs) -> Option<Note> {
         let newer = release.newer.as_ref()?;
         let known = release.step.is_some() || prefs.told_version.as_ref() == Some(&newer.version);
@@ -210,6 +220,22 @@ mod tests {
             w.notes(&changes(false, &[(6, "failed")], &[]), &quiet, false)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_completed_download_is_opened_once() {
+        let mut w = Watcher::default();
+        let with = |state: &str| {
+            let mut c = changes(false, &[(1, state), (2, state)], &[]);
+            c.items[0].then = Then::Open;
+            c
+        };
+        assert!(w.to_open(&with("done")).is_empty(), "completed before the start");
+        w.notes(&with("running"), &Prefs::default(), false);
+        assert!(w.to_open(&with("running")).is_empty());
+        assert_eq!(w.to_open(&with("done")), [1]);
+        w.notes(&with("done"), &Prefs::default(), false);
+        assert!(w.to_open(&with("done")).is_empty());
     }
 
     #[test]

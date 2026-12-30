@@ -8,6 +8,7 @@ use std::ptr::{null, null_mut};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::CloseHandle;
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_FILENAME, SND_NODEFAULT};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{
@@ -96,7 +97,22 @@ pub fn transparency() -> bool {
         .is_ok_and(|on| on == 0)
 }
 
-pub fn sound() {
+/// Plays a WAV file, or the sound of the system.
+pub fn play(file: Option<&Path>) {
+    if let Some(file) = file {
+        let file = wide(file);
+        std::thread::spawn(move || {
+            // SAFETY: zero-terminated text that lives until the call returns.
+            if unsafe { PlaySoundW(file.as_ptr(), null_mut(), SND_FILENAME | SND_NODEFAULT) } == 0 {
+                beep();
+            }
+        });
+        return;
+    }
+    beep();
+}
+
+fn beep() {
     // SAFETY: a plain call.
     unsafe { MessageBeep(MB_ICONINFORMATION) };
 }

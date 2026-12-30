@@ -90,6 +90,8 @@ const STEPS: &[&str] = &[
     ALTER TABLE downloads ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;
     -- what happens when it is completed, as JSON
     ALTER TABLE downloads ADD COLUMN after TEXT;
+    -- other addresses of the file, as JSON
+    ALTER TABLE downloads ADD COLUMN mirrors TEXT;
     -- the bytes downloaded per day, site and extension, and the completed files
     CREATE TABLE traffic (
         day        INTEGER NOT NULL,
@@ -165,6 +167,7 @@ pub struct Row {
     pub referer: Option<String>,
     pub user_agent: Option<String>,
     pub fallback_url: Option<String>,
+    pub mirrors: Vec<String>,
     pub sha256: Option<String>,
     pub connections: u32,
     pub rate_limit: u32,
@@ -255,12 +258,14 @@ impl Store {
         let list = new.list.as_ref().map(serde_json::to_string).transpose()?;
         let after = Some(new.then).filter(|t| *t != Then::Nothing);
         let after = after.as_ref().map(serde_json::to_string).transpose()?;
+        let mirrors = Some(&new.mirrors).filter(|m| !m.is_empty());
+        let mirrors = mirrors.map(serde_json::to_string).transpose()?;
         let want = if new.paused { Want::Paused } else { Want::Queued };
         self.with(|db| {
             db.query_row(
                 "INSERT INTO downloads (url, dir, name, category, referer, user_agent, fallback_url, sha256, connections,
-                     rate_limit, priority, state, secrets, added_at, video, asks, torrent, list, queue, after, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
+                     rate_limit, priority, state, secrets, added_at, video, asks, torrent, list, queue, after, mirrors, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                      (SELECT coalesce(max(position), 0) + 1 FROM downloads))
                  RETURNING *",
                 params![
@@ -283,7 +288,8 @@ impl Store {
                     torrent,
                     list,
                     new.queue.unwrap_or_default(),
-                    after
+                    after,
+                    mirrors
                 ],
                 read,
             )
@@ -497,6 +503,12 @@ impl Store {
             )
         })
         .map(drop)
+    }
+
+    pub fn mirror(&self, id: i64, urls: &[String]) -> io::Result<()> {
+        let urls = serde_json::to_string(urls)?;
+        self.with(|db| db.execute("UPDATE downloads SET mirrors = ?2 WHERE id = ?1", params![id, urls]))
+            .map(drop)
     }
 
     pub fn works_in(&self, id: i64, work: &Path, file: Option<&Path>) -> io::Result<()> {
@@ -753,6 +765,10 @@ fn read(r: &SqlRow<'_>) -> rusqlite::Result<Row> {
         referer: r.get("referer")?,
         user_agent: r.get("user_agent")?,
         fallback_url: r.get("fallback_url")?,
+        mirrors: r
+            .get::<_, Option<String>>("mirrors")?
+            .and_then(|m| serde_json::from_str(&m).ok())
+            .unwrap_or_default(),
         sha256: r.get("sha256")?,
         connections: r.get("connections")?,
         rate_limit: r.get("rate_limit")?,

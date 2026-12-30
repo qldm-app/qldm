@@ -54,6 +54,7 @@ fn signed(body: Arc<Vec<u8>>, generation: Arc<AtomicUsize>, rate: usize) -> Serv
                 out,
                 &body,
                 Serve {
+                    headers: "",
                     etag: Some("\"v\""),
                     rate,
                     cut_after: Some(MB),

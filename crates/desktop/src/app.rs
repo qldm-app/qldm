@@ -57,13 +57,15 @@ pub struct App {
     /// When to ask the waiting questions.
     pub again: Option<Instant>,
     pub ended: bool,
+    /// The computer is about to be switched off.
+    ending: bool,
     first: Option<Order>,
     tray: Option<Tray>,
     watcher: Watcher,
     notifier: Notifier,
 }
 
-const USAGE: &str = "qldm-desktop [--tray | --quit | --video ADDRESS | --place ID | ADDRESS... | FILE.torrent...]\n\n  --tray  only the tray icon\n  --video look for a video on this page\n  --place ask for the name and folder of this download\n  --quit  pause all downloads and end the program and the daemon";
+const USAGE: &str = "qldm-desktop [--tray | --quit | --video ADDRESS | --links ADDRESS | --place ID | ADDRESS... | FILE.torrent...]\n\n  --tray  only the tray icon\n  --video look for a video on this page\n  --links list the links on this page\n  --place ask for the name and folder of this download\n  --quit  pause all downloads and end the program and the daemon";
 
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).map(plain).collect();
@@ -75,6 +77,7 @@ pub fn main() -> ExitCode {
         Some("--tray") => Order::Tray,
         Some("--quit") => Order::Quit,
         Some("--video") if args.get(1).is_some_and(|a| is_address(a)) => Order::Video(args[1].clone()),
+        Some("--links") if args.get(1).is_some_and(|a| is_address(a)) => Order::Links(args[1].clone()),
         Some("--place") if args.get(1).is_some_and(|a| a.parse::<i64>().is_ok()) => {
             Order::Place(args[1].parse().unwrap_or_default())
         }
@@ -114,7 +117,7 @@ fn plain(text: String) -> String {
 
 fn is_address(text: &str) -> bool {
     let begins = |with: &str| text.get(..with.len()).is_some_and(|t| t.eq_ignore_ascii_case(with));
-    begins("http://") || begins("https://") || begins("magnet:?") || is_torrent_file(text)
+    begins("http://") || begins("https://") || begins("ftp://") || begins("magnet:?") || is_torrent_file(text)
 }
 
 fn is_torrent_file(text: &str) -> bool {
@@ -180,6 +183,7 @@ impl App {
             questions: Vec::new(),
             again: None,
             ended: false,
+            ending: false,
             first: Some(order),
             tray: None,
             watcher: Watcher::default(),
@@ -254,12 +258,17 @@ impl App {
         let quiet = prefs.quiet_in_full_screen && places::is_screen_taken();
         if note.about == About::Finished && prefs.finished_card && places::has_corner() && !quiet {
             if prefs.sound {
-                shell::sound();
+                shell::play(prefs.sound_file.as_deref());
             }
             return self.show(Order::Finished(note.ids.clone()));
         }
         let tell = self.tell.clone();
-        let shown = self.notifier.show(note, prefs.sound, move |what, id| {
+        let own = prefs.sound_file.as_deref();
+        let own = own.filter(|_| prefs.sound && note.about == About::Finished);
+        if own.is_some() && !quiet {
+            shell::play(own);
+        }
+        let shown = self.notifier.show(note, prefs.sound && own.is_none(), move |what, id| {
             tell(Event::Clicked(what.into(), id));
         });
         if let Err(e) = shown {
@@ -304,6 +313,16 @@ impl App {
             Event::Changes(changes) => {
                 let prefs = self.prefs();
                 let looking = places::is_window_in_front();
+                for id in self.watcher.to_open(&changes) {
+                    self.open(id, false);
+                }
+                let ending = changes.status.as_ref().map(|s| s.ending.is_some());
+                if let Some(ending) = ending
+                    && std::mem::replace(&mut self.ending, ending) != ending
+                    && ending
+                {
+                    self.show(Order::Ending);
+                }
                 for note in self.watcher.notes(&changes, &prefs, looking) {
                     self.notify(&note, &prefs);
                 }
