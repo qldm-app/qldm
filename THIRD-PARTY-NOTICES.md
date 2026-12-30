@@ -75,6 +75,15 @@ THE SOFTWARE.
 Copyright 2020 The Archivo Project Authors. Licensed under the
 [SIL Open Font License 1.1](crates/window/assets/Archivo-OFL.txt).
 
+## Countries of servers
+
+`crates/countries/data` contains:
+
+- IP address ranges of [IP to Country Lite by DB-IP](https://db-ip.com), licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/),
+  converted to a smaller format.
+- Names of countries of the [Unicode CLDR](https://cldr.unicode.org), Copyright © 1991-2026 Unicode, Inc., licensed under the [Unicode License v3](https://www.unicode.org/license.txt).
+- Flags of [flag-icons](https://github.com/lipis/flag-icons), Copyright (c) 2013 Panayiotis Lipiridis, MIT License, combined into one picture.
+
 ## Rust crates
 
 All dependencies and their versions are listed in `Cargo.lock`. The license texts are included in the packages as `licenses.txt`. Notable components:

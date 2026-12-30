@@ -15,7 +15,7 @@
   <a href="CONTRIBUTING.md"><img alt="Rust 1.101 or later" src="https://img.shields.io/badge/Rust-1.101%2B-ff8a2a?labelColor=041620&logo=rust&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff8a2a?labelColor=041620"></a>
   <img alt="Interface built with GPUI" src="https://img.shields.io/badge/interface-GPUI-0b3246?labelColor=041620">
-  <a href="docs/GUIDE.md#browser-integration"><img alt="Extension for Edge, Brave, Firefox and Chrome" src="https://img.shields.io/badge/extension-Edge_%7C_Brave_%7C_Firefox_%7C_Chrome-0b3246?labelColor=041620"></a>
+  <a href="docs/GUIDE.md#browser-integration"><img alt="Extension for Chromium-based browsers and Firefox" src="https://img.shields.io/badge/extension-Chromium--based_browsers_%7C_Firefox-0b3246?labelColor=041620"></a>
 </p>
 
 <p align="center">
@@ -58,13 +58,22 @@
 | **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
 | **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
 | **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN adapter lock and SOCKS5 proxy |
-| **Queue** | Priorities, categories, automatic retries and speed limits for all downloads or a single one |
+| **Parts of videos** | Downloads a part between two times or single chapters. Adds chapters, cover and artist to the file |
+| **Queues and schedule** | Several queues, times for each queue and for speed limits, priorities, categories and automatic retries. Sleep, hibernate or shut down when all downloads are completed |
+| **Playback during the download** | Opens videos and music in a player while they are still downloading |
+| **Pages and feeds** | Lists all links or images on a page, expands numbered links such as `photo[001-120].jpg`, and downloads new items of podcasts, video channels and torrent feeds |
+| **Archives** | Shows the contents of ZIP archives on a server and downloads single files from them |
+| **Mirrors and FTP** | Downloads a file from several servers at the same time, and from FTP servers |
+| **Control from a phone** | Any browser in the same network can show, add and pause downloads after scanning a QR code |
+| **Rules and proxy** | Folder, queue, connections and speed limit per site. HTTP or SOCKS5 proxy for all downloads |
+| **Statistics** | Downloaded amounts by day, site and file type. Stored only on the computer |
+| **Backup** | Export and import of settings and list. Links can also be imported from text files and from IDM |
 | **Confirmation** | Asks for the file name and folder while the download is already running. Configurable per site and file type. Canceled downloads can be restored for ten minutes |
 | **Notices** | Reports files that were already downloaded, and web pages sent instead of a file. Silent in full-screen mode |
 | **Security** | SHA-256 checksums, signed updates, cookies and passwords stored encrypted and deleted after the download. Only your user account can access the download service |
 | **Privacy** | No account, ads or tracking |
 | **Written in Rust** | The download engine, background service and interface are native programs, without an embedded browser |
-| **Interface** | Dark and light theme, adjustable glass effect, search field with commands, tray window with progress and speed limit, keyboard shortcuts and command line |
+| **Interface** | Table or list, a window for each download, five themes with accent colors, adjustable glass effect, search field with commands, tray window, mini window, keyboard shortcuts and command line |
 
 ## Comparison with Internet Download Manager
 
@@ -78,7 +87,10 @@
 | Several connections per file | Yes | Yes |
 | Resumes after a restart | Yes | Yes |
 | Browser integration | Yes | Yes |
-| Scheduler | Planned | Yes |
+| Queues and scheduler | Yes | Yes |
+| Download of several files of a page | Yes | Yes |
+| Control from a phone | Yes | No |
+| RSS and Atom feeds | Yes | No |
 | Languages | English | More than 30 |
 
 As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
@@ -180,11 +192,10 @@ The programs are written to `target/release` and the packages to `target/package
 
 ## Roadmap
 
-- [ ] Download scheduler
 - [ ] Code signing
 - [ ] Browser extension in the extension stores
 
-Under consideration: batch download of all links on a page, translations, macOS support.
+Under consideration: macOS support.
 
 ## License
 

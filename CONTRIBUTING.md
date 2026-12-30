@@ -22,6 +22,7 @@ If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the W
 | `crates/sockets` | Sockets of `librqbit` with network adapter selection on Windows |
 | `crates/daemon` | Background service (`qldmd`): queue, database, updates |
 | `crates/ipc` | IPC protocol and client |
+| `crates/countries` | Countries of IP addresses and their flags. `tools/countries.mjs` creates the data |
 | `crates/language`, `crates/language-macro` | Translations: the macros `t!` and `n!` |
 | `languages` | One file per language: English text → translation |
 | `crates/window` | User interface (`qldm-window`) |

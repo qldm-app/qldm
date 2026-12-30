@@ -14,6 +14,7 @@ This document describes the interface of the background service (`qldmd`) for cl
 - [Temporary files](#temporary-files)
 - [Change notifications](#change-notifications)
 - [Videos](#videos)
+- [Archives](#archives)
 - [Torrents](#torrents)
 - [Updates](#updates)
 - [Settings](#settings)
@@ -70,13 +71,25 @@ methods return `unknown_method`.
 
 | Method | Parameters | Response |
 |---|---|---|
-| `status` | – | `status` |
+| `status` | – | `status`. `ending` contains `what` and `at` before the computer is switched off, `remote_error` the reason why other devices cannot connect |
 | `shutdown` | – | `done`. Saves all downloads and stops the service |
 | `add` | See [Downloads](#downloads) | `download` |
+| `assign` | `ids`; optional `queue`, `then` (`nothing`, `open`, `sleep`, `hibernate`, `shut_down`) | `done` |
 | `list` | `offset`, `limit` (maximum 500) | `downloads` with `total` and `items` |
 | `get` | `id` | `download` |
 | `changes` | `since`, `wait_ms`, `progress` | `changes`, see [Change notifications](#change-notifications) |
 | `pieces` | `id` | `pieces`: list of `start`, `end`, `done`, `active`, `speed` |
+| `speeds` | `id` | `speeds`: `every` (seconds between two values), `values`, `average` and `peak` in bytes per second |
+| `traffic` | `since` (days since 1970-01-01) | `traffic`: list of `day`, `site`, `extension`, `bytes`, `files` |
+| `mirrors` | `id`; optional `urls` to replace the mirrors | `mirrors` |
+| `play` | `id`; optional `file` (number in a torrent) | `play`: address on this computer that a player can read, also before completion |
+| `archive` | `id` | `archive`: files in the ZIP archive of a download, see [Archives](#archives) |
+| `links` | `url`; optional `referer`, `user_agent`, `cookie` | `links`: list of `url` and `text` |
+| `feed` | `id`; optional `again` to read it from the server | `feed`: `title`, `items`, `read_at`, `error` |
+| `take_items` | `id` of the feed, `urls` of the items | `done`. Downloads the items |
+| `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |
+| `export` | `path`; optional `prefs` (any JSON) | `count`: number of downloads in the file |
+| `import` | Path | `imported`: `added`, `prefs` |
 | `pause` | `"all"` or `{ "ids": [1, 2] }` | `done` |
 | `resume` | As `pause`. Failed downloads are resumed by ID only | `done` |
 | `remove` | `ids`, `delete_file` | `done` |
@@ -109,13 +122,17 @@ methods return `unknown_method`.
 
 | Field | Description |
 |---|---|
-| `url` | Required. HTTP or HTTPS URL, magnet link, or page URL if `video` is set |
+| `url` | Required. HTTP, HTTPS or FTP URL, magnet link, or page URL if `video` is set |
 | `dir`, `name` | Destination folder (absolute) and file name |
 | `category` | Name of a category |
 | `referer`, `user_agent`, `cookie`, `authorization` | Request headers |
 | `fallback_url` | Alternative URL |
+| `mirrors` | Further URLs of the same file |
 | `sha256` | Expected checksum |
 | `connections`, `rate_limit`, `priority` | Override the settings for this download |
+| `queue` | ID of the queue |
+| `then` | What happens after completion, as in `assign` |
+| `like` | ID of a download with the same URL whose cookies and headers are used |
 | `paused` | Adds the download in paused state |
 | `at_once` | Starts the download even if `max_active` is reached |
 | `ask`, `size` | See [Confirmation](#confirmation) |
@@ -223,10 +240,12 @@ To download a video, call `add` with the `url` returned by `look_up` and the fie
 | `ext` | Preferred file type. For `audio`: `mp3`, `m4a` or `opus` |
 | `subtitles`, `audio` | Languages |
 | `title` | Title, used as file name |
+| `part` | Start and end in seconds, to download only this part |
+| `member` | A file of a ZIP archive, see [Archives](#archives) |
 
 All fields are optional.
 
-Video downloads have the additional fields `title`, `step` (`looking` or `joining`), `about` (`total` is an estimate) and `note` (information for the user).
+Video downloads have the additional fields `title`, `step` (`looking`, `joining` or `unpacking`), `about` (`total` is an estimate) and `note` (information for the user).
 
 ### Playlists
 
@@ -245,6 +264,11 @@ Add each selected entry separately, with its `url`, a `video` without `formats`,
 | `season`, `episode` | As in the entry. If missing, they are determined when the download starts |
 | `folder` | Saves the file in a subfolder of `dir` with the name of the playlist, and in one for the season |
 | `numbered` | Adds the number, or season and episode, to the file name |
+
+## Archives
+
+`archive` reads the directory of a ZIP file from the server. The result is a list with `name`, `size`, `packed`, `at`, `deflated` and `crc`. To download one of the files, call `add` with the URL of the archive, `like` with
+the ID of the download, and `"video": { "title": "name.txt", "member": { … } }` with the entry of the list. The server must support resuming. Encrypted archives are not supported.
 
 ## Torrents
 
@@ -329,6 +353,17 @@ progress is available in `status`.
 | `torrent_proxy` | null | SOCKS5 proxy for torrents as `host:port` |
 | `torrent_proxy_user`, `torrent_proxy_password` | Empty | Login for the proxy. The password is stored encrypted, and answers contain `********` instead |
 | `look_for_releases` | true | Check for updates once a day |
+| `queues` | [] | List of `id`, `name`, `max_active` (0: no own limit) and `stopped`. The main queue has the ID 0 |
+| `schedule` | [] | List of `on`, `days` (seven values, Monday first), `from`, `to` (minutes since midnight) and `does`: `{ "run": <queue> }` or `{ "limit": <bytes per second> }` |
+| `when_done` | `nothing` | When all downloads are completed: `sleep`, `hibernate` or `shut_down`. Applies once |
+| `sites` | [] | Rules with `site` and optional `dir`, `queue`, `connections`, `rate_limit`, `user_agent` |
+| `feeds` | [] | List of `id`, `url`, `name`, `automatic`, `words`, `dir`, `queue`, `height`, `sound` |
+| `proxy` | `system` | For everything except torrents: `system`, `none`, `http` or `socks` |
+| `proxy_address`, `proxy_user`, `proxy_password` | Empty | As for torrents |
+| `chapters_and_cover` | true | Add chapters, cover and artist to videos and audio files |
+| `remote` | false | Control from other devices with a web page |
+| `remote_port` | 8130 | Port of this page |
+| `remote_key` | Generated | Secret part of its address |
 
 ## Error codes
 
@@ -346,6 +381,7 @@ requests and 1 MB for responses. The browser starts the host for each message. E
 | `add` | `url`; optional `finalUrl`, `name`, `referrer`, `cookie`, `userAgent`, `size`, `held` | `id`; `continued` if an existing download was resumed |
 | `drop` | `id` of a download added within the last minute | – |
 | `video` | `url`; optional `referrer`, `cookie`, `userAgent` | –. Opens the video window |
+| `links` | `page` as in `video`, `links` (list of `url` and `text`); optional `images` | –. Opens the window with the links or images |
 | `look` | As `video`, and `title`, `known`, `prepare` (only if the service is running) | `found`: title, duration, choices, languages, subtitles; `folders`: list of `dir` and `name` |
 | `take` | `page` as in `look`, `wish` (selected format), `place` (optional `dir`, `name`) | `id` |
 | `folder` | – | `folder` selected in the folder dialog, empty if canceled |

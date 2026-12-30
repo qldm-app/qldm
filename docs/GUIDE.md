@@ -2,11 +2,17 @@
 
 - [Installation](#installation)
 - [Main window](#main-window)
+- [Queues and schedule](#queues-and-schedule)
+- [Several files at once](#several-files-at-once)
+- [Feeds](#feeds)
+- [Control from other devices](#control-from-other-devices)
 - [Download confirmation](#download-confirmation)
 - [Browser integration](#browser-integration)
 - [Videos](#videos)
 - [Torrents](#torrents)
+- [Network](#network)
 - [Temporary files](#temporary-files)
+- [Export and import](#export-and-import)
 - [Updates](#updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
@@ -59,13 +65,16 @@ settings are located in `~/.local/share/qldm`. The AppImage and the archive also
 ![Main window](images/dark.webp)
 
 **Downloads** lists all downloads: active, queued, paused, failed and completed. The graph shows the download speed of the last minute, divided
-by download.
+by download. The buttons above the list select the view and its columns. Drag the border of a column to change its width, and click its title to sort. Double-click a download to
+open its window with the connections, the speed graph, the server, limits and the history.
 
 **Completed** lists all completed files by date, with filters by file type.
 
+**Queues**, **Schedule** and **Feeds** are described below. **Statistics** shows the downloaded amounts by day, site and file type. They are stored only on the computer.
+
 **Settings** contains all options.
 
-*Settings → Appearance* sets the theme, the row height and the *Glass effect*, which makes the windows translucent.
+*Settings → Appearance* sets the theme, the accent color, the row height, the mini window and the *Glass effect*, which makes the windows translucent.
 *Transparency* controls how much of the background shows through; above 50 %, text can be hard to read on some backgrounds. Windows turns transparency off in
 battery saver mode or when *Transparency effects* are disabled under *Personalization → Colors*. QLDM then uses its normal colors. On Linux, the background is
 visible through the window only if the desktop can blur it, such as KDE Plasma with Wayland. Other desktops show a colored background instead.
@@ -74,6 +83,7 @@ visible through the window only if the desktop can blur it, such as KDE Plasma w
 
 - Paste a link anywhere in the window with Ctrl+V.
 - Drag a link or a `.torrent` file onto the window.
+- Paste a link with a range of numbers or letters, such as `https://example.org/photo[001-120].jpg`, to add all of them.
 - Select *New download with options…* in the search field to set the file name, folder, sign-in, checksum, number of connections or speed limit.
 
 The search field also finds downloads and runs commands such as `pause`, `limit 2` or `limit none`.
@@ -88,9 +98,12 @@ Right-click a download to open its menu.
 | *Open source page* | Opens the web page that the download or video comes from |
 | *Copy link* | Copies the download address |
 | *Details* | Progress, connections and history |
+| *Play* | Opens a video, music or picture in the default player, also while downloading. Playback waits where data is missing |
+| *Show contents…* | Lists the files of a ZIP archive on the server, to download only some of them |
 | *Rename or move…* | Changes the file name or folder, also while downloading |
 | *Update link…* | Replaces an expired link. The download resumes if the file is the same |
 | *Speed limit…* | Limits this download |
+| *Queue*, *When completed* | Selects the queue, and what happens after this download |
 | *Move to top*, *Move to bottom* | Changes the queue order. Queued downloads can also be dragged |
 | *Download again* | Downloads a completed file again |
 | *Start seeding*, *Stop seeding* | For completed torrents |
@@ -103,6 +116,36 @@ menu to exit. Unfinished downloads resume at the next start.
 
 On Linux, a click opens the main window and a right-click opens the menu. GNOME shows tray icons only with an extension such as *AppIndicator*, which Ubuntu
 includes. Without a tray icon, open QLDM again from the application menu and quit it in the settings.
+
+## Queues and schedule
+
+Each queue on the page *Queues* has its own number of simultaneous downloads and can be stopped and started. The maximum number of active downloads in the settings applies to all queues together.
+*When all downloads are completed* lets the computer sleep, hibernate or shut down. A window with a countdown of 60 seconds allows you to prevent it.
+
+The page *Schedule* contains rules for the days and times of the week. A queue with such a rule runs only at these times. Other rules change the speed limit. The computer must be on.
+
+## Several files at once
+
+*List the links on this page* and *List the images on this page* in the menu of a page or of the extension open a list with filters. Images are listed in the largest size that the page offers, without
+icons. *List the selected links* appears if text is selected. Without the extension, paste the address of the page into the main window and select *List the links on this page*.
+
+## Feeds
+
+The page *Feeds* reads RSS and Atom feeds every 30 minutes: podcasts, video channels and torrent sites offer them. With *Download new items automatically*, everything that is published from then on is
+downloaded. Items that were already in the feed can be downloaded one by one.
+
+| Option | Description |
+|---|---|
+| *Words in the title* | Only for automatic downloads. `-word` excludes items, `one\|two` accepts either word |
+| *Folder*, *Queue* | For all downloads of this feed |
+| *Quality of videos* | For feeds whose items are pages with a video |
+
+## Control from other devices
+
+Turn on *Settings → Other devices → Control from other devices* and scan the QR code with a phone or tablet in the same network. A page opens in its browser that shows the downloads, adds links, pauses and
+resumes, and saves completed files to the device. The address contains a secret code, without which nothing is accessible. *Disconnect all* creates a new code.
+
+The connection is not encrypted, so use it only in networks that you trust. Windows may ask whether QLDM may accept connections from the network.
 
 ## Download confirmation
 
@@ -161,6 +204,8 @@ A *Download this video* button appears on video players in the browser. It offer
 folder. The button and its menu use the theme of the application. Alternatively, paste the address of the page into the main window. If no video is detected automatically, select *Find videos on this page*.
 
 - *All formats* lists every format provided by the site.
+- *Part* downloads only the part between two times, one of the chapters, or each chapter as a file. Videos are cut at the nearest key frame before the start.
+- Chapters, cover and artist are added to the files. This can be turned off under *Settings → Videos*.
 - MP3 files are converted from the site's audio at 192 kbit/s. On Linux, this requires `ffmpeg`. All other formats are saved without re-encoding.
 - Live streams can be downloaded after they end.
 - DRM-protected videos are not supported.
@@ -211,6 +256,14 @@ VPN or a proxy under *Settings → Torrents*:
 Both settings apply to torrents only, not to other downloads and not to the download of `.torrent` files from websites. With a VPN adapter, the names of trackers are resolved with the DNS server
 configured in the system.
 
+## Network
+
+*Settings → Network* contains the speed limit, the number of connections, a proxy for files and videos (*System default*, *HTTP* or *SOCKS5*), and rules for single sites: folder, queue, connections, speed
+limit and user agent. Torrents have their own proxy setting, see [VPN and proxy](#vpn-and-proxy).
+
+FTP addresses are supported, also with a user name and password in the address. If a server sends the file faster together with others, add their addresses as *Mirrors* on the page *Server* of the
+download. QLDM compares the files before it uses a mirror.
+
 ## Temporary files
 
 Unfinished downloads are stored in a temporary folder and moved to their destination when complete. The location is set under *Settings → Storage*:
@@ -222,6 +275,13 @@ Unfinished downloads are stored in a temporary folder and moved to their destina
 | *Destination folder* | Uses a hidden subfolder of the destination |
 
 Leftover files of downloads that are no longer in the list are deleted after 30 days. They can be reviewed on the same page.
+
+## Export and import
+
+*Settings → General → Backup* saves the settings and the list to a file. Passwords, cookies and completed torrents are not included. The import adds the downloads that are missing and pauses the
+unfinished ones. Folders that do not exist on the computer are replaced with the default folder.
+
+*Import…* also reads links from text files, and from the files that IDM exports (`.ef2`).
 
 ## Updates
 

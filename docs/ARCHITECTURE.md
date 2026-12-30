@@ -80,6 +80,14 @@ require user action.
 Download confirmation is a state of the download in the service. Unconfirmed downloads run in the temporary folder up to a configurable size and are not
 moved to the destination until they are confirmed.
 
+**Mirrors:** Before a mirror is used, its size and samples of its content are compared with the first server. The free connections are then divided among the servers.
+
+**Feeds:** `feeds.rs` reads the feeds every 30 minutes and remembers their items in the database. At the first time, all items count as known, so that only later ones are downloaded automatically.
+
+**Archives:** `zip.rs` in `crates/video` reads the directory at the end of a ZIP file and then only the range of the selected file. The size and the CRC-32 of the result are verified.
+
+**Control page:** `web.rs` is a small HTTP server without further dependencies. It sends files to media players, waiting where data is missing, and the control page to other devices.
+
 ## Storage
 
 ### Database
@@ -289,7 +297,8 @@ Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEA
 | Malicious file names and paths | Sanitizing of device names, separators and control characters |
 | Malicious media files | Bounds-checked parser without `unsafe`; MP3 conversion in a separate process with a time limit |
 | Credential leaks | Cookies are sent only to their origin, encrypted at rest (see below), deleted after completion, and never logged |
-| Access by other users or web pages | Named pipe with an access list for the current user, or a Unix socket with mode 0600 and a check of the user; data folder with mode 0700; no network port |
+| Access by other users or web pages | Named pipe with an access list for the current user, or a Unix socket with mode 0600 and a check of the user; data folder with mode 0700. A server for media players listens on the loopback address only, with a random key in the address |
+| Access through the control page for other devices | Turned off by default; every request needs a random key, which is compared in constant time; the page cannot read files or folders other than completed downloads |
 | Access by other extensions | Allow list in the native messaging manifest, verified by the host |
 | Misuse of the video button | Closed shadow root, trusted events only, URLs determined outside the page |
 | Command injection | No shell; arguments are passed as a list |
@@ -333,7 +342,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md#tests).
 - Sizes are estimated if the site does not provide them.
 - Segments of a stream are kept in memory until they are written.
 - Playlists are limited to 1,000 videos.
-- Chapters and thumbnails are not embedded.
+- Parts of a video begin at the key frame before the selected time.
 
 **Torrents**
 
