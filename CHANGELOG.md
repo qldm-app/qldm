@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - The window *Add QLDM to your browser* lists the installed browsers and offers the extension until one of them has it.
 - Opera, Vivaldi, Chromium, LibreWolf, Waterfox and Zen are detected.
@@ -15,11 +15,11 @@
 - Videos: a part between two times, or single chapters as files. Chapters, cover and artist are added to video and audio files.
 - ZIP archives on a server can be opened to download single files from them.
 - Feeds: downloads new items of RSS and Atom feeds, such as podcasts, video channels and torrents.
-- Control from other devices: a phone or tablet in the same network shows and adds downloads in its browser.
+- Control from other devices: a phone or tablet in the same network shows and adds downloads in its browser. Each device is connected with a one-time PIN, which the computer shows when the device asks, and can be disconnected.
 - Torrents can be limited to a VPN: they wait until it is connected and stop when it is disconnected.
 - Proxy for all downloads, rules for single sites, and statistics by day, site and file type.
 - Export and import of the settings and the list. Links can be imported from text files and from IDM.
-- New themes *Paper*, *Midnight* and *Black*, accent colors, sounds, and a mini window that stays in front of others.
+- New themes *Paper*, *Midnight* and *Black*, accent colors, sounds, and a mini window that stays in front of others. The video button in the browser uses the same theme and color.
 
 ## 0.6.1
 
