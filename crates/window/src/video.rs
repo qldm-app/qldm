@@ -297,6 +297,7 @@ impl Video {
                 subtitles: subtitles(c.kind == Kind::Audio),
                 audio: self.language.clone(),
                 part: self.selected(found, cx),
+                member: None,
             };
             if self.part == Part::Chapters {
                 let folder = if typed.is_empty() { &found.title } else { &typed };
@@ -317,6 +318,7 @@ impl Video {
                 subtitles: subtitles.filter(|_| !rule.sound).map(Into::into).into_iter().collect(),
                 audio: None,
                 part: None,
+                member: None,
             };
             (url, None, wish, Some(list))
         };

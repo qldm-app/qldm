@@ -194,6 +194,9 @@ pub struct Wish {
     /// Downloads only the part between two times, in seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<(f64, f64)>,
+    /// The address belongs to a ZIP archive, and only this file of it is downloaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<crate::archive::Member>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +204,7 @@ pub struct Wish {
 pub enum Step {
     Looking,
     Joining,
+    Unpacking,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

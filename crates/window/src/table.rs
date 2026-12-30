@@ -288,6 +288,7 @@ pub fn status(d: &Download, state: &State, l: &crate::look::Look) -> (String, Hs
             let step = match d.step {
                 Some(qldm_ipc::video::Step::Looking) => Some(t!("Reading page")),
                 Some(qldm_ipc::video::Step::Joining) => Some(t!("Merging")),
+                Some(qldm_ipc::video::Step::Unpacking) => Some(t!("Unpacking")),
                 _ if d.torrent.is_some() && text::torrent_step(d).is_some() => Some(t!("Searching for peers…")),
                 _ if d.done == 0 && d.speed == 0 => Some(t!("Connecting…")),
                 _ => None,

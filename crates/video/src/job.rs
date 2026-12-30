@@ -12,6 +12,7 @@ use qldm_engine::{
     Source, Unfound, faults, fetch_parts, fetch_range, fetch_small, free_space, hls::Part, names, part_of,
     rename_patiently, select, state_of, write_whole,
 };
+use qldm_ipc::archive::Member;
 use qldm_ipc::video::{Chapter, InList, Kind, Page, Step, Wish};
 use qldm_mux::{Container, Cut, SubtitleFile};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::choose::{self, Plan};
 use crate::look::{Format, Looker, RECENT, Track, Video, no};
 use crate::run::{Broken, run};
+use crate::zip;
 
 #[derive(Clone)]
 pub struct Order {
@@ -117,7 +119,15 @@ struct SubtitleEntry {
 
 const VERSION: u32 = 1;
 const JOURNAL: &str = "job.json";
-const OURS: [&str; 6] = ["job.json", "picture.", "sound.", "subtitles-", "joined.", "cover"];
+const OURS: [&str; 7] = [
+    "job.json",
+    "picture.",
+    "sound.",
+    "subtitles-",
+    "joined.",
+    "cover",
+    "packed.",
+];
 const COVER: &str = "cover";
 const LONGEST_NAME: usize = 120;
 const LARGEST_COVER: usize = 8 << 20;
@@ -481,6 +491,9 @@ impl Locate for There {
 
 impl Locate for Finder {
     fn locate(&self, fresh: bool) -> Result<Source, Unfound> {
+        if self.shared.order.wish.member.is_some() {
+            return Ok(self.with_pieces(self.shared.page_source()));
+        }
         let age = if fresh { Duration::ZERO } else { RECENT };
         let video = self.shared.look(age, std::slice::from_ref(&self.id))?;
         let like = self.shared.chosen.lock().unwrap().get(self.track).cloned();
@@ -490,7 +503,12 @@ impl Locate for Finder {
         while std::time::Instant::now() < until && !self.shared.stopped() {
             std::thread::sleep(LOOK_EVERY);
         }
-        let mut source = format.source()?;
+        Ok(self.with_pieces(format.source()?))
+    }
+}
+
+impl Finder {
+    fn with_pieces(&self, mut source: Source) -> Source {
         if !self.pieces.is_empty() {
             let piece = |&(at, len, seconds): &Piece| Part {
                 url: source.url.clone(),
@@ -500,7 +518,7 @@ impl Locate for Finder {
             };
             source.parts = Some(self.pieces.iter().map(piece).collect());
         }
-        Ok(source)
+        source
     }
 }
 
@@ -541,7 +559,10 @@ impl Shared {
         self.has_room(&folder, &journal)?;
         self.fetch_tracks(&folder, &mut journal)?;
         self.fetch_subtitles(&folder, &mut journal)?;
-        if !journal.as_it_is {
+        if let Some(member) = &self.order.wish.member {
+            self.book().step = Some(Step::Unpacking);
+            self.unpack(&folder, &journal, member)?;
+        } else if !journal.as_it_is {
             self.fetch_cover(&folder, &journal)?;
             self.book().step = Some(Step::Joining);
             let end = self.join(&folder, &mut journal);
@@ -554,7 +575,69 @@ impl Shared {
         self.finish(&target, journal)
     }
 
+    /// The address of the page itself, for files of an archive
+    fn page_source(&self) -> Source {
+        let page = &self.order.page;
+        Source {
+            url: page.url.clone(),
+            referer: page.referer.clone(),
+            user_agent: page.user_agent.clone(),
+            cookie: page.cookie.clone(),
+            ..Default::default()
+        }
+    }
+
+    fn begin_member(&self, member: &Member) -> Result<(PathBuf, Journal), Stop> {
+        const PIECE: u64 = 4 << 20;
+        let data = zip::data_of(self.page_source(), member)?;
+        let end = data + member.packed;
+        let piece = |at| (at, PIECE.min(end - at), 1.0);
+        let name = names::safe(member.file_name());
+        let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext).to_owned();
+        let journal = Journal {
+            version: VERSION,
+            url: self.order.page.url.clone(),
+            title: name.clone(),
+            seconds: None,
+            kind: Kind::Video,
+            ext: if ext.is_empty() { "bin".into() } else { ext.clone() },
+            as_it_is: false,
+            tracks: vec![TrackEntry {
+                file: "packed.data".into(),
+                format: String::new(),
+                whole: false,
+                bytes: Some(member.packed),
+                pieces: (data..end).step_by(PIECE as usize).map(piece).collect(),
+                placed: false,
+                begins: 0.0,
+            }],
+            subtitles: Vec::new(),
+            extra: Extra::default(),
+            note: None,
+            finished_as: None,
+        };
+        self.placed(&name, &ext, None, journal)
+    }
+
+    fn unpack(&self, folder: &Path, journal: &Journal, member: &Member) -> Result<(), Stop> {
+        let (from, to) = (folder.join(&journal.tracks[0].file), folder.join(product(journal)));
+        zip::unpack(&from, member, &to, &|| self.stopped()).map_err(|e| {
+            let _ = std::fs::remove_file(&to);
+            match e {
+                zip::Failed::Stopped => Stop::Stopped,
+                zip::Failed::Io(e) => disk(&to)(e),
+                zip::Failed::Damaged => {
+                    let _ = std::fs::remove_file(&from);
+                    fail("the file in the archive is damaged", false)
+                }
+            }
+        })
+    }
+
     fn begin(self: &Arc<Self>) -> Result<(PathBuf, Journal), Stop> {
+        if let Some(member) = &self.order.wish.member {
+            return self.begin_member(member);
+        }
         let video = self.look(RECENT, &self.order.wish.formats)?;
         self.go_on()?;
         let wish = &self.order.wish;
@@ -588,10 +671,15 @@ impl Shared {
         }
         *self.chosen.lock().unwrap() = formats;
 
+        self.placed(&self.name(&video), &plan.ext, video.season, journal)
+    }
+
+    /// Selects the name of the file and saves the journal.
+    fn placed(&self, name: &str, ext: &str, season: Option<u32>, journal: Journal) -> Result<(PathBuf, Journal), Stop> {
         let own = self.book().target.clone();
         let target = match own {
             Some(t) => t,
-            None => self.claim(&video, &plan.ext)?,
+            None => self.claim(name, ext, season)?,
         };
         let folder = part_of(&target);
         save(&folder, &journal).map_err(disk(&folder))?;
@@ -682,18 +770,26 @@ impl Shared {
         }
     }
 
-    fn claim(&self, video: &Video, ext: &str) -> Result<PathBuf, Stop> {
-        let ending = format!(".{ext}");
+    fn name(&self, video: &Video) -> String {
         let shown = self.order.wish.title.clone().filter(|t| !t.trim().is_empty());
         let shown = shown.filter(|_| self.order.wish.part.is_none());
         let shown = shown.unwrap_or_else(|| self.title(video));
         let list = self.order.list.as_ref();
-        let name = match (&self.order.name, shown.as_str(), list) {
-            (Some(name), ..) => name.clone(),
-            (None, title, Some(list)) => list.name(title, video.season, video.episode),
-            (None, title, None) => title.into(),
+        match list {
+            Some(list) => list.name(&shown, video.season, video.episode),
+            None => shown,
+        }
+    }
+
+    fn claim(&self, name: &str, ext: &str, season: Option<u32>) -> Result<PathBuf, Stop> {
+        let ending = if ext.is_empty() {
+            String::new()
+        } else {
+            format!(".{ext}")
         };
-        let stem = name.strip_suffix(&ending).unwrap_or(&name);
+        let list = self.order.list.as_ref();
+        let name = self.order.name.as_deref().unwrap_or(name);
+        let stem = name.strip_suffix(&ending).unwrap_or(name);
         let stem: String = names::safe(stem).chars().take(LONGEST_NAME).collect();
         let name = names::safe(&format!("{}{ending}", stem.trim_end_matches(['.', ' '])));
         for target in names::candidates(&self.order.dir, &name) {
@@ -706,7 +802,7 @@ impl Shared {
                 made => made.map_err(disk(&folder))?,
             }
             faults::at("video-claimed");
-            let season = list.filter(|l| l.folder && l.season.is_none()).and(video.season);
+            let season = list.filter(|l| l.folder && l.season.is_none()).and(season);
             let sorted = |l: &Arc<dyn Ledger>| season.map_or(Ok(()), |s| l.sorted(&InList::season_folder(s)));
             if let Some(l) = &self.order.ledger
                 && let Err(e) = sorted(l).and_then(|()| l.placed(&target))

@@ -41,6 +41,23 @@ pub struct Prefs {
     pub sort: Option<Sort>,
 }
 
+impl Prefs {
+    /// Takes over preferences from another computer, except for what belongs to this one.
+    pub fn import(&mut self, from: Prefs) {
+        let now = std::mem::take(self);
+        *self = Prefs {
+            main: now.main,
+            sound_file: from.sound_file.clone().filter(|f| f.is_file()),
+            welcomed: now.welcomed,
+            offer_browsers: now.offer_browsers,
+            told_about_tray: now.told_about_tray,
+            told_about_asking: now.told_about_asking,
+            told_version: now.told_version,
+            ..from
+        };
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum View {

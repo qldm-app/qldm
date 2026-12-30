@@ -30,6 +30,7 @@ use crate::store::{Page, Store};
 use crate::system::Document;
 use crate::text;
 
+mod backup;
 mod devices;
 mod network;
 
@@ -524,6 +525,7 @@ impl SettingsPage {
                 .on_click(add);
             all.push(div().pt(px(6.)).row().child(add).into_any_element());
         }
+        all.extend(self.backup(cx));
         all
     }
 

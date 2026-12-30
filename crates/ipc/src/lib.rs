@@ -1,8 +1,9 @@
 //! Protocol between the daemon and its clients, see docs/PROTOCOL.md.
 
+#[cfg_attr(unix, path = "socket.rs")]
+pub mod archive;
 mod client;
 mod frame;
-#[cfg_attr(unix, path = "socket.rs")]
 pub mod pipe;
 mod place;
 pub mod plan;
@@ -142,6 +143,18 @@ pub enum Request {
     Stay,
     /// The links on a web page.
     Links(video::Page),
+    /// Saves the settings, the preferences of the window and the list to a file, without passwords and cookies.
+    Export {
+        path: PathBuf,
+        #[serde(default)]
+        prefs: serde_json::Value,
+    },
+    /// Adds what `Export` has saved. Unfinished downloads are paused.
+    Import(PathBuf),
+    /// The files in the ZIP archive of a download, which does not have to be completed.
+    Archive {
+        id: i64,
+    },
     /// Answers the download confirmation.
     Decide {
         id: i64,
@@ -256,6 +269,9 @@ pub struct NewDownload {
     /// Starts immediately, ignoring `Settings::max_active`.
     pub at_once: bool,
     pub video: Option<video::Wish>,
+    /// Uses the sign-in data of another download with the same link, for files of the same archive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub like: Option<i64>,
     /// The playlist or series that a video belongs to.
     pub list: Option<video::InList>,
     /// Shows the confirmation if `Settings::ask` requires it.
@@ -871,9 +887,20 @@ pub enum Reply {
     Speeds(Box<plan::Speeds>),
     Traffic(Vec<plan::Traffic>),
     Links(Vec<Link>),
+    Archive(Vec<archive::Member>),
+    Count(usize),
+    Imported(Box<Imported>),
     Mirrors(Vec<Mirror>),
     /// An address on this computer
     Play(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Imported {
+    /// Downloads added to the list
+    pub added: usize,
+    pub prefs: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

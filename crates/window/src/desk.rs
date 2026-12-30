@@ -191,6 +191,7 @@ impl Desk {
         match wish {
             Wish::Main => self.with_main(cx, |_, _, _| {}),
             Wish::Details(id) => self.details(*id, cx),
+            Wish::Archive(_) => self.alone(wish.clone(), cx),
             _ if !matches!(self.main, Place::Closed) => {}
             Wish::Menu(..) => {}
             Wish::Ask(Act::Decide | Act::Settle, ids) => ids.iter().for_each(|id| self.place(*id, cx)),
@@ -458,6 +459,7 @@ impl Desk {
         let (title, height) = match &wish {
             Wish::Video(_) => (t!("Video"), 250.),
             Wish::Links(_) => (t!("Links"), 560.),
+            Wish::Archive(_) => (t!("Contents"), 560.),
             Wish::Ending => (t!("Shut down"), 250.),
             Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),
             _ => (t!("Download file"), 500.),

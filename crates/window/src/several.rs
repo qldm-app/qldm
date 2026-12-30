@@ -9,8 +9,9 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
+use qldm_ipc::archive::Member;
 use qldm_ipc::plan::MAIN;
-use qldm_ipc::video::Page;
+use qldm_ipc::video::{InList, Page, Wish};
 use qldm_ipc::{Link, NewDownload, Reply, Request};
 use qldm_language::{n, t};
 
@@ -33,6 +34,7 @@ struct Row {
     kind: Kind,
     on: bool,
     known: bool,
+    member: Option<Member>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +68,8 @@ pub struct Several {
     rows: Vec<Row>,
     /// The page of the links
     page: Option<String>,
+    /// The download whose archive contains the files
+    archive: Option<i64>,
     loading: bool,
     filter: Filter,
     words: Entity<InputState>,
@@ -121,6 +125,49 @@ impl Several {
         this
     }
 
+    /// The files in the archive of a download.
+    pub fn of_archive(store: Entity<Store>, id: i64, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::empty(store, window, cx);
+        (this.archive, this.loading) = (Some(id), true);
+        let found = this.store.read(cx).call(Request::Archive { id }, cx);
+        cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
+            let found = found.await;
+            let _ = this.update(cx, |this: &mut Self, cx| {
+                this.loading = false;
+                match found {
+                    Ok(Reply::Archive(files)) => this.unfold(files, cx),
+                    Ok(_) => {}
+                    Err(e) => this.trouble = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        this
+    }
+
+    fn unfold(&mut self, files: Vec<Member>, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let Some(url) = self
+            .archive
+            .and_then(|id| store.state.downloads.get(&id))
+            .map(|d| d.url.clone())
+        else {
+            return;
+        };
+        let row = |m: Member| Row {
+            url: url.clone(),
+            name: m.file_name().to_owned(),
+            text: m.name.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned(),
+            kind: Kind::of(&m.name),
+            on: false,
+            known: false,
+            member: Some(m),
+        };
+        self.rows = files.into_iter().map(row).collect();
+        self.sieve(cx);
+    }
+
     fn empty(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (by_type, usual, folders) = {
             let s = store.read(cx);
@@ -133,7 +180,7 @@ impl Several {
                 f.leave_open(t!("Category folders"), window, cx);
             }
         });
-        let words = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter by name or link")));
+        let words = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter by name")));
         let typed = cx.subscribe(&words, |this: &mut Self, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.sieve(cx);
@@ -145,6 +192,7 @@ impl Several {
             store,
             rows: Vec::new(),
             page: None,
+            archive: None,
             loading: false,
             filter: Filter::All,
             words,
@@ -172,6 +220,7 @@ impl Several {
                 on: on && !known,
                 known,
                 url: link.url,
+                member: None,
             }
         };
         self.rows = links.into_iter().map(row).collect();
@@ -205,18 +254,43 @@ impl Several {
         }
         let dir = self.folder.read(cx).dir(cx);
         let (store, queue, referer) = (self.store.clone(), self.queue, self.page.clone());
+        // Several files of an archive get a folder with its name.
+        let list = self.archive.filter(|_| self.count() > 1).and_then(|id| {
+            let d = store.read(cx).state.downloads.get(&id)?;
+            let name = text::name(d);
+            let title = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).to_owned();
+            Some(InList {
+                url: d.url.clone(),
+                title,
+                count: self.count() as u32,
+                folder: true,
+                ..Default::default()
+            })
+        });
+        let like = self.archive;
+        let mut number = 0;
         cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
             loop {
                 let next = this.update(cx, |this: &mut Self, _| {
-                    this.rows.iter().find(|r| r.on).map(|r| r.url.clone())
+                    let next = this.rows.iter().position(|r| r.on)?;
+                    Some((next, this.rows[next].url.clone(), this.rows[next].member.clone()))
                 });
-                let Ok(Some(url)) = next else { break };
+                let Ok(Some((at, url, member))) = next else { break };
+                number += 1;
+                let video = member.map(|m| Wish {
+                    title: Some(m.file_name().to_owned()),
+                    member: Some(m),
+                    ..Default::default()
+                });
                 let new = NewDownload {
                     url: url.clone(),
                     dir: dir.clone(),
                     paused,
                     queue,
                     referer: referer.clone(),
+                    video,
+                    like,
+                    list: list.clone().map(|l| InList { number, ..l }),
                     ..Default::default()
                 };
                 let answer = store
@@ -226,7 +300,7 @@ impl Several {
                     match answer {
                         Ok(reply) => {
                             this.store.update(cx, |s, cx| s.added(reply, cx));
-                            this.rows.retain(|r| r.url != url);
+                            this.rows.remove(at);
                         }
                         Err(e) => (this.trouble, this.sent) = (Some(e), false),
                     }
@@ -248,6 +322,8 @@ impl Several {
         let count = |f: Filter| self.rows.iter().filter(|r| f.has(r.kind)).count();
         all.map(|f| (f, count(f)))
             .filter(|(f, count)| *count > 0 || *f == self.filter)
+            // Everything in an archive is a file.
+            .filter(|(f, _)| self.archive.is_none() || *f != Filter::Files)
             .enumerate()
             .map(|(i, (f, count))| {
                 let label = format!("{} {}", f.name(), text::number(count as u64));
@@ -277,9 +353,11 @@ impl Several {
         let more = match () {
             _ if r.known => t!("Already in the list").into(),
             _ if !r.text.is_empty() && r.text != r.name => text::shown(&r.text),
+            _ if r.member.is_some() => String::new(),
             _ => text::host(&r.url),
         };
-        let link = r.url.clone();
+        let link = r.member.as_ref().map_or(&r.url, |m| &m.name).clone();
+        let size = r.member.as_ref().map(|m| text::size(m.size));
         div()
             .id(("row", i))
             .row()
@@ -291,7 +369,14 @@ impl Several {
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(link.clone()).build(w, cx))
             .child(check(("link", i), text::shown(&r.name), r.on, cx, set).flex_1())
             .child(icon(r.kind.icon(), 16., l.dim))
-            .child(div().flex_none().w(px(190.)).text_color(l.dim).child(one_line(more)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(if size.is_some() { 120. } else { 190. }))
+                    .text_color(l.dim)
+                    .child(one_line(more)),
+            )
+            .children(size.map(|size| div().flex_none().w(px(70.)).text_color(l.dim).text_end().child(size)))
             .into_any_element()
     }
 
@@ -333,6 +418,7 @@ impl Render for Several {
         let count = self.count();
         let title = match &self.page {
             Some(page) => t!("Links on {}", text::host(page)),
+            None if self.archive.is_some() => t!("Contents of the archive").into(),
             None => n!(self.rows.len(), "1 link", "{n} links"),
         };
         let seen = self.seen.clone();
@@ -346,7 +432,7 @@ impl Render for Several {
                 cx.notify();
             });
         });
-        let sieves = self.page.is_some() || self.rows.len() > 12;
+        let sieves = self.page.is_some() || self.archive.is_some() || self.rows.len() > 12;
         let filters = if sieves { self.filters(cx) } else { Vec::new() };
         let me = cx.entity();
         let shown = seen.len();
@@ -359,7 +445,9 @@ impl Render for Several {
         let high = ROW * (shown as f32).clamp(if sieves { SHOWN } else { 1. }, SHOWN);
         let nothing = (shown == 0 && self.trouble.is_none()).then(|| {
             let words = match self.loading {
+                true if self.archive.is_some() => t!("Reading archive…"),
                 true => t!("Reading page"),
+                false if self.archive.is_some() => t!("No files found."),
                 false => t!("No links found."),
             };
             div().absolute().top(px(10.)).text_color(l.dim).says(words)

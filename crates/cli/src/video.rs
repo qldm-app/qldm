@@ -229,6 +229,7 @@ fn add(client: &mut Client, add: Add) -> Done {
             subtitles: add.subtitles.clone(),
             audio: add.audio.clone(),
             part: add.part,
+            member: None,
         };
         let new = NewDownload {
             url,

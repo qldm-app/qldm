@@ -476,6 +476,10 @@ impl Render for Question {
         };
         let line = l.clone();
         let decide = |answer| cx.listener(move |q: &mut Self, _: &gpui::ClickEvent, _, cx| q.answer(answer, cx));
+        let contents = cx.listener(|q: &mut Self, _: &gpui::ClickEvent, _, cx| {
+            let id = q.id;
+            q.store.update(cx, |_, cx| cx.emit(crate::acts::Wish::Archive(id)));
+        });
         let (yes, later, no) = (
             decide(Decision::Download),
             decide(Decision::Later),
@@ -569,6 +573,9 @@ impl Render for Question {
                                 )
                             })
                             .child(div().flex_1())
+                            .when(crate::acts::has_contents(&d), |r| {
+                                r.child(Button::new("contents", t!("Contents…")).quiet().on_click(contents))
+                            })
                             .child(Button::new("no", t!("Cancel")).quiet().on_click(no)),
                     ),
             )

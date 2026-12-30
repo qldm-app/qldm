@@ -20,6 +20,7 @@ use qldm_video::job::Common;
 use qldm_video::programs::NOT_THERE;
 use qldm_video::{Looker, Order, Programs, choose, known, programs};
 
+use crate::backup;
 use crate::folders;
 use crate::log::Log;
 use crate::media::Media;
@@ -1041,6 +1042,13 @@ impl Queue {
             &new.name,
         ];
         check_fields(headers.into_iter().flatten().chain([&new.url]))?;
+        if let Some(id) = new.like.take() {
+            let page = self.page_of(id)?;
+            if page.url != new.url {
+                return Err(invalid("the other download has a different link"));
+            }
+            (new.referer, new.user_agent, new.cookie) = (page.referer, page.user_agent, page.cookie);
+        }
         if let Some(wish) = &new.video {
             check_wish(wish)?;
             let page = self.looker.completed(Page {
@@ -1250,6 +1258,32 @@ impl Queue {
         drop(state);
         self.poke();
         Ok(())
+    }
+
+    /// The address of a download with its sign-in data
+    fn page_of(&self, id: i64) -> Answer<Page> {
+        let row = self.lock().jobs.get(&id).ok_or_else(|| missing(id))?.row.clone();
+        let secrets = self.store.secrets(id).map_err(internal)?;
+        Ok(Page {
+            url: row.url,
+            referer: row.referer,
+            user_agent: row.user_agent,
+            cookie: secrets.cookie,
+            ..Default::default()
+        })
+    }
+
+    /// The files in the ZIP archive of a download
+    pub fn archive(&self, id: i64) -> Answer<Vec<ipc::archive::Member>> {
+        let page = self.page_of(id)?;
+        let source = qldm_engine::Source {
+            url: page.url,
+            referer: page.referer,
+            user_agent: page.user_agent,
+            cookie: page.cookie,
+            ..Default::default()
+        };
+        qldm_video::zip::list(source).map_err(|e| Problem::new(Code::Failed, e.why))
     }
 
     pub fn list(&self, offset: usize, limit: usize) -> (usize, Vec<ipc::Download>) {
@@ -1910,6 +1944,64 @@ impl Queue {
         Ok(shown(new))
     }
 
+    /// Saves the settings and the list, and returns the number of downloads.
+    pub fn export(&self, path: &Path, prefs: serde_json::Value) -> Answer<usize> {
+        if !path.is_absolute() {
+            return Err(invalid("the path must be absolute"));
+        }
+        let settings = serde_json::to_value(self.settings()).map_err(|e| internal(e.into()))?;
+        let rows = self.store.all().map_err(internal)?;
+        backup::write(path, settings, prefs, rows).map_err(|e| Problem::new(Code::Failed, e.to_string()))
+    }
+
+    pub fn import(&self, path: &Path) -> Answer<ipc::Imported> {
+        let backup = backup::read(path).map_err(|e| Problem::new(Code::Failed, e.to_string()))?;
+        let settings = backup::fitting(backup.settings);
+        if self.change_settings(settings.clone()).is_err() {
+            // One that this version does not accept does not affect the others.
+            for (name, value) in settings {
+                let _ = self.change_settings([(name, value)].into_iter().collect());
+            }
+        }
+        let mut known = backup::Known::new(self.lock().jobs.values().map(|j| &j.row));
+        let mut added = 0;
+        for mut item in backup.downloads {
+            if !known.learn(&item) {
+                continue;
+            }
+            let new = &mut item.download;
+            (new.paused, new.ask, new.at_once) = (true, false, false);
+            let result = match &item.done {
+                Some(done) => self.add_done(new, done),
+                None => {
+                    new.dir = new.dir.take().filter(|d| backup::is_usable(d));
+                    self.add(item.download).map(drop)
+                }
+            };
+            match result {
+                Ok(()) => added += 1,
+                Err(e) => self.log.write(format!("a download was not imported: {}", e.message)),
+            }
+        }
+        Ok(ipc::Imported {
+            added,
+            prefs: backup.prefs,
+        })
+    }
+
+    fn add_done(&self, new: &NewDownload, done: &backup::Done) -> Answer<()> {
+        check_address(&new.url)?;
+        let dir = done.file.parent().unwrap_or(Path::new(""));
+        if !done.file.is_absolute() {
+            return Err(invalid("the file has no absolute path"));
+        }
+        let mut state = self.lock();
+        if let Some(row) = self.store.add_done(new, dir, done).map_err(internal)? {
+            self.enter(&mut state, row, false);
+        }
+        Ok(())
+    }
+
     /// Starts or stops the control page for other devices, as set.
     pub fn open_to_others(self: &Arc<Queue>) {
         let settings = self.settings();
@@ -2327,7 +2419,8 @@ fn check_wish(wish: &Wish) -> Answer<()> {
             .chain(&wish.formats)
             .chain(&wish.subtitles)
             .chain(&wish.audio)
-            .chain([&wish.ext]),
+            .chain([&wish.ext])
+            .chain(wish.member.iter().map(|m| &m.name)),
     )?;
     if wish.formats.len() > 10 || wish.subtitles.len() > 100 {
         return Err(invalid("too many formats or subtitles"));
@@ -2376,8 +2469,10 @@ fn folder(new: &mut NewDownload, url: Option<&url::Url>, settings: &Settings) ->
             .ok_or_else(|| invalid(format!("category {name} not found")));
     }
     let name = url.map_or("", |url| name_of(new, url));
+    let member = new.video.as_ref().and_then(|w| w.member.as_ref());
     let extension = match &new.video {
         _ if new.torrent.is_some() => Some(TORRENT),
+        _ if member.is_some() => member.and_then(|m| m.file_name().rsplit_once('.').map(|(_, e)| e)),
         Some(wish) if wish.ext.is_empty() => Some("mp4"),
         Some(wish) => Some(wish.ext.as_str()),
         None => name.rsplit_once('.').map(|(_, e)| e),

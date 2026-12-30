@@ -86,7 +86,7 @@ impl Frame {
             window,
             |frame: &mut Frame, _, wish: &Wish, window, cx| match wish {
                 Wish::Menu(at, ids) => frame.open_menu(*at, ids.clone(), false, window, cx),
-                Wish::Main | Wish::Details(_) => {}
+                Wish::Main | Wish::Details(_) | Wish::Archive(_) => {}
                 Wish::Ask(Act::Decide, _) if frame.dialog.is_some() => {}
                 wish => frame.open_dialog(wish, window, cx),
             },

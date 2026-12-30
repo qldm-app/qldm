@@ -12,6 +12,7 @@ use qldm_video::{Job, Looker, Order, Programs, programs, tidy_up};
 use serde_json::{Value, json};
 use testkit::{Asked, Folder, MB, Serve, Server, folder, media, send_file, send_page, send_plain, send_status};
 
+const ARCHIVE: &[u8] = include_bytes!("files/small.zip");
 const COVER: &[u8] = b"\xFF\xD8\xFF\xE0 a picture";
 
 fn stand_in() -> PathBuf {
@@ -99,6 +100,7 @@ fn site(trouble: &Arc<Trouble>) -> Server {
                 send_file(asked, out, &picture, how)
             }
             "/s.m4a" => send_file(asked, out, &sound, how),
+            "/files.zip" => send_file(asked, out, ARCHIVE, how),
             "/cover.jpg" => send_plain(out, COVER, 0),
             "/list.m3u8" => send_plain(out, b"#EXTM3U\n#EXTINF:4,\n0.ts\n#EXTINF:4,\n1.ts\n#EXT-X-ENDLIST\n", 0),
             "/0.ts" => send_plain(out, &stream[..MB], how.rate),
@@ -713,4 +715,38 @@ fn a_part_of_a_stream() {
     assert!(matches!(&end.phase, Phase::Done(_)), "{end:?}");
     let asked = p.trouble.seen.lock().unwrap().len();
     assert_eq!(asked, 1);
+}
+
+#[test]
+fn single_files_of_an_archive() {
+    let p = Place::new("archive");
+    let source = qldm_engine::Source {
+        url: p.site.url("/files.zip"),
+        ..Default::default()
+    };
+    let all = qldm_video::zip::list(source).map_err(|e| e.why).unwrap();
+    let names: Vec<_> = all.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["notes/tides.txt", "charts/north.bin", "LICENSE"]);
+    let wish = |i: usize| Wish {
+        title: Some(all[i].file_name().into()),
+        member: Some(all[i].clone()),
+        ..Default::default()
+    };
+    for (i, member) in all.iter().enumerate() {
+        let end = p.start("/files.zip", wish(i)).wait();
+        let file = p.files().join(member.file_name());
+        assert_eq!(end.phase, Phase::Done(file.clone()), "{end:?}");
+        assert_eq!(std::fs::metadata(file).unwrap().len(), member.size);
+    }
+    let text = std::fs::read_to_string(p.files().join("tides.txt")).unwrap();
+    assert!(text.starts_with("High water at noon.\nHigh"));
+    assert_eq!(p.trouble.looks.load(SeqCst), 0, "no page is read");
+
+    let mut changed = wish(0);
+    changed.member.as_mut().unwrap().at += 1;
+    let end = p.start("/files.zip", changed).wait();
+    assert!(
+        matches!(&end.phase, Phase::Failed(why) if why.contains("changed")),
+        "{end:?}"
+    );
 }

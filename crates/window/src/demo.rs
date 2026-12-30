@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use qldm_ipc::archive::Member;
 use qldm_ipc::plan::{Does, Ending, Line, MAIN, Rule, Site, Speeds, Then, Traffic};
 use qldm_ipc::torrent::{Contents, File, Peer, Sharing, Swarm, Torrent, Tracker};
 use qldm_ipc::{
@@ -696,6 +697,23 @@ impl Demo {
                         0,
                     ),
                 ]));
+            }
+            Request::Archive { .. } => {
+                let file = |(name, size): (&str, u64)| Member {
+                    name: name.into(),
+                    size,
+                    ..Default::default()
+                };
+                let mut all: Vec<Member> = [
+                    ("Read me first.pdf", 212_000),
+                    ("maps/north-coast.png", 18_400_000),
+                    ("maps/south-coast.png", 21_900_000),
+                    ("films/survey.mp4", 640_000_000),
+                ]
+                .map(file)
+                .into();
+                all.extend((1..=9).map(|n| file((&format!("data/2026-{n:02}.csv"), n * 5_300_000))));
+                return Ok(Reply::Archive(all));
             }
             Request::Links(_) => {
                 let link = |(url, text): (&str, &str)| Link {

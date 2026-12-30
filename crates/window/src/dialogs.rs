@@ -59,6 +59,12 @@ pub fn open(wish: &Wish, store: Entity<Store>, window: &mut Window, cx: &mut App
         Wish::Links(page) => Some(shown::<Closed, _>(
             cx.new(|cx| Several::of_page(store, page.clone(), window, cx)),
         )),
+        Wish::Archive(id) => {
+            store.read(cx).state.downloads.get(id)?;
+            Some(shown::<Closed, _>(
+                cx.new(|cx| Several::of_archive(store, *id, window, cx)),
+            ))
+        }
         Wish::Options(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Options::new(store, link.clone(), window, cx)),
         )),

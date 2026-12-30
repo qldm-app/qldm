@@ -14,6 +14,7 @@ pub enum Act {
     Open,
     Reveal,
     Play,
+    Inside,
     Pause,
     Resume,
     Decide,
@@ -41,6 +42,7 @@ impl Act {
             Act::Open => t!("Open"),
             Act::Reveal => t!("Show in folder"),
             Act::Play => t!("Play"),
+            Act::Inside => t!("Show contents…"),
             Act::Pause => t!("Pause"),
             Act::Resume => t!("Resume"),
             Act::Decide => t!("Confirm…"),
@@ -68,6 +70,7 @@ impl Act {
             Act::Open => "open",
             Act::Reveal | Act::Settle => "folder",
             Act::Play => "watch",
+            Act::Inside => "zip",
             Act::Pause => "pause",
             Act::Resume => "play",
             Act::Decide => "ask",
@@ -112,6 +115,7 @@ pub fn offered(state: &State, ids: &[i64]) -> Vec<Vec<Act>> {
     add(0, one && every(&can_play), Act::Play);
     add(0, some(&can_pause), Act::Pause);
     add(0, some(&can_resume), Act::Resume);
+    add(0, one && every(&has_contents), Act::Inside);
     let shared = |d: &Download| sharing(d).is_some();
     let torrent = |d: &Download| d.torrent.is_some();
     add(0, one && every(&|d| there(d) && torrent(d) && !shared(d)), Act::Share);
@@ -169,8 +173,15 @@ pub fn can_play(d: &Download) -> bool {
     }
 }
 
+/// Whether single files can be downloaded from the archive.
+pub fn has_contents(d: &Download) -> bool {
+    let is_web = d.url.starts_with("https://") || d.url.starts_with("http://");
+    let is_file = d.video.is_none() && d.torrent.is_none() && d.state != Doing::Done;
+    is_web && is_file && qldm_ipc::archive::is_archive(&text::name(d))
+}
+
 pub fn page_of(d: &Download) -> Option<&str> {
-    let page = if d.video.is_some() {
+    let page = if d.video.as_ref().is_some_and(|v| v.member.is_none()) {
         Some(d.url.as_str())
     } else {
         d.page.as_deref()
@@ -187,6 +198,8 @@ pub enum Wish {
     Several(Vec<String>),
     /// The links on a page
     Links(String),
+    /// The files in the archive of a download
+    Archive(i64),
     Options(String),
     Video(String),
     Welcome,
@@ -242,6 +255,7 @@ impl Store {
                 self.tell(Request::Share { id: d.id, on }, cx);
             }
             Act::Play => self.play(d.id, None, cx),
+            Act::Inside => cx.emit(Wish::Archive(d.id)),
             Act::Pause => self.tell(Request::Pause(which), cx),
             Act::Resume => self.tell(Request::Resume(which), cx),
             Act::First => self.tell(place(Place::First), cx),

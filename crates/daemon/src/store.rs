@@ -296,6 +296,19 @@ impl Store {
         })
     }
 
+    /// Adds a download that was completed before.
+    pub fn add_done(&self, new: &NewDownload, dir: &Path, done: &crate::backup::Done) -> io::Result<Option<Row>> {
+        let row = self.add(new, dir, false)?;
+        let file = text(&done.file)?;
+        self.with(|db| {
+            db.execute(
+                "UPDATE downloads SET state = 'done', file = ?2, size = ?3, added_at = ?4, finished_at = ?5 WHERE id = ?1",
+                params![row.id, file, done.size as i64, done.added_at, done.finished_at],
+            )
+        })?;
+        self.get(row.id)
+    }
+
     pub fn all(&self) -> io::Result<Vec<Row>> {
         self.with(|db| {
             db.prepare("SELECT * FROM downloads ORDER BY id")?

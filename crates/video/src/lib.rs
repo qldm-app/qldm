@@ -9,6 +9,7 @@ pub mod mp3;
 mod native;
 pub mod programs;
 mod run;
+pub mod zip;
 
 pub use job::{Job, Order, Status, tidy_up};
 pub use look::Looker;

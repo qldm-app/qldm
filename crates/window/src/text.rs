@@ -318,6 +318,9 @@ pub fn name(d: &Download) -> String {
     if let (Some(title), true) = (&d.title, d.torrent.is_some()) {
         return title.clone();
     }
+    if let Some(member) = d.video.as_ref().and_then(|w| w.member.as_ref()) {
+        return member.file_name().to_owned();
+    }
     if let (Some(title), Some(wish)) = (&d.title, &d.video) {
         return format!("{title}.{}", if wish.ext.is_empty() { "mp4" } else { &wish.ext });
     }
@@ -325,6 +328,31 @@ pub fn name(d: &Download) -> String {
         return format!("{}, {}", list.title, list.number);
     }
     name_in(&d.url)
+}
+
+/// The links in a text file, or in a file that another download manager has exported
+pub fn links_of_file(bytes: &[u8]) -> Vec<String> {
+    let text = match bytes {
+        [0xFF, 0xFE, rest @ ..] => {
+            let units = rest.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b));
+            String::from_utf16_lossy(&units.collect::<Vec<_>>())
+        }
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    };
+    let is_link = |word: &&str| {
+        let word = word.to_ascii_lowercase();
+        ["http://", "https://", "ftp://", "ftps://", "magnet:"]
+            .iter()
+            .any(|start| word.starts_with(start))
+    };
+    let mut found: Vec<String> = Vec::new();
+    // Lines such as "referer: https://…" describe the link before them.
+    for link in text.lines().filter_map(|l| l.split_whitespace().next().filter(is_link)) {
+        if !found.iter().any(|f| f == link) {
+            found.push(link.to_owned());
+        }
+    }
+    found
 }
 
 /// Identifies a video regardless of additions to its address.
@@ -406,7 +434,9 @@ pub fn host(address: &str) -> String {
 
 pub fn source(d: &Download) -> String {
     let host = host(&d.url);
-    let Some(wish) = &d.video else { return host };
+    let Some(wish) = d.video.as_ref().filter(|w| w.member.is_none()) else {
+        return host;
+    };
     let site = host.trim_start_matches("m.");
     match (wish.kind, wish.height) {
         (video::Kind::Audio, _) => t!("{site}, audio"),
@@ -983,5 +1013,15 @@ pub mod tests {
         ] {
             assert!(!is_video_page(no), "{no}");
         }
+    }
+
+    #[test]
+    fn links_from_a_file() {
+        let idm = "<\r\nhttps://a.example/1.zip\r\nreferer: https://a.example/\r\nUser-Agent: X\r\n>\r\n<\r\nhttp://b.example/2.iso\r\n>\r\n";
+        let wanted = ["https://a.example/1.zip", "http://b.example/2.iso"];
+        assert_eq!(links_of_file(idm.as_bytes()), wanted);
+        let wide: Vec<u8> = idm.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(links_of_file(&[&[0xFF, 0xFE][..], &wide].concat()), wanted);
+        assert!(links_of_file(b"nothing\n\xFF\x00").is_empty());
     }
 }

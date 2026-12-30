@@ -1,5 +1,6 @@
 //! The daemon: download queue, database and IPC server.
 
+mod backup;
 mod folders;
 mod links;
 pub mod log;

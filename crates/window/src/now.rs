@@ -613,6 +613,7 @@ impl List {
             _ if text::torrent_step(d).is_some() => text::torrent_step(d).unwrap_or_default().into(),
             _ if d.step == Some(Step::Looking) => t!("reading page").into(),
             _ if d.step == Some(Step::Joining) => t!("merging").into(),
+            _ if d.step == Some(Step::Unpacking) => t!("unpacking").into(),
             (Some(total), done) if d.about => t!("about {}", text::part_of(done, total)),
             (Some(total), done) => text::part_of(done, total),
             (None, 0) => t!("connecting").into(),

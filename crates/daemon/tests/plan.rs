@@ -193,3 +193,95 @@ fn links_on_a_page() {
     let urls: Vec<_> = links.iter().map(|l| l.url.clone()).collect();
     assert_eq!(urls, [s.url("/files/a.zip"), s.url("/b.png")]);
 }
+
+#[test]
+fn the_list_and_the_settings_move_to_another_computer() {
+    let s = server(0);
+    let (one, two, dir) = (folder("plan", "from"), folder("plan", "to"), folder("plan", "moved"));
+    let mut d = start(&one, None);
+    d.settings(
+        json!({ "max_active": 7, "proxy_password": "secret", "queues": [{ "id": 4, "name": "Night" }],
+        "download_dir": dir.to_path_buf() }),
+    );
+    let new = |name: &str| NewDownload {
+        url: s.url(&format!("/{name}.bin")),
+        dir: Some(dir.to_path_buf()),
+        cookie: Some("pass=1".into()),
+        queue: Some(4),
+        ..Default::default()
+    };
+    d.add_as(new("a"));
+    d.until("the file", all_done);
+    d.add_as(NewDownload {
+        paused: true,
+        ..new("b")
+    });
+    let path = one.join("backup.json");
+    let export = Request::Export {
+        path: path.clone(),
+        prefs: json!({ "theme": "dark" }),
+    };
+    assert!(matches!(d.call(export), Reply::Count(2)));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("secret") && !text.contains("pass=1"), "{text}");
+
+    let mut other = start(&two, None);
+    for added in [2, 0] {
+        let Reply::Imported(found) = other.call(Request::Import(path.clone())) else {
+            panic!()
+        };
+        assert_eq!((found.added, found.prefs["theme"].as_str()), (added, Some("dark")));
+    }
+    let all = other.list();
+    let find = |name: &str| all.iter().find(|d| d.url.ends_with(name)).unwrap();
+    let (a, b) = (find("a.bin"), find("b.bin"));
+    assert_eq!((a.state, b.state), (State::Done, State::Paused));
+    assert!(a.file.as_ref().unwrap().exists() && a.finished_at.is_some());
+    assert_eq!((b.queue, b.dir.clone()), (4, dir.to_path_buf()));
+    let Reply::Settings(settings) = other.call(Request::Settings) else {
+        panic!()
+    };
+    assert_eq!((settings.max_active, settings.queues.len()), (7, 1));
+}
+
+#[test]
+fn single_files_of_an_archive_behind_a_sign_in() {
+    const ARCHIVE: &[u8] = include_bytes!("../../video/tests/files/small.zip");
+    let s = Server::start(|asked, out| match asked.headers.get("cookie").map(String::as_str) {
+        Some("pass=1") => send_file(asked, out, ARCHIVE, Serve::default()),
+        _ => testkit::send_status(out, 403),
+    });
+    let (data, dir) = (folder("plan", "archive-data"), folder("plan", "archive"));
+    let mut d = start(&data, None);
+    let whole = d.add_as(NewDownload {
+        url: s.url("/small.zip"),
+        dir: Some(dir.to_path_buf()),
+        cookie: Some("pass=1".into()),
+        paused: true,
+        ..Default::default()
+    });
+    let Reply::Archive(all) = d.call(Request::Archive { id: whole }) else {
+        panic!()
+    };
+    let one = all.iter().find(|m| m.name == "notes/tides.txt").unwrap();
+    let new = |url: String| NewDownload {
+        url,
+        dir: Some(dir.to_path_buf()),
+        like: Some(whole),
+        video: Some(qldm_ipc::video::Wish {
+            title: Some(one.file_name().into()),
+            member: Some(one.clone()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let id = d.add_as(new(s.url("/small.zip")));
+    d.until("the file", |all| {
+        all.iter().any(|d| d.id == id && d.state == State::Done)
+    });
+    assert_eq!(std::fs::metadata(dir.join("tides.txt")).unwrap().len(), one.size);
+
+    let mut other = common::connect(&data).unwrap();
+    let elsewhere = other.call(Request::Add(Box::new(new("http://127.0.0.1:9/small.zip".into()))));
+    assert!(elsewhere.is_err(), "cookies are only sent to the same link");
+}

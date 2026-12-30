@@ -465,7 +465,14 @@ pub fn refuses(source: Source, len: u64) -> bool {
 pub fn fetch_range(source: Source, at: u64, most: u64) -> Option<(Vec<u8>, u64)> {
     use std::io::Read;
     let req = Request::default().at(source);
-    let (_, resp) = get(&agent(), &req.url, &req, Some((at, Some(at + most.max(1) - 1))), None).ok()?;
+    let (_, resp) = get(
+        &agent(),
+        &req.url,
+        &req,
+        Some((at, Some(at.saturating_add(most.max(1) - 1)))),
+        None,
+    )
+    .ok()?;
     if resp.status().as_u16() != 206 {
         return None;
     }
