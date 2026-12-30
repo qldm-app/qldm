@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DragMoveEvent, Entity, FocusHandle, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Render, Role, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
-    div, prelude::*, px, uniform_list,
+    MouseDownEvent, Pixels, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, div, point, prelude::*, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu;
@@ -339,6 +339,10 @@ pub struct Table {
     store: Entity<Store>,
     pub focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    /// Scrolls sideways if the columns do not fit.
+    across: ScrollHandle,
+    /// How far `across` could scroll when it was last put to the start.
+    reach: Pixels,
     order: Rc<Vec<i64>>,
     columns: Vec<(Column, f32)>,
     part: Part,
@@ -371,6 +375,8 @@ impl Table {
             store,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
+            across: ScrollHandle::new(),
+            reach: px(0.),
             order: Rc::default(),
             columns,
             part: Part::All,
@@ -423,6 +429,15 @@ impl Table {
             None => self.columns.push((column, column.usual_width())),
         }
         self.keep(cx);
+    }
+
+    fn scroll_to_start(&mut self, cx: &mut Context<Self>) {
+        let reach = self.across.max_offset().x;
+        if reach != self.reach {
+            self.reach = reach;
+            self.across.set_offset(point(-reach, px(0.)));
+            cx.notify();
+        }
     }
 
     fn others(&self) -> f32 {
@@ -807,8 +822,13 @@ fn cell<E: Styled + ParentElement>(cell: E, column: Column, width: f32) -> E {
 }
 
 impl Render for Table {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
+        if is_rtl() {
+            // The first column is at the right end. The width is known after the layout.
+            let table = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| drop(table.update(cx, Self::scroll_to_start)));
+        }
         if self.held.is_some() && !cx.has_active_drag() {
             self.held = None;
         }
@@ -841,26 +861,31 @@ impl Render for Table {
                 .child(words)
         });
         let wide = self.others() + NAME_WIDTH + 2. * EDGE;
-        let content = div().id("table-place").size_full().overflow_x_scroll().child(
-            div()
-                .flex()
-                .flex_col()
-                .h_full()
-                .w_full()
-                .min_w(px(wide))
-                .child(self.head(cx))
-                .child(
-                    div()
-                        .id("table")
-                        .role(Role::List)
-                        .aria_label(t!("Downloads"))
-                        .key_context("Downloads")
-                        .track_focus(&self.focus)
-                        .flex_1()
-                        .min_h_0()
-                        .child(rows),
-                ),
-        );
+        let content = div()
+            .id("table-place")
+            .size_full()
+            .overflow_x_scroll()
+            .track_scroll(&self.across)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .h_full()
+                    .w_full()
+                    .min_w(px(wide))
+                    .child(self.head(cx))
+                    .child(
+                        div()
+                            .id("table")
+                            .role(Role::List)
+                            .aria_label(t!("Downloads"))
+                            .key_context("Downloads")
+                            .track_focus(&self.focus)
+                            .flex_1()
+                            .min_h_0()
+                            .child(rows),
+                    ),
+            );
         div()
             .flex()
             .flex_col()

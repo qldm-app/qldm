@@ -91,7 +91,7 @@
 | Download of several files of a page | Yes | Yes |
 | Control from a phone | Yes | No |
 | RSS and Atom feeds | Yes | No |
-| Languages | English | More than 30 |
+| Languages | 14 | More than 30 |
 
 As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
 [FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM. Internet Download Manager is a product of Tonec.
@@ -155,7 +155,7 @@ All commands are described in the [user guide](docs/GUIDE.md#command-line).
 - On GNOME, the tray icon requires an extension, which Ubuntu includes.
 - DRM-protected videos are not supported.
 - Torrent downloads have been tested only between local peers, not with public swarms.
-- The interface is available in English only.
+- The interface is available in 14 languages, translated by machine. More are planned.
 
 > [!IMPORTANT]
 > Download only content that you are authorized to download. As with every torrent client, other peers can see your IP address unless you [use a VPN or proxy](docs/GUIDE.md#vpn-and-proxy).
