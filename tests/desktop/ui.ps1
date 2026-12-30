@@ -143,7 +143,7 @@ public static class Ui {
     for (int i = 1; i <= 12; i++) { PostMessage(w, 0x200, (IntPtr)1, At(window, x + (toX - x) * i / 12, y + (toY - y) * i / 12)); Thread.Sleep(25); }
     PostMessage(w, 0x202, IntPtr.Zero, At(window, toX, toY));
   }
-  public static void Wheel(long window, int x, int y, int by) { PostMessage((IntPtr)window, 0x20A, (IntPtr)(by << 16), (IntPtr)((y << 16) | (x & 0xffff))); }
+  public static void Wheel(long window, int x, int y, int by, bool across) { PostMessage((IntPtr)window, across ? 0x20Eu : 0x20Au, (IntPtr)(by << 16), (IntPtr)((y << 16) | (x & 0xffff))); }
   public static void Type(long window, string text) { foreach (char c in text) PostMessage((IntPtr)window, 0x102, (IntPtr)c, (IntPtr)1); }
   public static void Key(long window, int key, int held) {
     Held(window, held, () => {
@@ -198,7 +198,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "click" { [Ui]::Click($q.window, $q.x, $q.y, [bool]$q.right, $(if ($q.times) { $q.times } else { 1 }), [int]$q.held, [bool]$q.frame); [Ui]::Tries }
       "move" { [Ui]::Move($q.window, $q.x, $q.y) }
       "drag" { [Ui]::Drag($q.window, $q.x, $q.y, $q.toX, $q.toY) }
-      "wheel" { [Ui]::Wheel($q.window, $q.x, $q.y, $q.by) }
+      "wheel" { [Ui]::Wheel($q.window, $q.x, $q.y, $q.by, [bool]$q.across) }
       "type" { [Ui]::Type($q.window, $q.text) }
       "key" { [Ui]::Key($q.window, $q.key, [int]$q.held) }
       "size" { [Ui]::Size($q.window, $q.width, $q.height) }

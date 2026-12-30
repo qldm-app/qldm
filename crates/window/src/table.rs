@@ -187,6 +187,8 @@ const MIN_WIDTH: f32 = 56.;
 const NAME_WIDTH: f32 = 220.;
 const EDGE: f32 = 14.;
 const HEAD: f32 = 32.;
+/// Space for the horizontal scroll bar.
+const BAR: f32 = 16.;
 
 /// What a column shows for a download, in a form that can be compared.
 fn compare(column: Column, a: &Download, b: &Download, state: &State) -> Ordering {
@@ -341,7 +343,7 @@ pub struct Table {
     scroll: UniformListScrollHandle,
     /// Scrolls sideways if the columns do not fit.
     across: ScrollHandle,
-    /// How far `across` could scroll when it was last put to the start.
+    /// How far `across` can scroll, known after the layout.
     reach: Pixels,
     order: Rc<Vec<i64>>,
     columns: Vec<(Column, f32)>,
@@ -431,11 +433,14 @@ impl Table {
         self.keep(cx);
     }
 
-    fn scroll_to_start(&mut self, cx: &mut Context<Self>) {
+    fn measure(&mut self, cx: &mut Context<Self>) {
         let reach = self.across.max_offset().x;
         if reach != self.reach {
             self.reach = reach;
-            self.across.set_offset(point(-reach, px(0.)));
+            if is_rtl() {
+                // The first column is at the right end.
+                self.across.set_offset(point(-reach, px(0.)));
+            }
             cx.notify();
         }
     }
@@ -826,17 +831,14 @@ fn cell<E: Styled + ParentElement>(cell: E, column: Column, width: f32) -> E {
 impl Render for Table {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx).clone();
-        if is_rtl() {
-            // The first column is at the right end. The width is known after the layout.
-            let table = cx.entity().downgrade();
-            window.on_next_frame(move |_, cx| drop(table.update(cx, Self::scroll_to_start)));
-        }
+        let table = cx.entity().downgrade();
+        window.on_next_frame(move |_, cx| drop(table.update(cx, Self::measure)));
         if self.held.is_some() && !cx.has_active_drag() {
             self.held = None;
         }
         let count = self.order.len();
         let table = cx.entity();
-        let rows = uniform_list("table-rows", count, move |range, window, cx| {
+        let mut rows = uniform_list("table-rows", count, move |range, window, cx| {
             table.update(cx, |t, cx| {
                 let ids: Vec<i64> = t.order.get(range).unwrap_or_default().to_vec();
                 let rows = ids.into_iter();
@@ -846,6 +848,8 @@ impl Render for Table {
         })
         .track_scroll(&self.scroll)
         .size_full();
+        // The wheel moves either the rows or the columns.
+        rows.interactivity().base_style.restrict_scroll_to_axis = Some(true);
         let is_empty = self.store.read(cx).state.downloads.is_empty();
         let nothing = (count == 0).then(|| {
             let words = match is_empty {
@@ -867,7 +871,9 @@ impl Render for Table {
             .id("table-place")
             .size_full()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .track_scroll(&self.across)
+            .when(self.reach > px(0.), |d| d.pb(px(BAR)))
             .child(
                 div()
                     .flex()
@@ -914,7 +920,8 @@ impl Render for Table {
                     .mx(SIDE - px(2. * EDGE))
                     .child(content)
                     .children(nothing)
-                    .vertical_scrollbar(&self.scroll),
+                    .vertical_scrollbar(&self.scroll)
+                    .when(self.reach > px(0.), |d| d.horizontal_scrollbar(&self.across)),
             )
     }
 }
