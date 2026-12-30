@@ -250,7 +250,7 @@ impl Capsule {
             }
             Doing::Failed => text::trouble(&d).0,
             Doing::Paused => t!("Paused").into(),
-            Doing::Queued => t!("Queued").into(),
+            Doing::Queued => text::torrent_wait(&d).unwrap_or(t!("Queued")).into(),
             Doing::Running => {
                 let mut parts: Vec<String> = text::percent(&d).into_iter().collect();
                 if d.speed > 0 {

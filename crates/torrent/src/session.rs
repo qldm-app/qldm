@@ -134,6 +134,12 @@ impl Torrents {
         }
     }
 
+    /// Whether the adapter or VPN that torrents are limited to is connected.
+    pub fn is_connected(&self) -> bool {
+        let network = self.state.lock().unwrap().options.network.clone();
+        network.is_connected()
+    }
+
     pub fn set_limits(&self, down: u32, up: u32) {
         let mut state = self.state.lock().unwrap();
         state.limits = (down, up);
@@ -389,7 +395,7 @@ impl Running {
         };
         let start = |listen: Option<SocketAddr>| {
             let session = SessionOptions {
-                bind_device_name: options.network.adapter.clone(),
+                bind_device_name: route.adapter.as_ref().map(|a| a.name.clone()),
                 // DHT uses UDP, which SOCKS5 proxies rarely support.
                 dht: (options.search && route.proxy.is_none()).then(|| DhtSessionConfig {
                     persistence: None,

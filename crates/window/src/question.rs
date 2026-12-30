@@ -4,6 +4,7 @@ use gpui::{
     Context, Entity, EventEmitter, Focusable, Render, SharedString, Subscription, Window, canvas, div, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use qldm_ipc::torrent::Link;
 use qldm_ipc::{Decision, Destination, Download, Exception, Reply, Request, State as Doing};
 use qldm_language::{n, t};
 
@@ -342,6 +343,7 @@ impl Question {
         if let (Some(t), None) = (&d.torrent, &d.error) {
             let others = t!("Your IP address is visible to other peers.");
             return match t.known {
+                _ if t.waits_for == Some(Link::Vpn) => t!("The file list is fetched when a VPN is connected.").into(),
                 true => t!("Not started. {others}"),
                 false => t!("Fetching the file list. {others}"),
             };
@@ -470,7 +472,10 @@ impl Render for Question {
             None => t!("unknown size").into(),
         };
         let about = match &d.torrent {
-            Some(t) if !t.known => t!("Searching for peers…").into(),
+            Some(t) if !t.known => {
+                let wait = text::torrent_wait(&d);
+                wait.unwrap_or(t!("Searching for peers…")).into()
+            }
             Some(_) => text::list([&kind.one(&name), &size]),
             None => text::list([&kind.one(&name), &size, &t!("from {}", text::source(&d))]),
         };

@@ -573,6 +573,8 @@ pub struct Settings {
     pub encrypt: bool,
     /// Name of the only network adapter that torrents may use.
     pub torrent_adapter: Option<String>,
+    /// Torrents wait until a VPN is connected, and use only the VPN.
+    pub torrent_vpn: bool,
     /// SOCKS5 proxy for torrents as `host:port`.
     pub torrent_proxy: Option<String>,
     pub torrent_proxy_user: String,
@@ -627,6 +629,9 @@ pub struct Adapter {
     /// The name in the Windows settings
     pub name: String,
     pub address: String,
+    /// The VPN that this computer uses for the internet
+    #[serde(default)]
+    pub vpn: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,6 +699,7 @@ impl Default for Settings {
             torrent_port: 0,
             encrypt: true,
             torrent_adapter: None,
+            torrent_vpn: false,
             torrent_proxy: None,
             torrent_proxy_user: String::new(),
             torrent_proxy_password: String::new(),

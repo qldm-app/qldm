@@ -248,12 +248,14 @@ total number of seeders and leechers is reported by the trackers. Some trackers 
 As with every torrent client, other peers can see your IP address. Encryption prevents some networks from blocking BitTorrent traffic, but does not hide the address. To hide it, use a
 VPN or a proxy under *Settings → Torrents*:
 
-- **Network adapter:** Select the adapter of your VPN. Torrents then use only this adapter. If the VPN is disconnected, they stop and never switch to your normal connection. QLDM retries until the
-  number of retries in the settings is reached.
+- **Only with VPN:** Off by default, and also offered in the first setup. When it is on, torrents wait until a VPN is connected and use only the VPN. If it is disconnected, they stop, never switch to
+  your normal connection, and resume when the VPN is back. Other downloads are not affected.
+- **VPN adapter:** QLDM detects a VPN that carries the internet traffic of the computer. If yours is not detected, for example because it was set up in the Windows settings, select its adapter here.
+- **Network adapter:** Without *Only with VPN*, torrents can be limited to any other adapter in the same way.
 - **SOCKS5 proxy:** Enter host and port and, if required, a user name and password. All torrent connections and tracker requests go through the proxy. DHT, UDP trackers and incoming connections are
   turned off, because most proxies do not support them, so fewer peers may be found.
 
-Both settings apply to torrents only, not to other downloads and not to the download of `.torrent` files from websites. With a VPN adapter, the names of trackers are resolved with the DNS server
+These settings apply to torrents only, not to other downloads and not to the download of `.torrent` files from websites. With a VPN adapter, the names of trackers are resolved with the DNS server
 configured in the system.
 
 ## Network

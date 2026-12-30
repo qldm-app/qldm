@@ -213,6 +213,7 @@ mod tests {
     #[test]
     fn the_address_of_the_local_network_comes_first() {
         let adapter = |name: &str, address: &str| Adapter {
+            vpn: false,
             name: name.into(),
             address: address.into(),
         };

@@ -297,7 +297,10 @@ pub fn status(d: &Download, state: &State, l: &crate::look::Look) -> (String, Hs
         }
         Doing::Queued => match d.retry_at.filter(|_| d.error.is_some()) {
             Some(at) => (t!("Retry {}", text::when(at, text::now())), l.warn),
-            None => (t!("Queued").into(), l.dim),
+            None => match text::torrent_wait(d) {
+                Some(wait) => (wait.into(), l.warn),
+                None => (t!("Queued").into(), l.dim),
+            },
         },
         Doing::Paused => (t!("Paused").into(), l.dim),
         Doing::Failed => (t!("Failed").into(), l.bad),

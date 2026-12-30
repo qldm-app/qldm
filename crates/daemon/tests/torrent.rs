@@ -212,6 +212,69 @@ fn the_question_comes_before_anything_is_fetched() {
 }
 
 #[test]
+fn torrents_wait_for_the_vpn_and_nothing_else_does() {
+    use qldm_ipc::torrent::Link;
+    if let Some(vpn) = qldm_torrent::vpn() {
+        println!("skipped: a VPN is connected ({})", vpn.name);
+        return;
+    }
+    let dir = folder("daemon-torrent", "vpn");
+    let (g, to) = (giver(&dir), dir.join("to"));
+    std::fs::create_dir(&to).unwrap();
+    let mut d = start_for(&dir.join("data"), None, &g.peers);
+    d.settings(serde_json::json!({"torrent_vpn": true, "max_active": 1, "retries": 0}));
+    let id = d.add_as(new(link(&g.info), &to));
+    let waits_for = |d: &mut Daemon| d.get(id).torrent.unwrap().waits_for;
+    d.until("the wait", |all| {
+        all[0].torrent.as_ref().unwrap().waits_for == Some(Link::Vpn)
+    });
+
+    let body = noise(MB, 3);
+    let server = testkit::Server::start(move |asked, out| testkit::send_file(asked, out, &body, Default::default()));
+    let file = d.add_as(new(server.url("/file.bin"), &to));
+    d.until("the other download", |all| {
+        all.iter().any(|x| x.id == file && x.state == State::Done)
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    let one = d.get(id);
+    assert_eq!((one.state, one.error, one.done), (State::Queued, None, 0));
+    assert_eq!((waits_for(&mut d), g.job.status().given), (Some(Link::Vpn), 0));
+
+    d.settings(serde_json::json!({"torrent_adapter": "no such adapter", "torrent_vpn": false}));
+    d.until("the adapter", |all| {
+        all.iter()
+            .any(|x| x.torrent.as_ref().is_some_and(|t| t.waits_for == Some(Link::Adapter)))
+    });
+    d.settings(serde_json::json!({"torrent_adapter": null}));
+    d.until("the torrent", all_done);
+    assert_eq!(waits_for(&mut d), None);
+}
+
+/// A running torrent stops when its connection is gone, and goes on from there.
+#[test]
+fn a_running_torrent_goes_back_to_waiting() {
+    if qldm_torrent::vpn().is_some() {
+        println!("skipped: a VPN is connected");
+        return;
+    }
+    let dir = folder("daemon-torrent", "vpn-lost");
+    let (g, to) = (giver(&dir), dir.join("to"));
+    std::fs::create_dir(&to).unwrap();
+    let mut d = start_for(&dir.join("data"), None, &g.peers);
+    d.settings(serde_json::json!({"rate_limit": 500_000, "retries": 0}));
+    let id = d.add_as(new(link(&g.info), &to));
+    d.until("the start", |all| all[0].done > 0);
+    d.settings(serde_json::json!({"torrent_vpn": true}));
+    d.until("the wait", |all| all[0].torrent.as_ref().unwrap().waits_for.is_some());
+    let (one, given) = (d.get(id), g.job.status().given);
+    assert_eq!((one.state, one.error), (State::Queued, None));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(g.job.status().given, given, "nothing is transferred without the VPN");
+    d.settings(serde_json::json!({"torrent_vpn": false, "rate_limit": 0}));
+    d.until("the torrent", all_done);
+}
+
+#[test]
 fn a_torrent_file_a_kill_and_the_way_on() {
     let dir = folder("daemon-torrent", "kill");
     let (g, data, to) = (giver(&dir), dir.join("data"), dir.join("to"));

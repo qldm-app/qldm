@@ -57,7 +57,7 @@
 | **Browser integration** | Takes over downloads from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in |
 | **Videos** | *Download this video* button on web pages, with a choice of quality, format, audio language and subtitles. Supports HLS, DASH and the sites of yt-dlp |
 | **Playlists and series** | Selection by season, range or search, a folder for each season and numbered files |
-| **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN adapter lock and SOCKS5 proxy |
+| **Torrents** | Magnet links and `.torrent` files, with file selection, peer and tracker details, seeding limits, encrypted connections, VPN-only mode and SOCKS5 proxy |
 | **Parts of videos** | Downloads a part between two times or single chapters. Adds chapters, cover and artist to the file |
 | **Queues and schedule** | Several queues, times for each queue and for speed limits, priorities, categories and automatic retries. Sleep, hibernate or shut down when all downloads are completed |
 | **Playback during the download** | Opens videos and music in a player while they are still downloading |

@@ -33,6 +33,16 @@ pub struct Torrent {
     /// Seeders among the connected peers
     #[serde(default)]
     pub seeders: u32,
+    /// Starts when this is connected
+    #[serde(default)]
+    pub waits_for: Option<Link>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    Vpn,
+    Adapter,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

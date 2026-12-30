@@ -1097,6 +1097,11 @@ async function run(group) {
         await until("the adapter", () => adapter.name.startsWith(`${setting("torrent_adapter")} (`));
         await pick("Network adapter", "Any");
         await until("any adapter", () => setting("torrent_adapter") === null);
+        await w.click("Only with VPN");
+        await until("only with a VPN", () => setting("torrent_vpn") === true);
+        await w.wait("VPN adapter: Detected automatically", "Button");
+        await w.click("Only with VPN");
+        await until("without a VPN", () => setting("torrent_vpn") === false);
 
         await w.click("Set up…");
         await fill("Proxy address", "nonsense");

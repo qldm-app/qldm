@@ -20,6 +20,7 @@ pub struct Welcome {
     folder: Entity<FolderField>,
     ask: bool,
     autostart: bool,
+    vpn: bool,
     flow: Flow,
     button: FocusHandle,
 }
@@ -43,11 +44,13 @@ impl Welcome {
             };
             flow.measure(at, &[one(1, 0.0, 9e6), one(2, 14.0, 6e6), one(3, 30.0, 4e6)]);
         }
+        let vpn = store.read(cx).state.settings.torrent_vpn;
         Welcome {
             store,
             folder,
             ask: true,
             autostart: true,
+            vpn,
             flow,
             button,
         }
@@ -55,7 +58,7 @@ impl Welcome {
 
     fn done(&mut self, connect: bool, cx: &mut Context<Self>) {
         let dir = self.folder.read(cx).dir(cx);
-        let (ask, autostart) = (self.ask, self.autostart);
+        let (ask, autostart, vpn) = (self.ask, self.autostart, self.vpn);
         self.store.update(cx, |s, cx| {
             if let Some(dir) = dir.filter(|d| *d != s.usual_folder()) {
                 s.set("download_dir", serde_json::to_value(dir).unwrap_or_default(), cx);
@@ -63,6 +66,9 @@ impl Welcome {
             let wanted = if ask { Ask::Always } else { Ask::Never };
             if (s.state.settings.ask != Ask::Never) != ask {
                 s.set("ask", serde_json::to_value(wanted).unwrap_or_default(), cx);
+            }
+            if s.state.settings.torrent_vpn != vpn {
+                s.set("torrent_vpn", vpn.into(), cx);
             }
             s.let_system(cx, move |system| {
                 if system.autostart() == autostart {
@@ -107,6 +113,19 @@ impl Render for Welcome {
                 cx.notify();
             });
         });
+        let this = cx.entity().downgrade();
+        let vpn = check(
+            "vpn",
+            t!("Download torrents only while a VPN is connected"),
+            self.vpn,
+            cx,
+            move |on, _, cx| {
+                let _ = this.update(cx, |w, cx| {
+                    w.vpn = on;
+                    cx.notify();
+                });
+            },
+        );
         let go = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(false, cx));
         let connect = cx.listener(|w: &mut Self, _: &gpui::ClickEvent, _, cx| w.done(true, cx));
         card(t!("Welcome to QaisLaib Download Manager"), 560., window, cx)
@@ -147,7 +166,14 @@ impl Render for Welcome {
                             .gap(px(8.))
                             .mt(px(16.))
                             .child(ask)
-                            .child(start),
+                            .child(start)
+                            .child(vpn)
+                            .child(
+                                div()
+                                    .ps(px(27.))
+                                    .text_color(l.dim)
+                                    .says(t!("Torrents show your IP address to other peers. A VPN hides it. You can change this in the settings.")),
+                            ),
                     )
                     .child(
                         div()

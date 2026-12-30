@@ -609,6 +609,7 @@ fn everything_goes_through_the_proxy() {
     udp.set_nonblocking(true).unwrap();
     let network = |password: &str| Network {
         adapter: None,
+        vpn: false,
         proxy: Some(Proxy {
             address: proxy.to_string(),
             user: "me".into(),
@@ -662,7 +663,7 @@ fn only_the_selected_adapter_is_used() {
     let options = |adapter: Option<&str>| Options {
         network: Network {
             adapter: adapter.map(Into::into),
-            proxy: None,
+            ..Default::default()
         },
         ..local(vec![address])
     };

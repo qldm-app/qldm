@@ -209,7 +209,7 @@ fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l:
             "{n} connections, {}",
             text::speed(d.speed)
         ),
-        Doing::Queued => t!("queued").into(),
+        Doing::Queued => text::torrent_wait(d).unwrap_or(t!("queued")).into(),
         Doing::Paused => t!("paused").into(),
         Doing::Failed => t!("failed").into(),
         Doing::Done => text::when(d.finished_at.unwrap_or(d.added_at), text::now()),

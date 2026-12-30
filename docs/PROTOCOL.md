@@ -109,7 +109,7 @@ methods return `unknown_method`.
 | `share` | `id`, `on` | `done` |
 | `look_up` | `url`; optional `list`, `entries`, `referer`, `user_agent`, `cookie`, `known` | `found`, see [Videos](#videos) |
 | `remember` | As `look_up` | `done` |
-| `adapters` | – | `adapters`: `name` and `address` of the connected network adapters |
+| `adapters` | – | `adapters`: `name` and `address` of the connected network adapters, and whether it is the detected `vpn` |
 | `components` | – | `components`: `name`, `version`, `purpose`, `license`, `site` of the bundled third-party programs |
 | `look_for_release` | – | `done`, see [Updates](#updates) |
 | `install_release` | – | `done` |
@@ -300,6 +300,7 @@ Torrent downloads have the field `torrent`:
 | `known` | Metadata is available |
 | `folder` | `file` is a folder |
 | `checking` | Existing data is being verified |
+| `waits_for` | `vpn` or `adapter` while the torrent waits for this connection, otherwise null |
 | `partly` | Only selected files are downloaded. `total` contains their size |
 | `sharing` | Seeding state of completed torrents: `until_enough`, `until_stopped`, `paused` or null |
 | `giving`, `given` | Upload speed and total upload in bytes |
@@ -350,6 +351,7 @@ progress is available in `status`.
 | `torrent_port` | 0 | Port for incoming connections. 0: automatic |
 | `encrypt` | true | Encrypt torrent connections if the peer supports it |
 | `torrent_adapter` | null | Name of the only network adapter that torrents use, as shown in the Windows settings. Null: any |
+| `torrent_vpn` | false | Torrents wait for a VPN and use only `torrent_adapter` or, if it is null, the detected VPN |
 | `torrent_proxy` | null | SOCKS5 proxy for torrents as `host:port` |
 | `torrent_proxy_user`, `torrent_proxy_password` | Empty | Login for the proxy. The password is stored encrypted, and answers contain `********` instead |
 | `look_for_releases` | true | Check for updates once a day |

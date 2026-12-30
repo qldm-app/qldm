@@ -16,6 +16,7 @@
 - ZIP archives on a server can be opened to download single files from them.
 - Feeds: downloads new items of RSS and Atom feeds, such as podcasts, video channels and torrents.
 - Control from other devices: a phone or tablet in the same network shows and adds downloads in its browser.
+- Torrents can be limited to a VPN: they wait until it is connected and stop when it is disconnected.
 - Proxy for all downloads, rules for single sites, and statistics by day, site and file type.
 - Export and import of the settings and the list. Links can be imported from text files and from IDM.
 - New themes *Paper*, *Midnight* and *Black*, accent colors, sounds, and a mini window that stays in front of others.

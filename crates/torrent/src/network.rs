@@ -17,7 +17,30 @@ const CHECK: Duration = Duration::from_secs(4);
 pub struct Network {
     /// Name of the connection in the Windows settings, or of the interface on Linux. No other adapter is used, even if this one is not connected.
     pub adapter: Option<String>,
+    /// Connects only through a VPN: through `adapter`, or the one that `vpn()` finds.
+    pub vpn: bool,
     pub proxy: Option<Proxy>,
+}
+
+impl Network {
+    /// Whether the selected adapter or the VPN is connected.
+    pub fn is_connected(&self) -> bool {
+        self.find().is_ok()
+    }
+
+    fn find(&self) -> io::Result<Option<Adapter>> {
+        match &self.adapter {
+            Some(name) => {
+                let adapter = adapters().into_iter().find(|a| a.name == *name);
+                adapter.ok_or_else(|| not_connected(name)).map(Some)
+            }
+            None if self.vpn => {
+                let none = || io::Error::new(io::ErrorKind::NotConnected, "no VPN is connected");
+                vpn().ok_or_else(none).map(Some)
+            }
+            None => Ok(None),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -48,7 +71,61 @@ pub struct Adapter {
 
 /// The connected adapters, except for the loopback interface.
 pub fn adapters() -> Vec<Adapter> {
-    system::adapters().unwrap_or_default()
+    let all = system::adapters().unwrap_or_default();
+    all.into_iter().filter_map(|f| f.adapter()).collect()
+}
+
+/// The adapter of the VPN that this computer uses for the internet. A VPN that only leads to a private network does not count.
+pub fn vpn() -> Option<Adapter> {
+    vpn_among(system::adapters().ok()?, own_address()?)
+}
+
+fn vpn_among(all: Vec<Found>, own: IpAddr) -> Option<Adapter> {
+    let used = all.into_iter().find(|f| f.addresses.contains(&own))?;
+    used.adapter().filter(|_| used.is_vpn)
+}
+
+/// The address that connections to the internet start from. Connecting a UDP socket only selects the route and sends nothing.
+fn own_address() -> Option<IpAddr> {
+    let from = |own: &str, to: &str| {
+        let socket = UdpSocket::bind(own).ok()?;
+        socket.connect(to).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    from("0.0.0.0:0", "1.1.1.1:443").or_else(|| from("[::]:0", "[2606:4700:4700::1111]:443"))
+}
+
+struct Found {
+    name: String,
+    addresses: Vec<IpAddr>,
+    is_vpn: bool,
+}
+
+impl Found {
+    fn adapter(&self) -> Option<Adapter> {
+        // IPv4 is preferred because IPv6 addresses change regularly.
+        let address = self.addresses.iter().find(|a| a.is_ipv4()).or(self.addresses.first())?;
+        Some(Adapter {
+            name: self.name.clone(),
+            address: *address,
+        })
+    }
+}
+
+/// Whether the name or description of an adapter is that of a VPN. Dial-up connections (PPP) can also be an internet provider, so their kind says nothing.
+fn sounds_like_vpn(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let known = [
+        "vpn",
+        "wireguard",
+        "wintun",
+        "tap-",
+        "anyconnect",
+        "pangp",
+        "nordlynx",
+        "warp",
+    ];
+    known.iter().any(|k| name.contains(k))
 }
 
 pub fn not_connected(adapter: &str) -> io::Error {
@@ -79,10 +156,10 @@ impl Route {
             proxy: network.proxy.clone(),
             ..Default::default()
         };
-        if let Some(name) = &network.adapter {
-            let adapter = adapters().into_iter().find(|a| a.name == *name);
-            route.adapter = Some(adapter.ok_or_else(|| not_connected(name))?);
-            route.device = Some(BindDevice::new_from_name(name).map_err(|_| not_connected(name))?);
+        if let Some(adapter) = network.find()? {
+            let device = BindDevice::new_from_name(&adapter.name);
+            route.device = Some(device.map_err(|_| not_connected(&adapter.name))?);
+            route.adapter = Some(adapter);
         }
         Ok(route)
     }
@@ -220,14 +297,16 @@ mod system {
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
-        IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
+        IF_TYPE_PROP_VIRTUAL, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
     };
-    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::NetworkManagement::Ndis::{
+        IfOperStatusUp, TUNNEL_TYPE_6TO4, TUNNEL_TYPE_IPHTTPS, TUNNEL_TYPE_ISATAP, TUNNEL_TYPE_TEREDO,
+    };
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6};
 
-    use super::Adapter;
+    use super::{Found, sounds_like_vpn};
 
-    pub fn adapters() -> io::Result<Vec<Adapter>> {
+    pub fn adapters() -> io::Result<Vec<Found>> {
         let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
         let mut size = 16 * 1024u32;
         let buffer = loop {
@@ -248,19 +327,29 @@ mod system {
             if adapter.OperStatus != IfOperStatusUp || adapter.IfType == IF_TYPE_SOFTWARE_LOOPBACK {
                 continue;
             }
-            // IPv4 is preferred because IPv6 addresses change regularly.
-            let addresses = unsafe { addresses(adapter) };
-            let address = addresses.iter().find(|a| a.is_ipv4()).or(addresses.first());
-            if let Some(address) = address {
-                let name = adapter.FriendlyName;
-                let length = (0..).take_while(|i| unsafe { *name.add(*i) } != 0).count();
-                all.push(Adapter {
-                    name: String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(name, length) }),
-                    address: *address,
-                });
-            }
+            let (name, kind) = unsafe { (text(adapter.FriendlyName), text(adapter.Description)) };
+            // Teredo and the like carry IPv6 through the normal connection.
+            let is_vpn = !matches!(
+                adapter.TunnelType,
+                TUNNEL_TYPE_6TO4 | TUNNEL_TYPE_IPHTTPS | TUNNEL_TYPE_ISATAP | TUNNEL_TYPE_TEREDO
+            ) && (matches!(adapter.IfType, IF_TYPE_PROP_VIRTUAL | IF_TYPE_TUNNEL)
+                || sounds_like_vpn(&name)
+                || sounds_like_vpn(&kind));
+            all.push(Found {
+                name,
+                addresses: unsafe { addresses(adapter) },
+                is_vpn,
+            });
         }
         Ok(all)
+    }
+
+    unsafe fn text(from: *const u16) -> String {
+        if from.is_null() {
+            return String::new();
+        }
+        let length = (0..).take_while(|i| unsafe { *from.add(*i) } != 0).count();
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(from, length) })
     }
 
     unsafe fn addresses(adapter: &IP_ADAPTER_ADDRESSES_LH) -> Vec<IpAddr> {
@@ -299,16 +388,17 @@ mod system {
     use std::ffi::CStr;
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use std::path::Path;
 
-    use super::Adapter;
+    use super::{Found, sounds_like_vpn};
 
-    pub fn adapters() -> io::Result<Vec<Adapter>> {
+    pub fn adapters() -> io::Result<Vec<Found>> {
         let mut first = std::ptr::null_mut();
         // SAFETY: on success, the list is valid until it is freed below.
         if unsafe { libc::getifaddrs(&mut first) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        let mut all: Vec<Adapter> = Vec::new();
+        let mut all: Vec<Found> = Vec::new();
         let mut next = first;
         // SAFETY: the list ends with null, and each address has the type of its family.
         while let Some(entry) = unsafe { next.as_ref() } {
@@ -321,16 +411,28 @@ mod system {
                 continue;
             };
             let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_string_lossy().into_owned();
-            // IPv4 is preferred because IPv6 addresses change regularly.
             match all.iter_mut().find(|a| a.name == name) {
-                Some(known) if known.address.is_ipv6() && address.is_ipv4() => known.address = address,
-                Some(_) => {}
-                None => all.push(Adapter { name, address }),
+                Some(known) => known.addresses.push(address),
+                None => all.push(Found {
+                    is_vpn: is_tunnel(&name),
+                    addresses: vec![address],
+                    name,
+                }),
             }
         }
         // SAFETY: allocated by `getifaddrs` and not used any more.
         unsafe { libc::freeifaddrs(first) };
         Ok(all)
+    }
+
+    /// WireGuard, and programs that carry the data themselves (TUN), such as OpenVPN
+    fn is_tunnel(name: &str) -> bool {
+        let about = Path::new("/sys/class/net").join(name);
+        let kind = std::fs::read_to_string(about.join("uevent")).unwrap_or_default();
+        kind.contains("DEVTYPE=wireguard")
+            || about.join("tun_flags").exists()
+            || ["tun", "wg"].iter().any(|start| name.starts_with(start))
+            || sounds_like_vpn(name)
     }
 
     unsafe fn address(raw: *const libc::sockaddr) -> Option<IpAddr> {
@@ -363,18 +465,60 @@ mod tests {
         for adapter in all {
             let network = Network {
                 adapter: Some(adapter.name.clone()),
-                proxy: None,
+                ..Default::default()
             };
             let route = Route::new(&network).unwrap();
             assert!(route.is_there() && route.is_limited());
         }
         let missing = Network {
             adapter: Some("no such adapter".into()),
+            vpn: true,
             proxy: None,
         };
         let e = Route::new(&missing).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotConnected);
+        assert!(!missing.is_connected() && Network::default().is_connected());
         assert!(Route::default().is_there() && !Route::default().is_limited());
+    }
+
+    #[test]
+    fn only_a_vpn_that_leads_to_the_internet_counts() {
+        let all = || {
+            let found = |name: &str, addresses: &[&str], is_vpn| Found {
+                name: name.into(),
+                addresses: addresses.iter().map(|a| a.parse().unwrap()).collect(),
+                is_vpn,
+            };
+            vec![
+                found("Wi-Fi", &["fd00::5", "192.168.1.5"], false),
+                found("Company", &["100.64.0.9"], true),
+                found("Proton", &["fd00::2", "10.2.0.2", "10.2.0.3"], true),
+            ]
+        };
+        let used = |own: &str| vpn_among(all(), own.parse().unwrap()).map(|a| (a.name, a.address.to_string()));
+        assert_eq!(used("10.2.0.3"), Some(("Proton".into(), "10.2.0.2".into())));
+        assert_eq!((used("192.168.1.5"), used("172.16.0.1")), (None, None));
+
+        assert!(["TAP-Windows Adapter V9", "ProtonVPN", "WireGuard Tunnel"].map(sounds_like_vpn) == [true; 3]);
+        let normal = [
+            "Intel(R) Wi-Fi 6 AX201",
+            "Hyper-V Virtual Ethernet Adapter",
+            "WAN Miniport (PPPOE)",
+        ];
+        assert!(normal.map(sounds_like_vpn) == [false; 3]);
+    }
+
+    #[test]
+    fn without_a_vpn_there_is_no_route() {
+        let network = Network {
+            vpn: true,
+            ..Default::default()
+        };
+        println!("own address {:?}, VPN {:?}", own_address(), vpn());
+        match vpn() {
+            Some(vpn) => assert_eq!(Route::new(&network).unwrap().adapter, Some(vpn)),
+            None => assert_eq!(Route::new(&network).unwrap_err().to_string(), "no VPN is connected"),
+        }
     }
 
     #[test]

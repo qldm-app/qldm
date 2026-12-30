@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use qldm_engine::{Download, Hosts, Ledger, Limit, Phase, Request, faults};
 use qldm_ipc::plan::{Ending, ProxyUse, Speeds, Then, Traffic};
-use qldm_ipc::torrent::{self, Contents, Swarm, Torrent};
+use qldm_ipc::torrent::{self, Contents, Link, Swarm, Torrent};
 use qldm_ipc::video::{InList, Page, Wish};
 use qldm_ipc::{
     self as ipc, Ask, Code, Decision, Destination, Exception, Folder, Happened, NewDownload, Place, Problem,
@@ -55,6 +55,8 @@ struct Job {
     folder: bool,
     /// A torrent with a video or audio file.
     plays: bool,
+    /// A torrent that starts when this is connected.
+    waits_for: Option<Link>,
     /// Started by the user although its queue is closed.
     forced: bool,
     pulse: Pulse,
@@ -63,6 +65,9 @@ struct Job {
 }
 
 const NOTE_EVERY: Duration = Duration::from_secs(30);
+
+/// How often to look whether the VPN is connected while torrents wait for it.
+const LOOK_FOR_LINK: Duration = Duration::from_secs(1);
 
 /// How long a canceled download can be restored.
 const UNDO_FOR: i64 = 600;
@@ -101,6 +106,7 @@ impl Job {
             noted: Instant::now(),
             folder: false,
             plays: false,
+            waits_for: None,
             forced: false,
             pulse: Pulse::default(),
             counted: 0,
@@ -370,6 +376,7 @@ impl Queue {
     /// Starts, checks and retries downloads until the daemon stops.
     fn run_downloads(&self) {
         let mut state = self.lock();
+        let mut looked: Option<(Instant, bool)> = None;
         while !state.stopping {
             let (mut active, mut to_move) = (0, false);
             let Inner {
@@ -408,7 +415,25 @@ impl Queue {
                 .collect();
             waiting.sort_by_key(|j| (!j.at_once, -j.row.priority, j.row.position));
             let mut left = false;
+            // Torrents that wait for the VPN do not keep other downloads from starting.
+            let torrents = waiting.iter().any(|j| j.row.torrent.is_some());
+            let link = match settings.torrent_vpn {
+                true => Link::Vpn,
+                false => Link::Adapter,
+            };
+            if torrents && looked.is_none_or(|(at, _)| at.elapsed() >= LOOK_FOR_LINK) {
+                looked = Some((now, self.torrents.is_connected()));
+            }
+            let link = (torrents && looked.is_some_and(|(_, connected)| !connected)).then_some(link);
+            let mut without_link = false;
             for job in waiting {
+                let waits_for = link.filter(|_| job.row.torrent.is_some());
+                noticed |= job.waits_for != waits_for;
+                job.waits_for = waits_for;
+                if waits_for.is_some() {
+                    (left, without_link) = (true, true);
+                    continue;
+                }
                 let line = settings.queue(job.row.queue);
                 let in_line = in_line.entry(line.id).or_default();
                 let is_full = line.max_active > 0 && *in_line >= line.max_active as usize;
@@ -444,6 +469,7 @@ impl Queue {
                 None if !state.settings.schedule.is_empty() => nap.min(Duration::from_secs(15)),
                 None => nap,
             };
+            let nap = if without_link { nap.min(LOOK_FOR_LINK) } else { nap };
             state = self.changed.wait_timeout(state, nap).unwrap().0;
         }
         self.save_traffic(&mut state);
@@ -946,6 +972,10 @@ impl Queue {
             }
             Phase::Failed(why) => {
                 job.active = false;
+                if job.row.want == Want::Queued && d.torrent().is_some() && !self.torrents.is_connected() {
+                    self.log.write(format!("download {}: waiting ({why})", job.row.id));
+                    return;
+                }
                 if status.done > job.done_at_failure {
                     job.failures = 0;
                 }
@@ -2270,6 +2300,7 @@ fn count(job: &mut Job, d: &Work, status: &Status, counted: &mut Counted, day: i
 fn torrent_options(settings: &Settings) -> Options {
     let network = Network {
         adapter: settings.torrent_adapter.clone(),
+        vpn: settings.torrent_vpn,
         proxy: settings.torrent_proxy.clone().map(|address| Proxy {
             address,
             user: settings.torrent_proxy_user.clone(),
@@ -2291,7 +2322,9 @@ fn shown(mut settings: Settings) -> Settings {
 }
 
 pub fn adapters() -> Vec<ipc::Adapter> {
+    let vpn = qldm_torrent::vpn();
     let shown = |a: qldm_torrent::Adapter| ipc::Adapter {
+        vpn: vpn.as_ref().is_some_and(|v| v.name == a.name),
         name: a.name,
         address: a.address.to_string(),
     };
@@ -2543,6 +2576,7 @@ fn show(job: &Job) -> ipc::Download {
             given: s.map_or(row.given, |s| s.given),
             partly: wish.files.is_some(),
             seeders: s.map_or(0, |s| s.seeders as u32),
+            waits_for: job.waits_for.filter(|_| job.may_start()),
         }
     });
     let sharing = row.want == Want::Done && torrent.is_some();

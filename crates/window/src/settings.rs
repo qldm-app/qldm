@@ -1002,8 +1002,40 @@ impl SettingsPage {
         ]
     }
 
-    fn adapter(&self, now: Option<&str>, cx: &App) -> AnyElement {
-        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, t!("Any").into())];
+    /// The switch for torrents over a VPN only, with the VPN in use.
+    fn vpn(&self, s: &qldm_ipc::Settings, cx: &App) -> AnyElement {
+        let title = t!("Only with VPN");
+        let found = match &s.torrent_adapter {
+            Some(name) => self.adapters.iter().find(|a| a.name == *name),
+            None => self.adapters.iter().find(|a| a.vpn),
+        };
+        let says = match (s.torrent_vpn, found) {
+            (false, _) => {
+                t!("Torrents wait until a VPN is connected, and stop when it is disconnected. Other downloads are not affected.")
+                    .to_owned()
+            }
+            (true, Some(a)) => t!("Connected: {}", text::shown(&a.name)),
+            (true, None) => t!("No VPN is connected. Torrents wait.").into(),
+        };
+        let store = self.store.clone();
+        let set = move |on: bool, _: &mut Window, cx: &mut App| {
+            let changes = match on {
+                true => json!({ "torrent_vpn": true }),
+                // The adapter of the VPN would otherwise stay required.
+                false => json!({ "torrent_vpn": false, "torrent_adapter": null }),
+            };
+            let changes = changes.as_object().cloned().unwrap_or_default();
+            store.update(cx, |s, cx| s.set_all(changes, cx));
+        };
+        line(title, says, switch("torrent_vpn", title, s.torrent_vpn, cx, set), cx)
+    }
+
+    fn adapter(&self, now: Option<&str>, vpn: bool, cx: &App) -> AnyElement {
+        let any = match vpn {
+            true => t!("Detected automatically"),
+            false => t!("Any"),
+        };
+        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, any.into())];
         for a in &self.adapters {
             let shown = format!("{} ({})", text::shown(&a.name), a.address);
             choices.push((Some(a.name.clone()), shown.into()));
@@ -1016,10 +1048,16 @@ impl SettingsPage {
         let shown = chosen.map(|(_, shown)| shown.clone()).unwrap_or_default();
         let all = choices.iter().map(|(name, s)| (s.clone(), name.as_deref() == now));
         let (all, set) = (all.collect(), self.set("torrent_adapter"));
-        let title = t!("Network adapter");
+        let title = match vpn {
+            true => t!("VPN adapter"),
+            false => t!("Network adapter"),
+        };
         line(
             title,
-            t!("Torrents use only this adapter. If it is your VPN, they stop when the VPN is disconnected."),
+            match vpn {
+                true => t!("Select the adapter of your VPN if it is not detected."),
+                false => t!("Torrents use only this adapter, and wait while it is not connected."),
+            },
             pick("torrent_adapter", title, shown, all, cx, move |i, _, cx| {
                 set(json!(choices[i].0), cx)
             }),
@@ -1047,6 +1085,8 @@ impl SettingsPage {
                 cx,
             ),
         ];
+        lines.insert(1, self.vpn(&s, cx));
+        lines.insert(2, self.adapter(s.torrent_adapter.as_deref(), s.torrent_vpn, cx));
         if s.share {
             let say = |ratio: f64| match ratio {
                 0. => t!("No limit").to_owned(),
@@ -1087,7 +1127,6 @@ impl SettingsPage {
             }),
             cx,
         ));
-        lines.push(self.adapter(s.torrent_adapter.as_deref(), cx));
         lines.extend(self.torrent_proxy(s.torrent_proxy.as_deref(), window, cx));
         lines.push(line(
             t!("Allow incoming connections"),

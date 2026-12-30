@@ -273,6 +273,8 @@ in order, and the number of flushed segments is recorded.
   and reports an error if it is not connected. librqbit supports this only on other systems; `crates/sockets` is a copy of its socket library with the Windows implementation.
   Linux uses `SO_BINDTODEVICE`.
   The adapter is checked every second, and the session restarts if its address changes.
+- **VPN:** With `torrent_vpn`, the adapter is detected: it must own the address that connections to the internet start from, and be a virtual adapter, a tunnel, or named like a VPN. Dial-up (PPP)
+  adapters are not detected, because internet providers use them too. While no adapter fits, the queue does not start torrents, and they take no place of other downloads.
 - **SOCKS5 proxy:** The internal proxy forwards all connections to the proxy of the user, including host names of trackers. DHT, UDP trackers and incoming connections are turned off, because they
   would bypass it.
 - **Changes** of these two settings restart the session at once.

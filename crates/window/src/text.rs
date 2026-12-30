@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
-use qldm_ipc::torrent::Sharing;
+use qldm_ipc::torrent::{Link, Sharing};
 use qldm_ipc::{Download, State, video};
 
 const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -676,6 +676,14 @@ pub fn is_page(d: &Download) -> bool {
         extension(&name(d)).as_str(),
         "" | "htm" | "html" | "xhtml" | "php" | "asp" | "aspx" | "jsp"
     )
+}
+
+/// What a torrent waits for before it starts
+pub fn torrent_wait(d: &Download) -> Option<&'static str> {
+    Some(match d.torrent.as_ref()?.waits_for? {
+        Link::Vpn => t!("Waiting for VPN"),
+        Link::Adapter => t!("Waiting for the network adapter"),
+    })
 }
 
 pub fn torrent_step(d: &Download) -> Option<&'static str> {

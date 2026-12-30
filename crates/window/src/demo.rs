@@ -392,6 +392,7 @@ impl Demo {
             given: 0,
             partly: false,
             seeders: 0,
+            waits_for: None,
         });
         id
     }
@@ -1039,6 +1040,7 @@ impl Demo {
             }
             Request::Adapters => {
                 let adapter = |name: &str, address: &str| qldm_ipc::Adapter {
+                    vpn: name == "My VPN",
                     name: name.into(),
                     address: address.into(),
                 };
