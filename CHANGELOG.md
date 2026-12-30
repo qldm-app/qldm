@@ -4,6 +4,7 @@
 
 - The *Downloads* page lists all completed downloads instead of the last five.
 - Lists and windows with more content than fits show a scroll bar.
+- Linux: Updated the D-Bus library `zbus` because of a security vulnerability (RUSTSEC-2026-0740).
 
 ## 0.6.0
 
