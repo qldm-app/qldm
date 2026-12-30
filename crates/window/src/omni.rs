@@ -119,6 +119,8 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
         );
         let mut all = if text::is_video_page(link) {
             vec![look, get, grab, options]
+        } else if link.starts_with("ftp:") {
+            vec![get, options]
         } else {
             vec![get, look, grab, options]
         };

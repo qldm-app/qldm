@@ -56,7 +56,7 @@ fn play(d: &mut Daemon, id: i64, file: Option<usize>) -> String {
 }
 
 fn free_port() -> u16 {
-    TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port()
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn other_devices_control_the_list_with_the_key_only() {
 
     d.settings(json!({ "remote_key": "" }));
     assert_eq!(ask(&key, "list", None).0, 401, "a new key ends the access");
-    let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     d.settings(json!({ "remote_port": taken.local_addr().unwrap().port() }));
     let Reply::Status(status) = d.call(Request::Status) else {
         panic!()

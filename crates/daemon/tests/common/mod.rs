@@ -35,6 +35,7 @@ fn spawn_for(data: &Path, fault: Option<&str>, peers: &str) -> Child {
     let mut c = Command::new(env!("CARGO_BIN_EXE_qldmd"));
     c.env("QLDM_DATA", data)
         .env("QLDM_TORRENT_PEERS", peers)
+        .env("QLDM_REMOTE_ADDRESS", "127.0.0.1")
         .env("QLDM_COMPONENTS", data.join("programs"))
         .stdin(Stdio::null())
         .stdout(Stdio::null());

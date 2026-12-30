@@ -87,7 +87,8 @@ QLDM_ROUNDS=3000 cargo test --release -p qldm-mux --test join damaged
 QLDM_COMPONENTS=<folder> cargo test -p qldm-video --test real -- --ignored
 ```
 
-Torrent tests do not access the network. `QLDM_TORRENT_PEERS` restricts the service to the given local peers.
+Torrent tests do not access the network. `QLDM_TORRENT_PEERS` restricts the service to the given local peers. `QLDM_REMOTE_ADDRESS` sets the
+address on which the control page for other devices listens; tests use `127.0.0.1`, so that the firewall does not ask for permission.
 
 ## Translations
 

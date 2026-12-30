@@ -407,9 +407,12 @@ async function run(group) {
       },
       async "what cannot be right is refused before anything is added"() {
         const count = place.list().length;
-        await fill(LINE, "ftp://x.example/file");
+        await fill(LINE, "sftp://x.example/file");
         await sleep(300);
-        check(!(await w.find(/^Download ftp/)), "it can be added");
+        check(!(await w.find(/^Download sftp/)), "it can be added");
+        await fill(LINE, "ftp://x.example/file");
+        await w.wait(/^Download ftp/);
+        check(!(await w.find(/^Find videos on/)), "an FTP server has no pages");
         await w.key("Escape");
         await options(web.url("x.bin"), { "Checksum (SHA-256)": "abc" });
         await w.click("Download", { role: "Button" });

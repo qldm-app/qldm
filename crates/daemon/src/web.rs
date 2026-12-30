@@ -108,9 +108,12 @@ impl Web {
         if let Some(port) = port {
             let is_used =
                 |e: &io::Error| matches!(e.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied);
+            // Tests use only this computer, for which Windows asks no permission.
+            let address = std::env::var("QLDM_REMOTE_ADDRESS").ok().and_then(|a| a.parse().ok());
+            let address = address.unwrap_or(Ipv4Addr::UNSPECIFIED);
             // The previous server may not have closed the port yet.
             for wait in [100, 400, 0] {
-                *remote = match self.listen(queue, For::Remote, Ipv4Addr::UNSPECIFIED, port) {
+                *remote = match self.listen(queue, For::Remote, address, port) {
                     Ok(server) => return *remote = (Some(server), None),
                     Err(e) if is_used(&e) => (None, Some(format!("port {port} is used by another program"))),
                     Err(e) => (None, Some(e.to_string())),

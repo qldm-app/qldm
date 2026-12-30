@@ -16,7 +16,7 @@ export function setUp(name, profile = process.env.PROFILE ?? "debug") {
   mkdirSync(programs, { recursive: true });
   for (const p of PROGRAMS) copyFileSync(join(root, "target", profile, `${p}.exe`), join(programs, `${p}.exe`));
   mkdirSync(join(dir, "files"));
-  const env = { ...process.env, QLDM_DATA: join(dir, "data"), QLDM_COMPONENTS: join(dir, "components") };
+  const env = { ...process.env, QLDM_DATA: join(dir, "data"), QLDM_COMPONENTS: join(dir, "components"), QLDM_REMOTE_ADDRESS: "127.0.0.1" };
   const log = join(dir, "data", "windows.log");
   const qldm = (...args) => execFileSync(join(programs, "qldm.exe"), args, { env, encoding: "utf8" });
   return {
