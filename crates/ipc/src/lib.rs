@@ -1,10 +1,10 @@
 //! Protocol between the daemon and its clients, see docs/PROTOCOL.md.
 
-#[cfg_attr(unix, path = "socket.rs")]
 pub mod archive;
 mod client;
 pub mod feed;
 mod frame;
+#[cfg_attr(unix, path = "socket.rs")]
 pub mod pipe;
 mod place;
 pub mod plan;

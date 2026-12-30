@@ -663,6 +663,7 @@
  "Compact rows": "Lignes compactes",
  "Shows more downloads at once.": "Affiche plus de téléchargements à la fois.",
  "A small window in front of others that shows the speed. Links can be dropped on it.": "Une petite fenêtre au premier plan qui affiche la vitesse. Des liens peuvent y être déposés.",
+ "A small window in front of others that shows the speed.": "Une petite fenêtre au premier plan qui affiche la vitesse.",
  "The style is set under Confirmation.": "Le style se règle dans Confirmation.",
  "Browser download added": "Téléchargement du navigateur ajouté",
  "Only for downloads that need no confirmation.": "Uniquement pour les téléchargements qui ne nécessitent pas de confirmation.",

@@ -755,6 +755,7 @@
  "Compact rows": "صفوف مضغوطة",
  "Shows more downloads at once.": "يعرض تنزيلات أكثر في وقت واحد.",
  "A small window in front of others that shows the speed. Links can be dropped on it.": "نافذة صغيرة أمام النوافذ الأخرى تعرض السرعة. يمكن إفلات الروابط عليها.",
+ "A small window in front of others that shows the speed.": "نافذة صغيرة أمام النوافذ الأخرى تعرض السرعة.",
  "The style is set under Confirmation.": "يُضبط النمط ضمن «التأكيد».",
  "Browser download added": "إضافة تنزيل من المتصفح",
  "Only for downloads that need no confirmation.": "للتنزيلات التي لا تحتاج إلى تأكيد فقط.",

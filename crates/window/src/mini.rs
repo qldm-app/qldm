@@ -20,7 +20,6 @@ pub const SIZE: (f32, f32) = (212., 56.);
 
 pub struct Mini {
     store: Entity<Store>,
-    #[cfg_attr(unix, allow(dead_code))]
     desk: WeakEntity<Desk>,
     over: bool,
     _news: [Subscription; 2],
@@ -86,6 +85,18 @@ impl Mini {
             cx.defer(move |cx| drop(desk.update(cx, |desk, cx| desk.take(links, cx))));
         }
     }
+
+    /// Only files can be dropped on Linux, no links from browsers.
+    #[cfg(unix)]
+    fn receive_files(&mut self, files: &gpui::ExternalPaths, _: &mut Window, cx: &mut Context<Self>) {
+        let is_torrent = |f: &&std::path::PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+        let torrents = files.paths().iter().filter(is_torrent);
+        let torrents: Vec<_> = torrents.map(|f| f.display().to_string()).collect();
+        let desk = self.desk.clone();
+        if !torrents.is_empty() {
+            cx.defer(move |cx| drop(desk.update(cx, |desk, cx| desk.take(torrents, cx))));
+        }
+    }
 }
 
 impl Render for Mini {
@@ -104,7 +115,8 @@ impl Render for Mini {
             };
             (text::speed(state.speed()), more)
         } else {
-            (t!("No downloads").to_owned(), t!("Drop links here").to_owned())
+            let hint = if cfg!(windows) { t!("Drop links here") } else { "" };
+            (t!("No downloads").to_owned(), hint.to_owned())
         };
         let (open, close) = (self.store.clone(), self.store.clone());
         let open = Button::icon_only("open", "download", t!("Open QLDM"))
@@ -128,9 +140,10 @@ impl Render for Mini {
                     }),
             );
         let progress = part.map(|percent| bar(percent as f32 / 100., false, (l.key, l.track, l.ink), 3.));
-        div()
-            .id("mini")
-            .role(Role::Dialog)
+        let mini = div().id("mini");
+        #[cfg(unix)]
+        let mini = mini.on_drop(cx.listener(Mini::receive_files));
+        mini.role(Role::Dialog)
             .aria_label(t!("Mini window"))
             .size_full()
             .children(look::ground(window, cx))

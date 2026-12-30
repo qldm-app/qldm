@@ -79,7 +79,7 @@ impl ksni::Tray for Item {
             for (choice, label) in group.iter().copied() {
                 items.push(MenuItem::Standard(StandardItem {
                     label: label.into(),
-                    activate: Box::new(|item: &mut Item, _| (item.tell)(Event::Menu(choice))),
+                    activate: Box::new(move |item: &mut Item, _| (item.tell)(Event::Menu(choice))),
                     ..Default::default()
                 }));
             }

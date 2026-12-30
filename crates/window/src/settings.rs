@@ -1509,7 +1509,10 @@ impl SettingsPage {
         if qldm_system::places::has_corner() {
             all.push(self.wish(
                 t!("Mini window"),
-                t!("A small window in front of others that shows the speed. Links can be dropped on it."),
+                match cfg!(windows) {
+                    true => t!("A small window in front of others that shows the speed. Links can be dropped on it."),
+                    false => t!("A small window in front of others that shows the speed."),
+                },
                 prefs.mini,
                 |p, on| p.mini = on,
                 cx,

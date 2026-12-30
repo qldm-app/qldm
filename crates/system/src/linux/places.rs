@@ -11,6 +11,8 @@ pub enum Where {
     Front,
     Corner,
     Near(i32, i32),
+    /// The top left corner
+    At(i32, i32),
 }
 
 /// Distance from the edges of the screen.
@@ -51,9 +53,14 @@ fn values(window: Id, name: &str) -> Option<Vec<u32>> {
     Some(property.ok()?.reply().ok()?.value32()?.collect())
 }
 
-/// The part of the main monitor that panels leave free.
-fn work_area() -> Option<Area> {
+/// The part of the main monitor that panels leave free. For a saved position: the whole monitor nearest to it.
+fn work_area(at: Where) -> Option<Area> {
     let (x, root) = screen()?;
+    if let Where::At(left, top) = at
+        && let Some(monitor) = monitors(x, *root).and_then(|m| nearest(&m, (left, top)))
+    {
+        return Some(monitor);
+    }
     let geometry = x.get_geometry(*root).ok()?.reply().ok()?;
     let mut area = Area {
         left: 0,
@@ -82,29 +89,44 @@ fn work_area() -> Option<Area> {
             },
         );
     }
-    if let Some(main) = main_monitor(x, *root) {
+    if let Some(main) = monitors(x, *root).and_then(|m| m.first().copied()) {
         area = common(area, main);
     }
     (area.width > 0 && area.height > 0).then_some(area)
 }
 
-fn main_monitor(x: &RustConnection, root: Id) -> Option<Area> {
-    use x11rb::protocol::randr::ConnectionExt;
+/// The monitors, with the main one first.
+fn monitors(x: &RustConnection, root: Id) -> Option<Vec<Area>> {
+    use x11rb::protocol::randr::{ConnectionExt, MonitorInfo};
     let monitors = x.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
-    let main = monitors.iter().find(|m| m.primary).or(monitors.first())?;
-    Some(Area {
-        left: main.x.into(),
-        top: main.y.into(),
-        width: main.width.into(),
-        height: main.height.into(),
-    })
+    let area = |m: &MonitorInfo| Area {
+        left: m.x.into(),
+        top: m.y.into(),
+        width: m.width.into(),
+        height: m.height.into(),
+    };
+    // The main monitor is the first one here, the others keep their order.
+    let mut areas: Vec<_> = monitors.iter().map(|m| (!m.primary, area(m))).collect();
+    areas.sort_by_key(|(other, _)| *other);
+    Some(areas.into_iter().map(|(_, a)| a).collect())
+}
+
+/// The monitor that contains a point, or the nearest one.
+fn nearest(monitors: &[Area], (x, y): (i32, i32)) -> Option<Area> {
+    let beyond = |v: i32, from: i32, size: i32| i64::from((from - v).max(v - (from + size - 1)).max(0));
+    let distance = |a: &Area| beyond(x, a.left, a.width).pow(2) + beyond(y, a.top, a.height).pow(2);
+    monitors.iter().copied().min_by_key(distance)
 }
 
 fn corner(at: Where, work: Area, (width, height): (i32, i32), edge: i32) -> (i32, i32) {
     let (right, bottom) = (work.left + work.width, work.top + work.height);
     let (x, y) = match at {
-        // Not limited to the main screen, which `work` describes
-        Where::At(x, y) => return (x, y),
+        Where::At(x, y) => {
+            return (
+                x.min(right - width).max(work.left),
+                y.min(bottom - height).max(work.top),
+            );
+        }
         Where::Front => (
             work.left + (work.width - width) / 2,
             work.top + (work.height - height) * 2 / 5,
@@ -129,7 +151,7 @@ fn configure(window: Id, change: ConfigureWindowAux) {
 /// Gives an X11 window its size, in physical pixels, and its place.
 pub fn present(window: Id, at: Where, (width, height): (i32, i32), edge: i32) {
     let size = ConfigureWindowAux::new().width(width as u32).height(height as u32);
-    let change = match work_area() {
+    let change = match work_area(at) {
         Some(work) => {
             let (x, y) = corner(at, work, (width, height), edge);
             size.x(x).y(y)
@@ -140,7 +162,7 @@ pub fn present(window: Id, at: Where, (width, height): (i32, i32), edge: i32) {
 }
 
 pub fn set_height(window: Id, height: i32, edge: i32, keep_bottom: bool) {
-    let (Some((x, y)), Some(work)) = (corner_of(window), work_area()) else {
+    let (Some((x, y)), Some(work)) = (corner_of(window), work_area(Where::Corner)) else {
         return;
     };
     let Some(before) = size_of(window) else { return };
@@ -253,5 +275,10 @@ mod tests {
         let left = work(-1920, 0, 1920, 1040);
         assert_eq!(corner(Where::Corner, left, (384, 80), 14), (-398, 946));
         assert_eq!(corner(Where::Front, screen, (520, 1200), 14).1, 0);
+        assert_eq!(corner(Where::At(5, 6), screen, (212, 56), 14), (5, 6));
+        assert_eq!(corner(Where::At(3000, -50), screen, (212, 56), 14), (1708, 0));
+        assert_eq!(nearest(&[screen, left], (-300, 20)), Some(left));
+        assert_eq!(nearest(&[screen, left], (3000, 20)), Some(screen));
+        assert_eq!(nearest(&[], (0, 0)), None);
     }
 }

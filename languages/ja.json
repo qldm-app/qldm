@@ -640,6 +640,7 @@
  "Compact rows": "行を詰めて表示",
  "Shows more downloads at once.": "一度に多くのダウンロードを表示します。",
  "A small window in front of others that shows the speed. Links can be dropped on it.": "速度を表示する小さなウィンドウを最前面に表示します。リンクをドロップできます。",
+ "A small window in front of others that shows the speed.": "速度を表示する小さなウィンドウを最前面に表示します。",
  "The style is set under Confirmation.": "スタイルは「確認」で設定します。",
  "Browser download added": "ブラウザーのダウンロードの追加",
  "Only for downloads that need no confirmation.": "確認が不要なダウンロードのみ。",

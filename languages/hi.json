@@ -663,6 +663,7 @@
  "Compact rows": "सघन पंक्तियाँ",
  "Shows more downloads at once.": "एक साथ अधिक डाउनलोड दिखाता है।",
  "A small window in front of others that shows the speed. Links can be dropped on it.": "अन्य विंडो के आगे एक छोटी विंडो जो गति दिखाती है। इस पर लिंक छोड़े जा सकते हैं।",
+ "A small window in front of others that shows the speed.": "अन्य विंडो के आगे एक छोटी विंडो जो गति दिखाती है।",
  "The style is set under Confirmation.": "शैली “पुष्टि” में सेट की जाती है।",
  "Browser download added": "ब्राउज़र डाउनलोड जोड़ा गया",
  "Only for downloads that need no confirmation.": "केवल उन डाउनलोड के लिए जिनकी पुष्टि ज़रूरी नहीं।",

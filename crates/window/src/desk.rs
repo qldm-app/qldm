@@ -195,8 +195,7 @@ impl Desk {
         self.look_whether_empty(cx);
     }
 
-    /// Adds links that were dropped on the mini window.
-    #[cfg(windows)]
+    /// Adds links or torrent files that were dropped on the mini window.
     pub fn take(&mut self, links: Vec<String>, cx: &mut Context<Self>) {
         if !matches!(self.main, Place::Closed) {
             self.with_main(cx, |_, _, _| {});

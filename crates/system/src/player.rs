@@ -89,7 +89,7 @@ mod system {
 mod system {
     use std::io;
 
-    use crate::shell::command;
+    use crate::image::command;
 
     pub fn play(address: &str, _: &str, kind: &str) -> io::Result<bool> {
         let Ok(found) = command("xdg-mime").args(["query", "default", kind]).output() else {

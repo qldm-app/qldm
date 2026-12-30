@@ -663,6 +663,7 @@
  "Compact rows": "ঘন সারি",
  "Shows more downloads at once.": "একসঙ্গে বেশি ডাউনলোড দেখায়।",
  "A small window in front of others that shows the speed. Links can be dropped on it.": "অন্য উইন্ডোর সামনে গতি দেখানো একটি ছোট উইন্ডো। এতে লিংক ছাড়া যায়।",
+ "A small window in front of others that shows the speed.": "অন্য উইন্ডোর সামনে গতি দেখানো একটি ছোট উইন্ডো।",
  "The style is set under Confirmation.": "ধরন “নিশ্চিতকরণ”-এ সেট করা হয়।",
  "Browser download added": "ব্রাউজারের ডাউনলোড যোগ হয়েছে",
  "Only for downloads that need no confirmation.": "শুধু যেসব ডাউনলোডে নিশ্চিতকরণ লাগে না।",
