@@ -62,7 +62,7 @@ fn load(language: &'static Language) -> &'static Loaded {
 /// Chooses the language with this code, or the language of the system.
 pub fn choose(code: Option<&str>) {
     let language = code
-        .and_then(|code| ALL.iter().find(|l| l.code == code))
+        .and_then(|code| ALL.iter().find(|l| l.code == code && l.is_translated()))
         .unwrap_or_else(of_system);
     let loaded = (language.code != "en").then(|| load(language));
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = loaded;
@@ -71,7 +71,7 @@ pub fn choose(code: Option<&str>) {
 /// The first language of the system that QLDM has
 pub fn of_system() -> &'static Language {
     sys_locale::get_locales()
-        .find_map(|l| Language::for_locale(&l))
+        .find_map(|l| Language::for_locale(&l)?.or_variant())
         .unwrap_or_else(english)
 }
 
@@ -212,6 +212,9 @@ mod tests {
             assert_eq!(Language::for_locale(locale).map(|l| l.code), Some(code), "{locale}");
         }
         assert!(Language::for_locale("C").is_none());
+        let used = |locale: &str| Language::for_locale(locale)?.or_variant().map(|l| l.code);
+        assert_eq!((used("de-CH"), used("pt-PT")), (Some("de"), Some("pt-BR")));
+        assert_eq!(used("xh-ZA"), None);
     }
 
     #[test]

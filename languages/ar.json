@@ -716,6 +716,7 @@
  "Only needed if the browser cannot use its store.": "مطلوب فقط إذا تعذّر على المتصفح استخدام متجره.",
  "The extension is not available in the browser's store yet.": "الامتداد غير متاح بعد في متجر المتصفح.",
  "System default": "افتراضي النظام",
+ "{language} (coming soon)": "{language} (قريبًا)",
  "Language": "اللغة",
  "Translated by machine. Corrections are welcome on GitHub.": "مترجم آليًا. نرحّب بالتصحيحات على GitHub.",
  "Light": "فاتح",

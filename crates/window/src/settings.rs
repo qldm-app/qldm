@@ -22,7 +22,7 @@ use qldm_system::shell;
 use serde_json::{Value, json};
 
 use crate::combo::{self, combo, count};
-use crate::kit::{self, Button, Says, chip, field, icon, option, para, pick, switch};
+use crate::kit::{self, Button, Says, chip, field, icon, option, para, pick, pick_among, switch};
 use crate::look::{self, Type, look};
 use crate::side::Side as _;
 use crate::small::limit_name;
@@ -1313,13 +1313,17 @@ impl SettingsPage {
         let store = self.store.clone();
         let now = store.read(cx).prefs.language.clone();
         let mut all: Vec<_> = qldm_language::ALL.iter().collect();
-        all.sort_by_key(|l| l.name.to_lowercase());
+        all.sort_by_key(|l| (!l.is_translated(), l.name.to_lowercase()));
+        let ready = 1 + all.iter().filter(|l| l.is_translated()).count();
         let codes: Vec<Option<String>> = [None]
             .into_iter()
             .chain(all.iter().map(|l| Some(l.code.into())))
             .collect();
         let system = format!("{} ({})", t!("System default"), qldm_language::of_system().name);
-        let names = [system].into_iter().chain(all.iter().map(|l| l.name.to_owned()));
+        let names = [system].into_iter().chain(all.iter().map(|l| match l.is_translated() {
+            true => l.name.to_owned(),
+            false => t!("{language} (coming soon)", language = l.name),
+        }));
         let choices: Vec<_> = names
             .zip(&codes)
             .map(|(name, code)| (name.into(), *code == now))
@@ -1329,11 +1333,11 @@ impl SettingsPage {
             .find(|(_, on)| *on)
             .or(choices.first())
             .map(|(name, _): &(gpui::SharedString, bool)| name.clone());
-        let pick = pick(
+        let pick = pick_among(
             "language",
             t!("Language"),
             chosen.unwrap_or_default(),
-            choices,
+            (choices, ready),
             cx,
             move |i, window, cx| {
                 let code = codes[i].clone();

@@ -94,7 +94,8 @@ address on which the control page for other devices listens; tests use `127.0.0.
 
 `languages/<code>.json` maps the English texts to the translations. Texts with a number are lists, one entry per plural form. Text after `|` in a key is a note
 for the translator. `node tools/languages.mjs` sorts the files, checks the placeholders and writes the texts of the browser extension;
-`node tools/languages.mjs --missing <code>` lists the missing texts.
+`node tools/languages.mjs --missing <code>` lists the missing texts. Languages of `crates/language/src/list.rs` without a file are shown as *coming soon*. To add one,
+create the file; missing texts are shown in English.
 
 ## Pull requests
 

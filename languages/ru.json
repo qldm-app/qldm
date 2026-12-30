@@ -647,6 +647,7 @@
  "Only needed if the browser cannot use its store.": "Нужно, только если браузер не может использовать свой магазин.",
  "The extension is not available in the browser's store yet.": "Расширение пока недоступно в магазине браузера.",
  "System default": "Как в системе",
+ "{language} (coming soon)": "{language} (скоро)",
  "Language": "Язык",
  "Translated by machine. Corrections are welcome on GitHub.": "Машинный перевод. Исправления приветствуются на GitHub.",
  "Light": "Светлая",

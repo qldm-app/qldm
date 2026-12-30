@@ -1,6 +1,8 @@
 {
  "Connecting…": "رابطہ ہو رہا ہے…",
  "Find videos on this page": "اس صفحے پر ویڈیوز تلاش کریں",
+ "List the links on this page": "اس صفحے کے لنکس کی فہرست بنائیں",
+ "List the images on this page": "اس صفحے کی تصاویر کی فہرست بنائیں",
  "Show download button on videos": "ویڈیوز پر ڈاؤن لوڈ بٹن دکھائیں",
  "Show on this site:": "اس سائٹ پر دکھائیں:",
  "Capture browser downloads": "براؤزر کے ڈاؤن لوڈ سنبھالیں",
@@ -19,6 +21,9 @@
  "resumed an earlier download": "پہلے کا ڈاؤن لوڈ جاری کیا گیا",
  "{name} is not available": "{name} دستیاب نہیں",
  "Download with {name}": "{name} سے ڈاؤن لوڈ کریں",
+ "List the selected links with {name}": "منتخب لنکس کی فہرست {name} سے بنائیں",
+ "List the links on this page with {name}": "اس صفحے کے لنکس کی فہرست {name} سے بنائیں",
+ "List the images on this page with {name}": "اس صفحے کی تصاویر کی فہرست {name} سے بنائیں",
  "Find videos on this page with {name}": "{name} سے اس صفحے پر ویڈیوز تلاش کریں",
  "queued": "قطار میں",
  "paused": "رکا ہوا",

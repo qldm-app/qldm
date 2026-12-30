@@ -15,9 +15,13 @@ fn main() {
     let codes = list
         .split("language(")
         .filter_map(|l| l.trim_start().strip_prefix('"')?.split('"').next());
+    let mut translated = vec!["en"];
     let files: Vec<Map<String, Value>> = codes
         .map(|code| match fs::read(folder.join(format!("{code}.json"))) {
-            Ok(text) => serde_json::from_slice(&text).unwrap_or_else(|e| panic!("languages/{code}.json: {e}")),
+            Ok(text) => {
+                translated.push(code);
+                serde_json::from_slice(&text).unwrap_or_else(|e| panic!("languages/{code}.json: {e}"))
+            }
             Err(_) => Map::new(),
         })
         .collect();
@@ -52,6 +56,8 @@ fn main() {
     }
     out.extend((at as u32).to_le_bytes());
     out.extend(packed.concat());
-    let target = Path::new(&env::var_os("OUT_DIR").expect("OUT_DIR")).join("languages.bin");
-    fs::write(target, out).expect("languages.bin");
+    let target = env::var_os("OUT_DIR").expect("OUT_DIR");
+    let target = Path::new(&target);
+    fs::write(target.join("languages.bin"), out).expect("languages.bin");
+    fs::write(target.join("translated.rs"), format!("&{translated:?}")).expect("translated.rs");
 }

@@ -601,6 +601,7 @@
  "Only needed if the browser cannot use its store.": "ブラウザーがストアを使用できない場合にのみ必要です。",
  "The extension is not available in the browser's store yet.": "拡張機能はまだブラウザーのストアで公開されていません。",
  "System default": "システムの既定",
+ "{language} (coming soon)": "{language} (近日対応)",
  "Language": "言語",
  "Translated by machine. Corrections are welcome on GitHub.": "機械翻訳です。修正は GitHub で歓迎します。",
  "Light": "ライト",

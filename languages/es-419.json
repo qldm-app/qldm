@@ -624,6 +624,7 @@
  "Only needed if the browser cannot use its store.": "Solo es necesario si el navegador no puede usar su tienda.",
  "The extension is not available in the browser's store yet.": "La extensión aún no está disponible en la tienda del navegador.",
  "System default": "Predeterminado del sistema",
+ "{language} (coming soon)": "{language} (próximamente)",
  "Language": "Idioma",
  "Translated by machine. Corrections are welcome on GitHub.": "Traducido automáticamente. Las correcciones son bienvenidas en GitHub.",
  "Light": "Claro",

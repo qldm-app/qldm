@@ -135,7 +135,21 @@ pub static ALL: &[Language] = &[
     language("zu", "isiZulu", "Zulu", Plural::C),
 ];
 
+/// The languages with a file in the folder `languages`
+static TRANSLATED: &[&str] = include!(concat!(env!("OUT_DIR"), "/translated.rs"));
+
 impl Language {
+    pub fn is_translated(&self) -> bool {
+        TRANSLATED.contains(&self.code)
+    }
+
+    /// This language, or a variant of it, if it is translated
+    pub(crate) fn or_variant(&'static self) -> Option<&'static Language> {
+        let base = |l: &Language| l.code.split('-').next();
+        let variant = || ALL.iter().find(|l| l.is_translated() && base(l) == base(self));
+        if self.is_translated() { Some(self) } else { variant() }
+    }
+
     pub fn is_rtl(&self) -> bool {
         matches!(self.code, "ar" | "ckb" | "fa" | "he" | "ps" | "sd" | "ug" | "ur")
     }

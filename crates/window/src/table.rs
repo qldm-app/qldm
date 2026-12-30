@@ -720,8 +720,11 @@ impl Table {
         let columns = columns.map(|c| (c.title().into(), self.columns.iter().any(|(there, _)| there == c)));
         let table = cx.entity();
         let toggle: kit::Choose = Rc::new(move |i, _, cx| table.update(cx, |t, cx| t.toggle(Column::ALL[i + 1], cx)));
-        let columns = kit::menu_button("columns", "columns", t!("Columns"), cx)
-            .dropdown_menu(kit::choices_menu(columns.collect(), toggle));
+        let columns = kit::menu_button("columns", "columns", t!("Columns"), cx).dropdown_menu(kit::choices_menu(
+            columns.collect(),
+            usize::MAX,
+            toggle,
+        ));
         let search = div()
             .row()
             .items_center()

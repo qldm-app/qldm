@@ -601,6 +601,7 @@
  "Only needed if the browser cannot use its store.": "仅在浏览器无法使用其商店时需要。",
  "The extension is not available in the browser's store yet.": "该扩展尚未在浏览器商店中提供。",
  "System default": "系统默认",
+ "{language} (coming soon)": "{language}（即将推出）",
  "Language": "语言",
  "Translated by machine. Corrections are welcome on GitHub.": "机器翻译。欢迎在 GitHub 上指正。",
  "Light": "浅色",

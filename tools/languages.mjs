@@ -110,6 +110,8 @@ function main([order, which]) {
   };
   for (const { code, english, forms } of languages()) {
     if (code === "en" || (which && which !== code)) continue;
+    const isStarted = existsSync(join(root, "languages", `${code}.json`));
+    if (!isStarted && order !== "--missing") continue;
     const has = load(code);
     const missing = [...known].filter(([key]) => !(key in has));
     if (order === "--missing") {

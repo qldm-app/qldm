@@ -691,6 +691,18 @@ pub fn pick(
     cx: &App,
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    pick_among(id, name, chosen, (choices, usize::MAX), cx, choose)
+}
+
+/// As `pick`, but only the first choices can be selected. The number says how many.
+pub fn pick_among(
+    id: &'static str,
+    name: &'static str,
+    chosen: impl Into<SharedString>,
+    (choices, ready): (Vec<(SharedString, bool)>, usize),
+    cx: &App,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let l = look(cx).clone();
     let (chosen, choose): (SharedString, Choose) = (chosen.into(), Rc::new(choose));
     let body = div()
@@ -719,7 +731,7 @@ pub fn pick(
         .child(chosen)
         .child(icon("down", 16., l.dim));
     Opener { body, open: false }
-        .dropdown_menu(choices_menu(choices, choose))
+        .dropdown_menu(choices_menu(choices, ready, choose))
         .into_any_element()
 }
 
@@ -750,6 +762,7 @@ pub fn menu_button(id: &'static str, picture: &'static str, name: &'static str, 
 
 pub fn choices_menu(
     choices: Vec<(SharedString, bool)>,
+    ready: usize,
     choose: Choose,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, cx| {
@@ -761,6 +774,7 @@ pub fn choices_menu(
             menu = menu.item(
                 entry(name.clone(), None, cx)
                     .checked(*on)
+                    .disabled(i >= ready)
                     .on_click(move |_, w, cx| choose(i, w, cx)),
             );
         }
@@ -797,7 +811,7 @@ pub fn arrow(
         .focus_visible(|s| s.border_color(l.ink))
         .child(icon("down", 16., l.dim));
     Opener { body, open: false }
-        .dropdown_menu_with_anchor(gpui::Anchor::TopRight, choices_menu(choices, choose))
+        .dropdown_menu_with_anchor(gpui::Anchor::TopRight, choices_menu(choices, usize::MAX, choose))
         .into_any_element()
 }
 
