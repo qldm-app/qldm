@@ -45,6 +45,8 @@ pub fn find(page: &str, address: &Url) -> Vec<Link> {
             "img" | "video" | "audio" | "source" | "embed" => attribute(tag, "src"),
             _ => None,
         };
+        let largest = attribute(tag, "srcset").and_then(|s| largest(&decoded(&s)));
+        let source = largest.or(source);
         let Some(link) = source.and_then(|s| base.join(decoded(&s).trim()).ok()) else {
             continue;
         };
@@ -76,6 +78,27 @@ pub fn find(page: &str, address: &Url) -> Vec<Link> {
             .collect();
     }
     found
+}
+
+/// The largest image of a `srcset`, such as `a.jpg 480w, b.jpg 1080w`
+fn largest(set: &str) -> Option<String> {
+    let mut found: Option<(f64, &str)> = None;
+    let is_between = |c: char| c.is_whitespace() || c == ',';
+    let mut rest = set.trim_start_matches(is_between);
+    while !rest.is_empty() {
+        let (url, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        // A comma belongs to the address, except at its end.
+        let (size, after) = match url.ends_with(',') {
+            true => ("", after),
+            false => after.split_once(',').unwrap_or((after, "")),
+        };
+        let size = size.trim().trim_end_matches(['w', 'x']).parse().unwrap_or(1.0);
+        if found.is_none_or(|(before, _)| size > before) {
+            found = Some((size, url.trim_end_matches(',')));
+        }
+        rest = after.trim_start_matches(is_between);
+    }
+    found.map(|(_, url)| url.to_owned()).filter(|u| !u.is_empty())
 }
 
 /// The position of the `>` that ends a tag. One inside quotation marks does not.
@@ -163,11 +186,14 @@ mod tests {
             file</A> <a data-href="wrong" href=b.iso>b &#38; c</a>
             <a href="a.zip?x=1&y=2#again">again</a> <a href="javascript:void 0">script</a>
             <script>"<a href='no2.zip'>"</script> <img alt="A > B" src="https://cdn.example.org/ä.png">
+            <img src="s.jpg" srcset="m.jpg 480w, l,1.jpg 1080w,s.jpg 90w"><img srcset="one.jpg, two.jpg 2x">
             <a href="magnet:?xt=urn:btih:abc">m</a>"##;
         let expected = [
             ("https://example.com/pool/a.zip?x=1&y=2", "The first file"),
             ("https://example.com/pool/b.iso", "b & c"),
             ("https://cdn.example.org/%C3%A4.png", "A > B"),
+            ("https://example.com/pool/l,1.jpg", ""),
+            ("https://example.com/pool/two.jpg", ""),
             ("magnet:?xt=urn:btih:abc", "m"),
         ];
         assert_eq!(links(page), expected.map(|(a, b)| (a.to_owned(), b.to_owned())));

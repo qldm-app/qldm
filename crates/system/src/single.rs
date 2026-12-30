@@ -17,6 +17,8 @@ pub enum Order {
     Video(String),
     /// The links on a page
     Links(String),
+    /// The images on a page
+    Images(String),
     Place(i64),
     Details(i64),
     About,

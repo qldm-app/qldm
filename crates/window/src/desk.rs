@@ -171,6 +171,7 @@ impl Desk {
             }),
             Order::Video(page) => self.alone(Wish::Video(page), cx),
             Order::Links(page) => self.alone(Wish::Links(page), cx),
+            Order::Images(page) => self.alone(Wish::Images(page), cx),
             Order::Place(id) => self.place(id, cx),
             Order::Details(id) => self.details(id, cx),
             Order::About => {
@@ -517,6 +518,7 @@ impl Desk {
         let (title, height) = match &wish {
             Wish::Video(_) => (t!("Video"), 250.),
             Wish::Links(_) => (t!("Links"), 560.),
+            Wish::Images(_) => (t!("Images"), 560.),
             Wish::Archive(_) => (t!("Contents"), 560.),
             Wish::Ending => (t!("Shut down"), 250.),
             Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),

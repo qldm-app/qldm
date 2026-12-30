@@ -57,6 +57,9 @@ enum Message {
     Links {
         page: Box<Offer>,
         links: Vec<Link>,
+        /// They are the images on the page.
+        #[serde(default)]
+        images: bool,
     },
     Look(Box<Offer>),
     Take {
@@ -215,12 +218,16 @@ fn handle(message: Message) -> Result<Answer, Error> {
             qldm_ipc::start_beside("qldm-desktop", &["--video", &url], &folder)?;
             Ok(yes)
         }
-        Message::Links { page, links } => {
+        Message::Links { page, links, images } => {
             let url = page.url.clone();
             let page = Page { links, ..page.page() };
             qldm_ipc::started(PROGRAM)?.call(Request::Remember(page))?;
             let folder = qldm_ipc::data_dir()?;
-            qldm_ipc::start_beside("qldm-desktop", &["--links", &url], &folder)?;
+            qldm_ipc::start_beside(
+                "qldm-desktop",
+                &[if images { "--images" } else { "--links" }, &url],
+                &folder,
+            )?;
             Ok(yes)
         }
         Message::Look(offer) if offer.prepare && qldm_ipc::running(PROGRAM)?.is_none() => Ok(Answer::default()),

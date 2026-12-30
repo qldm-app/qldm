@@ -230,6 +230,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--feeds" => start.page = Page::Feeds,
             "--statistics" => start.page = Page::Statistics,
             "--links" => orders.push(Order::Links("https://example.org/coast".into())),
+            "--images" => orders.push(Order::Images("https://example.org/coast".into())),
             "--ending" => orders.push(Order::Ending),
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),

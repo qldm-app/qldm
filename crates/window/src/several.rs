@@ -68,6 +68,8 @@ pub struct Several {
     rows: Vec<Row>,
     /// The page of the links
     page: Option<String>,
+    /// Shows only the images of the page.
+    images: bool,
     /// The download whose archive contains the files
     archive: Option<i64>,
     loading: bool,
@@ -101,20 +103,26 @@ impl Several {
     }
 
     /// The links of a web page, from the browser if it has sent them.
-    pub fn of_page(store: Entity<Store>, page: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn of_page(
+        store: Entity<Store>,
+        page: String,
+        images: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self::empty(store, window, cx);
         let request = Request::Links(Page {
             url: page.clone(),
             ..Default::default()
         });
-        (this.page, this.loading) = (Some(page), true);
+        (this.page, this.images, this.loading) = (Some(page), images, true);
         let found = this.store.read(cx).call(request, cx);
         cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
             let found = found.await;
             let _ = this.update(cx, |this: &mut Self, cx| {
                 this.loading = false;
                 match found {
-                    Ok(Reply::Links(links)) => this.take(links, false, cx),
+                    Ok(Reply::Links(links)) => this.take(links, this.images, cx),
                     Ok(_) => {}
                     Err(e) => this.trouble = Some(e),
                 }
@@ -192,6 +200,7 @@ impl Several {
             store,
             rows: Vec::new(),
             page: None,
+            images: false,
             archive: None,
             loading: false,
             filter: Filter::All,
@@ -214,7 +223,8 @@ impl Several {
             let known = there.contains(link.url.as_str()) || crate::omni::known(store, &link.url).is_some();
             let name = text::name_in(&link.url);
             Row {
-                kind: Kind::of(&name),
+                // Many addresses of images have no extension.
+                kind: if self.images { Kind::Picture } else { Kind::of(&name) },
                 text: link.text.split_whitespace().collect::<Vec<_>>().join(" "),
                 name,
                 on: on && !known,
@@ -223,7 +233,9 @@ impl Several {
                 member: None,
             }
         };
-        self.rows = links.into_iter().map(row).collect();
+        let is_wanted = |l: &Link| matches!(Kind::of(&text::name_in(&l.url)), Kind::Picture | Kind::Other);
+        let links = links.into_iter().filter(|l| !self.images || is_wanted(l));
+        self.rows = links.map(row).collect();
         let files = self.rows.iter().any(|r| Filter::Files.has(r.kind));
         self.filter = match self.page.is_some() && files {
             true => Filter::Files,
@@ -417,6 +429,7 @@ impl Render for Several {
         let l = look(cx).clone();
         let count = self.count();
         let title = match &self.page {
+            Some(page) if self.images => t!("Images on {}", text::host(page)),
             Some(page) => t!("Links on {}", text::host(page)),
             None if self.archive.is_some() => t!("Contents of the archive").into(),
             None => n!(self.rows.len(), "1 link", "{n} links"),
@@ -434,6 +447,7 @@ impl Render for Several {
         });
         let sieves = self.page.is_some() || self.archive.is_some() || self.rows.len() > 12;
         let filters = if sieves { self.filters(cx) } else { Vec::new() };
+        let filters = if self.images { Vec::new() } else { filters };
         let me = cx.entity();
         let shown = seen.len();
         let rows = uniform_list("links", shown, move |range, _, cx| {
@@ -448,6 +462,7 @@ impl Render for Several {
                 true if self.archive.is_some() => t!("Reading archive…"),
                 true => t!("Reading page"),
                 false if self.archive.is_some() => t!("No files found."),
+                false if self.images => t!("No images found."),
                 false => t!("No links found."),
             };
             div().absolute().top(px(10.)).text_color(l.dim).says(words)

@@ -198,6 +198,7 @@ pub enum Wish {
     Several(Vec<String>),
     /// The links on a page
     Links(String),
+    Images(String),
     /// The files in the archive of a download
     Archive(i64),
     Options(String),

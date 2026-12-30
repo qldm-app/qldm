@@ -129,6 +129,7 @@ async function videos() {
   $("videos").hidden = false;
   $("look").onclick = () => go({ look: true });
   $("links").onclick = () => go({ links: true });
+  $("images").onclick = () => go({ images: true });
   $("found").replaceChildren(
     ...found.map((f) => {
       const li = make("li", "", "");

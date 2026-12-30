@@ -289,6 +289,7 @@ const install = () =>
     chrome.contextMenus.create({ id: "download", title: t("Download with {name}", { name: NAME }), contexts: ["link", "image", "video", "audio"] });
     chrome.contextMenus.create({ id: "selected", title: t("List the selected links with {name}", { name: NAME }), contexts: ["selection"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
     chrome.contextMenus.create({ id: "links", title: t("List the links on this page with {name}", { name: NAME }), contexts: ["page", "frame"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
+    chrome.contextMenus.create({ id: "images", title: t("List the images on this page with {name}", { name: NAME }), contexts: ["page", "frame", "image"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
     chrome.contextMenus.create({ id: "page", title: t("Find videos on this page with {name}", { name: NAME }), contexts: ["page", "frame", "video"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   });
 const begin = async () => {
@@ -336,7 +337,8 @@ async function storeOf(tab) {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   remember("save", []);
-  if (info.menuItemId === "links" || info.menuItemId === "selected") return badge((await showLinks(tab, info.menuItemId === "selected")).ok);
+  if (info.menuItemId === "links" || info.menuItemId === "selected") return badge((await showLinks(tab, { selected: info.menuItemId === "selected" })).ok);
+  if (info.menuItemId === "images") return badge((await showLinks(tab, { images: true })).ok);
   if (info.menuItemId === "page") return badge((await showVideo(info.pageUrl, tab)).ok);
   const url = info.linkUrl || info.srcUrl || "";
   if (/^blob:/i.test(url) && info.pageUrl) return badge((await showVideo(info.pageUrl, tab)).ok);
@@ -367,13 +369,52 @@ function linksHere(selected) {
   return [...links, ...media];
 }
 
+// Runs in the page. Returns the images in their largest size, without icons.
+function imagesHere() {
+  const SMALLEST = 100;
+  const words = (text) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const whole = (url) => {
+    try {
+      return new URL(url, document.baseURI).href;
+    } catch {
+      return "";
+    }
+  };
+  const isImage = (url) => /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|jxl|heic|svg)$/i.test(url.split(/[?#]/)[0]);
+  const largest = (set) => {
+    const all = [...(set ?? "").matchAll(/([^\s,]\S*[^\s,])(?:\s+([\d.]+)[wx])?\s*(?:,|$)/g)].map((m) => [m[1], Number(m[2] ?? 1)]);
+    return all.sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  const found = [];
+  for (const image of document.images) {
+    const box = image.getBoundingClientRect();
+    const [width, height] = [image.naturalWidth || box.width, image.naturalHeight || box.height];
+    const link = image.closest("a[href]")?.href ?? "";
+    const sets = [image, ...(image.closest("picture")?.querySelectorAll("source") ?? [])].flatMap((e) => [e.srcset, e.dataset.srcset, e.dataset.lazySrcset]);
+    const late = ["full", "fullSrc", "original", "origFile", "largeFile", "zoomImage", "src", "lazySrc"].map((name) => image.dataset[name]).find((v) => v && /[/.]/.test(v));
+    // Before such an image is loaded, a tiny one takes its place.
+    if (!late && image.complete && width && Math.max(width, height) < SMALLEST) continue;
+    const better = isImage(link) ? link : (sets.map(largest).find(Boolean) ?? late);
+    const url = whole(better ?? (image.currentSrc || image.src));
+    const size = !better && image.naturalWidth ? `${image.naturalWidth} × ${image.naturalHeight}` : "";
+    found.push([url, [words(image.alt), size].filter(Boolean).join(" · ")]);
+  }
+  for (const link of document.querySelectorAll("a[href]")) if (isImage(link.href)) found.push([link.href, words(link.innerText || link.title)]);
+  for (const element of document.querySelectorAll('[style*="background"]')) {
+    const box = element.getBoundingClientRect();
+    const url = getComputedStyle(element).backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+    if (url && Math.max(box.width, box.height) >= SMALLEST) found.push([url, words(element.title)]);
+  }
+  return found;
+}
+
 // The host accepts messages of up to 1 MB.
 const LONGEST_LIST = 900_000;
 
-async function showLinks(tab, selected = false) {
+async function showLinks(tab, { selected = false, images = false } = {}) {
   const url = bare(tab?.url ?? "");
   if (!/^https?:/i.test(url)) return { ok: false, error: "unsupported address" };
-  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: linksHere, args: [selected] }).catch(() => []);
+  const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, ...(images ? { func: imagesHere } : { func: linksHere, args: [selected] }) }).catch(() => []);
   const links = new Map();
   let long = 0;
   for (const [address, text] of frames.flatMap((f) => f.result ?? [])) {
@@ -384,9 +425,9 @@ async function showLinks(tab, selected = false) {
     if (long > LONGEST_LIST) break;
     links.set(link, text);
   }
-  if (!links.size) return { ok: false, error: "no links" };
+  if (!links.size) return { ok: false, error: images ? "no images" : "no links" };
   const page = { url, title: tab.title, cookie: await cookies(url, await storeOf(tab)), userAgent: navigator.userAgent };
-  return ask({ type: "links", page, links: [...links].map(([url, text]) => ({ url, text })) });
+  return ask({ type: "links", images, page, links: [...links].map(([url, text]) => ({ url, text })) });
 }
 
 const STREAM = /^(application|audio)\/(vnd\.apple\.mpegurl|x-mpegurl|mpegurl|dash\+xml)/i;
@@ -613,10 +654,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.video && sender.url?.startsWith(chrome.runtime.getURL(""))) {
-    const { tab, look, take, links } = message.video;
+    const { tab, look, take, links, images } = message.video;
     if (isLeftOut(tab.url)) reply(null);
     else if (look) showVideo(tab.url, tab).then(reply);
-    else if (links) showLinks(tab).then(reply);
+    else if (links || images) showLinks(tab, { images }).then(reply);
     else if (take) takeFound(tab, take).then(reply);
     else foundBefore.then(() => reply(found.get(tab.id) ?? []));
     return true;

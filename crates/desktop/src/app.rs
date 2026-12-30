@@ -78,6 +78,7 @@ pub fn main() -> ExitCode {
         Some("--quit") => Order::Quit,
         Some("--video") if args.get(1).is_some_and(|a| is_address(a)) => Order::Video(args[1].clone()),
         Some("--links") if args.get(1).is_some_and(|a| is_address(a)) => Order::Links(args[1].clone()),
+        Some("--images") if args.get(1).is_some_and(|a| is_address(a)) => Order::Images(args[1].clone()),
         Some("--place") if args.get(1).is_some_and(|a| a.parse::<i64>().is_ok()) => {
             Order::Place(args[1].parse().unwrap_or_default())
         }
