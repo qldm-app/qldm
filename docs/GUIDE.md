@@ -25,6 +25,7 @@
 |---|---|
 | `QLDM-<version>-setup.exe` | Installs for the current user. No administrator rights required |
 | `QLDM-<version>-portable.zip` | Extract to any folder and run `qldm-desktop.exe` |
+| `QLDM-<version>.dmg` | macOS, for Apple silicon and Intel. Updates itself |
 | `QLDM-<version>-x86_64.AppImage` | Linux. A single file that updates itself |
 | `qldm_<version>_amd64.deb` | Debian, Ubuntu, Linux Mint and other distributions based on them |
 | `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
@@ -35,6 +36,21 @@ Requires Windows 10 or later, 64-bit. The files are not code-signed yet, so Wind
 
 For unattended installation, run the installer with `/S`. The installation folder is set with `/D=C:\Folder`, which must be the last argument. The
 uninstaller accepts `/S`, and `/PURGE` to also delete the download list and settings.
+
+### macOS
+
+Requires macOS 12 or later. The application runs on Macs with Apple silicon and Intel processors.
+
+1. Open `QLDM-<version>.dmg` and drag QLDM into the *Applications* folder.
+2. Open QLDM. The application is not notarized by Apple yet, so macOS blocks the first start. Close the message.
+3. Open *System Settings → Privacy & Security*, scroll down and click *Open Anyway* next to QLDM. Confirm with your password.
+
+This is necessary only once. Updates within QLDM do not require it.
+
+To convert downloads to MP3, install `ffmpeg`, for example with Homebrew (`brew install ffmpeg`). All other features work without it.
+
+To remove QLDM, turn off *Start at login* in the settings, quit the application and move it to the Trash. The download list and settings remain in
+`~/Library/Application Support/QLDM`.
 
 ### Linux
 
@@ -118,6 +134,8 @@ Right-click a download to open its menu.
 Closing the window keeps QLDM running in the tray. Click the tray icon for the current status, *Pause all* and the speed limit. Select *Quit* in its
 menu to exit. Unfinished downloads resume at the next start.
 
+On macOS, the icon is in the menu bar. QLDM is shown in the Dock only while a window is open. <kbd>Command</kbd>+<kbd>Q</kbd> quits it completely.
+
 On Linux, a click opens the main window and a right-click opens the menu. GNOME shows tray icons only with an extension such as *AppIndicator*, which Ubuntu
 includes. Without a tray icon, open QLDM again from the application menu and quit it in the settings.
 
@@ -152,7 +170,7 @@ Turn on *Settings → Other devices → Control from other devices*. Then connec
 2. Select *Connect* on the device. The computer shows a window with the name and address of the device and a PIN.
 3. Enter the PIN on the device.
 
-The page shows the downloads, adds links, pauses and resumes, and saves completed files to the device. The device stays connected until you disconnect it in the same settings.
+The page shows the downloads, adds links, pauses and resumes. Completed videos and music can be played on the device, and the button next to *Play* saves the file there. The device stays connected until you disconnect it in the same settings.
 
 The QR code contains only the address, so it gives no access by itself. A PIN is valid for five minutes, works once, and only for the device that asked for it. If you do not know the device, select *Reject*. It
 cannot ask again for ten minutes.
@@ -191,7 +209,8 @@ must be loaded manually. *Settings → Browsers* shows the steps for each instal
 1. Open `chrome://extensions`.
 2. Turn on *Developer mode*.
 3. Click *Load unpacked* and select the `extension` folder in the QLDM installation folder. On Linux this is `/usr/lib/qldm/extension` for the Debian package
-   and `~/.local/share/qldm/extension` for the AppImage.
+   and `~/.local/share/qldm/extension` for the AppImage. On macOS it is `/Applications/QLDM.app/Contents/Resources/extension`; press
+   <kbd>Command</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the dialog to enter it.
 
 **Firefox**
 
@@ -218,7 +237,7 @@ subtitles, file name and folder. The button and its menu use the theme of the ap
 - *All formats* lists every format provided by the site.
 - *Part* downloads only the part between two times, one of the chapters, or each chapter as a file. Videos are cut at the nearest key frame before the start.
 - Chapters, cover and artist are added to the files. This can be turned off under *Settings → Videos*.
-- MP3 files are converted from the site's audio at 192 kbit/s. On Linux, this requires `ffmpeg`. All other formats are saved without re-encoding.
+- MP3 files are converted from the site's audio at 192 kbit/s. On macOS and Linux, this requires `ffmpeg`. All other formats are saved without re-encoding.
 - Live streams can be downloaded after they end.
 - DRM-protected videos are not supported.
 
@@ -365,6 +384,15 @@ download list of the application.
 | `%LOCALAPPDATA%\Programs\QLDM` | Program files |
 | `%LOCALAPPDATA%\QLDM` | Download list (`qldm.db`), log (`qldmd.log`), interface settings (`desktop.json`), temporary files |
 | `<drive>:\.qldm-<number>` | Temporary files on other drives (hidden) |
+
+**macOS**
+
+| Path | Contents |
+|---|---|
+| `/Applications/QLDM.app` | Program files |
+| `~/Library/Application Support/QLDM` | Download list, logs, interface settings, temporary files, encryption key |
+| `~/Library/LaunchAgents/io.github.qldm-app.qldm.plist` | *Start at login* |
+| `NativeMessagingHosts/qldm.host.json` in the browser's folder in `~/Library/Application Support` | Browser integration |
 
 **Linux**
 

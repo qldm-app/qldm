@@ -13,6 +13,10 @@
       "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux.zip",
       "sha256": "37490532c844b62736f0625b355ef7af7f9006ffc7a7fcb51a4a0edd07294367"
     },
+    "macos": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos.zip",
+      "sha256": "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991"
+    },
     "sourceSha256": "8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25"
   },
   {
@@ -28,6 +32,14 @@
     "linux": {
       "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-linux-x86_64",
       "sha256": "a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb"
+    },
+    "macos": {
+      "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-darwin-arm64",
+      "sha256": "7d5cb645b74e3c3f69b5b3b1c0467851d8d6e597c6edff12f60492a5af09e662",
+      "intel": {
+        "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-darwin-x86_64",
+        "sha256": "e1238931b00aa6957cd47d87708d01004c316be42e35bc973e54b519f75ea0a1"
+      }
     }
   }
 ]

@@ -13,7 +13,12 @@ serde_json.workspace = true
 qldm-ipc.workspace = true
 rfd.workspace = true
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2-core-foundation = { workspace = true, features = ["CFNumber", "CFPreferences", "CFString", "CFURL"] }
+objc2-core-services = { workspace = true, features = ["LSInfo", "LaunchServices"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 pollster.workspace = true
 zbus.workspace = true
 

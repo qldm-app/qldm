@@ -102,6 +102,10 @@ jobs:
         with:
           name: package-linux
           path: package
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-macos
+          path: package
       - name: Sign
         env:
           QLDM_SIGNING_KEY: ${{ secrets.QLDM_SIGNING_KEY }}
@@ -118,5 +122,5 @@ jobs:
         run: |
           node tools/release.mjs notes > notes.md
           cd package
-          sha256sum -- *.exe *.zip *.AppImage *.deb *.tar.gz > SHA256SUMS.txt
+          sha256sum -- *.exe *.zip *.AppImage *.deb *.tar.gz *.dmg > SHA256SUMS.txt
           gh release create "v$VERSION" --verify-tag --latest --title "QLDM $VERSION" --notes-file ../notes.md -- *

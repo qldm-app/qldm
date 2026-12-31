@@ -15,7 +15,7 @@ const CHECK: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Network {
-    /// Name of the connection in the Windows settings, or of the interface on Linux. No other adapter is used, even if this one is not connected.
+    /// Name of the connection in the Windows settings, or of the interface on Linux and macOS. No other adapter is used, even if this one is not connected.
     pub adapter: Option<String>,
     /// Connects only through a VPN: through `adapter`, or the one that `vpn()` finds.
     pub vpn: bool,
@@ -388,6 +388,7 @@ mod system {
     use std::ffi::CStr;
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    #[cfg(not(target_os = "macos"))]
     use std::path::Path;
 
     use super::{Found, sounds_like_vpn};
@@ -425,7 +426,17 @@ mod system {
         Ok(all)
     }
 
+    /// The system itself also makes such interfaces, but gives them no usable address.
+    #[cfg(target_os = "macos")]
+    fn is_tunnel(name: &str) -> bool {
+        ["utun", "ipsec", "tun", "wg"]
+            .iter()
+            .any(|start| name.starts_with(start))
+            || sounds_like_vpn(name)
+    }
+
     /// WireGuard, and programs that carry the data themselves (TUN), such as OpenVPN
+    #[cfg(not(target_os = "macos"))]
     fn is_tunnel(name: &str) -> bool {
         let about = Path::new("/sys/class/net").join(name);
         let kind = std::fs::read_to_string(about.join("uevent")).unwrap_or_default();

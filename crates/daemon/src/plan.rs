@@ -181,7 +181,29 @@ fn power(what: Then) -> std::io::Result<()> {
     }
 }
 
-#[cfg(unix)]
+/// macOS chooses itself between sleep and hibernation. It shuts down as from its menu, so other programs can save.
+#[cfg(target_os = "macos")]
+fn power(what: Then) -> std::io::Result<()> {
+    let mut command = match what {
+        Then::Nothing | Then::Open => return Ok(()),
+        Then::Sleep | Then::Hibernate => {
+            let mut command = std::process::Command::new("/usr/bin/pmset");
+            command.arg("sleepnow");
+            command
+        }
+        Then::ShutDown => {
+            let mut command = std::process::Command::new("/usr/bin/osascript");
+            command.args(["-e", "tell application \"System Events\" to shut down"]);
+            command
+        }
+    };
+    let done = command.status()?;
+    done.success()
+        .then_some(())
+        .ok_or_else(|| std::io::Error::other(done.to_string()))
+}
+
+#[cfg(target_os = "linux")]
 fn power(what: Then) -> std::io::Result<()> {
     let word = match what {
         Then::Nothing | Then::Open => return Ok(()),

@@ -247,6 +247,92 @@ jobs:
           sudo apt-get remove -yq qldm
           test ! -e /usr/lib/qldm
 
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env: # less to compile and to store
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - if: inputs.changed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+      - run: |
+          rustup toolchain install $RUST --profile minimal --component clippy
+          rustup default $RUST
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust tests
+        shell: bash # with pipefail
+        run: |
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            text=$(sed -n '/^failures:$/,/^test result/p; /^error/p' "$RUNNER_TEMP/tests.log" | head -c 20000)
+            text=${text//'%'/%25}; text=${text//$'\r'/}
+            echo "::error title=Rust tests on macOS::${text//$'\n'/%0A}"
+            exit 1
+          }
+      - run: node --test "tools/tests/*.test.mjs"
+      - run: cargo build --locked --workspace --bins --examples
+      - run: node tests/extension/run.mjs chrome edge firefox
+        timeout-minutes: 15
+
+  macos-package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - if: inputs.changed
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+      - run: |
+          rustup toolchain install $RUST --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default $RUST
+      - run: installer/package-mac.sh
+        env:
+          QLDM_UPDATES: https://github.com/${{ github.repository }}/releases/latest/download
+      - name: Check that release builds contain no fault injection
+        run: if grep -l QLDM_FAULT target/package/image/QLDM.app/Contents/MacOS/*; then exit 1; fi
+      - name: Test yt-dlp and QuickJS
+        run: QLDM_COMPONENTS="$PWD/target/package/image/QLDM.app/Contents/Resources/video" cargo test --release --locked --target aarch64-apple-darwin -p qldm-video --test real -- --ignored
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos
+          path: target/package/*.dmg
+          if-no-files-found: error
+
+  macos-desktop:
+    needs: macos-package
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple and Intel processors
+        system: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-macos
+          path: package
+      - name: Install the application
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" package/*.dmg
+          ditto "$RUNNER_TEMP/volume/QLDM.app" /Applications/QLDM.app
+          hdiutil detach "$RUNNER_TEMP/volume"
+      - run: node tests/desktop/mac.mjs /Applications/QLDM.app --pictures "$RUNNER_TEMP/pictures"
+
   dependencies:
     # not required for releases
     if: ${{ !inputs.ref }}

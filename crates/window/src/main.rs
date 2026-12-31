@@ -23,6 +23,8 @@ mod keys;
 mod kit;
 mod library;
 mod look;
+#[cfg(target_os = "macos")]
+mod menu;
 mod mini;
 mod now;
 mod omni;
@@ -181,21 +183,24 @@ fn real(order: Order) -> ExitCode {
     });
     let seen = Arc::new(store::Seen::default());
     let (daemon, news) = real::daemon(seen.clone());
-    gpui_platform::application()
-        .with_assets(assets::Assets)
-        .run(move |cx: &mut App| {
-            let system = Arc::new(system::Real);
-            prepare(&system::System::prefs(&*system), cx);
-            let store = Store::open(daemon, system, seen, news, cx);
-            let desk = Desk::new(store, cx);
-            desk.update(cx, |d, cx| d.obey(order, cx));
-            cx.spawn(async move |cx: &mut AsyncApp| {
-                while let Some(order) = orders.next().await {
-                    desk.update(cx, |d, cx| d.obey(order, cx));
-                }
-            })
-            .detach();
-        });
+    let application = gpui_platform::application().with_assets(assets::Assets);
+    #[cfg(target_os = "macos")]
+    menu::forward(&application);
+    application.run(move |cx: &mut App| {
+        let system = Arc::new(system::Real);
+        prepare(&system::System::prefs(&*system), cx);
+        #[cfg(target_os = "macos")]
+        menu::create(cx);
+        let store = Store::open(daemon, system, seen, news, cx);
+        let desk = Desk::new(store, cx);
+        desk.update(cx, |d, cx| d.obey(order, cx));
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            while let Some(order) = orders.next().await {
+                desk.update(cx, |d, cx| d.obey(order, cx));
+            }
+        })
+        .detach();
+    });
     ExitCode::SUCCESS
 }
 

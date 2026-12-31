@@ -22,12 +22,14 @@ use serde::{Deserialize, Serialize};
 
 pub use client::{Client, Error};
 pub use frame::{MAX_ANSWER, MAX_CALL, read, write};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub use place::xdg;
 pub use place::{data_dir, downloads_folder, make_data_dir, pipe_name};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub use start::app_image;
-pub use start::{beside, note_end, running, start_beside, started, was_ended};
+#[cfg(target_os = "macos")]
+pub use start::bundle;
+pub use start::{beside, note_end, resource, running, start_beside, started, was_ended};
 
 /// Versions with the same `major` are compatible. `minor` increases with additions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

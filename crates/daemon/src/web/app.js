@@ -5,6 +5,7 @@ const MB = 1 << 20;
 const ICONS = {
   pause: "M9 5v14M15 5v14",
   play: "M7 4.5v15l12-7.5z",
+  save: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   more: "M12 5h.01M12 12h.01M12 19h.01",
 };
 
@@ -129,13 +130,23 @@ function item(d, is) {
   const active = d.state === "running" || d.state === "queued";
   const li = make("li", {}, make("div", { className: "name", textContent: d.name, dir: "auto" }));
   li.dataset.is = is;
+  const tools = make("div", { className: "tools" });
   if (d.state === "done") {
-    if (d.play) li.append(button("play", t("Play"), () => play(li.now)));
-  } else if (active) li.append(button("pause", t("Pause"), () => send("pause", { ids: [d.id] })));
-  else li.append(button("play", t("Resume"), () => send("resume", { ids: [d.id] })));
-  li.append(button("more", t("More"), () => choices(li.now)), make("div", { className: "about" }));
+    if (d.play) tools.append(button("play", t("Play"), () => play(li.now)));
+    if (d.get) tools.append(save(d, icon("save")));
+  } else if (active) tools.append(button("pause", t("Pause"), () => send("pause", { ids: [d.id] })));
+  else tools.append(button("play", t("Resume"), () => send("resume", { ids: [d.id] })));
+  tools.append(button("more", t("More"), () => choices(li.now)));
+  li.append(tools, make("div", { className: "about" }));
   if (d.state !== "done") li.append(make("progress"));
   return li;
+}
+
+/** A link that saves the file on this device */
+function save(d, inside, more = {}) {
+  const link = make("a", { href: d.get, download: d.name, title: t("Save to this device"), ...more }, inside);
+  link.setAttribute("aria-label", link.title);
+  return link;
 }
 
 function limits(now) {
@@ -158,7 +169,7 @@ const choice = (words, does, more = {}) => make("button", { type: "button", text
 function choices(d) {
   const all = [];
   if (d.play) all.push(choice(t("Play"), () => play(d)));
-  if (d.get) all.push(make("a", { href: d.get, download: d.name, textContent: t("Save to this device"), onclick: close }));
+  if (d.get) all.push(save(d, t("Save to this device"), { onclick: close }));
   all.push(choice(t("Remove from list"), () => remove(d, false)));
   if (d.state === "done") all.push(choice(t("Delete file"), () => remove(d, true), { className: "bad" }));
   sheet(d.name, ...all);
@@ -175,7 +186,8 @@ function play(d) {
   const media = make(kind, { src: d.play, controls: true, autoplay: true, playsInline: true });
   const link = make("a", { href: `${location.origin}${d.play}`, target: "_blank", textContent: t("Open in another app") });
   media.onerror = () => say(t("This browser cannot play the file."));
-  sheet(d.name, media, link, choice(t("Close"), () => {}));
+  const keep = d.get ? [save(d, t("Save to this device"), { className: "key" })] : [];
+  sheet(d.name, media, ...keep, link, choice(t("Close"), () => {}));
 }
 
 $("sheet").addEventListener("close", () => $("sheet").querySelector("div").replaceChildren());

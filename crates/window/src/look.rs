@@ -274,6 +274,8 @@ fn text_font(cx: &App) -> SharedString {
     let find = || {
         let wanted: &[&str] = if cfg!(windows) {
             &["Segoe UI Variable Text", "Segoe UI Variable"]
+        } else if cfg!(target_os = "macos") {
+            &[]
         } else {
             &[
                 "Adwaita Sans",
@@ -291,9 +293,9 @@ fn text_font(cx: &App) -> SharedString {
     FOUND.get_or_init(find).clone()
 }
 
-/// Whether the glass effect is possible: Windows turns it off with its own setting and in battery saver.
+/// Whether the glass effect is possible: Windows and macOS turn it off with their own settings and in battery saver.
 pub fn glass_allowed(cx: &App) -> bool {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     if !qldm_system::shell::transparency() {
         return false;
     }
@@ -302,9 +304,9 @@ pub fn glass_allowed(cx: &App) -> bool {
 
 /// Whether the desktop can blur what is behind a window. On Linux only KDE Plasma does.
 pub fn can_blur() -> bool {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     return true;
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     return qldm_system::wayland::offers().blur;
 }
 
@@ -398,7 +400,7 @@ pub fn wear(look: Look, cx: &mut App) {
         t.scrollbar_thumb = look.faint.opacity(0.55);
         t.scrollbar_thumb_hover = look.faint.opacity(0.9);
         t.window_border = look.line;
-        if cfg!(unix) {
+        if cfg!(target_os = "linux") {
             t.window_radius = px(12.);
         }
     });

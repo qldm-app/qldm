@@ -1,9 +1,9 @@
-//! Tray icon and event loop on Windows.
+//! Tray icon and event loop on Windows and macOS.
 
 use std::sync::Arc;
 
 use tao::event::{Event as Tao, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -11,7 +11,14 @@ use crate::app::{App, Choice, Event, Tell, menu};
 use crate::single::Order;
 
 pub fn run(make: impl FnOnce(Tell) -> Result<Option<App>, String>) -> Result<(), String> {
-    let event_loop = EventLoopBuilder::<Event>::with_user_event().build();
+    let event_loop: EventLoop<Event> = EventLoopBuilder::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    let event_loop = {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        let mut event_loop = event_loop;
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        event_loop
+    };
     let proxy = event_loop.create_proxy();
     let tell = Arc::new(move |event| drop(proxy.send_event(event)));
     let Some(mut app) = make(tell)? else {
@@ -22,6 +29,12 @@ pub fn run(make: impl FnOnce(Tell) -> Result<Option<App>, String>) -> Result<(),
             Tao::NewEvents(StartCause::Init) => app.begin(),
             Tao::NewEvents(StartCause::ResumeTimeReached { .. }) => app.ask(None),
             Tao::UserEvent(event) => app.on(event),
+            // Only on macOS: the application was started once more, or opens links and files.
+            Tao::Reopen { .. } => app.on(Event::Order(Order::Show)),
+            Tao::Opened { urls } => {
+                let links = urls.iter().map(|u| crate::app::plain(u.to_string())).collect();
+                app.on(Event::Order(Order::Add(links)));
+            }
             _ => {}
         }
         *flow = match app.again {
@@ -41,7 +54,13 @@ fn clicked(event: TrayIconEvent) -> Option<Order> {
             button_state: MouseButtonState::Up,
             position,
             ..
-        } => Some(Order::Panel(position.x as i32, position.y as i32)),
+        } => {
+            #[cfg(target_os = "macos")]
+            let (_, (x, y)) = (position, qldm_system::places::pointer());
+            #[cfg(windows)]
+            let (x, y) = (position.x as i32, position.y as i32);
+            Some(Order::Panel(x, y))
+        }
         TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
@@ -82,7 +101,15 @@ impl Tray {
             .with_menu(Box::new(translated()))
             .with_menu_on_left_click(false)
             .with_tooltip("QLDM");
+        // Only its shape counts, macOS gives it the color of the menu bar.
+        #[cfg(target_os = "macos")]
+        if let Some(p) = qldm_system::previews::decoded(include_bytes!("../assets/menubar.png"))
+            && let Ok(icon) = tray_icon::Icon::from_rgba(p.points, p.width, p.height)
+        {
+            builder = builder.with_icon_templated(icon);
+        }
         // The icon of the program itself, set in build.rs.
+        #[cfg(windows)]
         if let Ok(icon) = tray_icon::Icon::from_resource(1, None) {
             builder = builder.with_icon(icon);
         }

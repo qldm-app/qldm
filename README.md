@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="docs/images/cover.jpg" alt="QLDM: Many connections. One file. The free, open-source download manager for Windows and Linux. Beside it the main window and the window of a download" width="100%">
+  <img src="docs/images/cover.jpg" alt="QLDM: Many connections. One file. The free, open-source download manager for Windows, macOS and Linux. Beside it the main window and the window of a download" width="100%">
 </p>
 
 <h1 align="center">QaisLaib Download Manager (QLDM)</h1>
 
 <p align="center">
   <b>One free and open-source program for files, videos, playlists, torrents and feeds.</b><br>
-  For Windows and Linux, written in Rust. No account, no ads, no tracking.
+  For Windows, macOS and Linux, written in Rust. No account, no ads, no tracking.
 </p>
 
 <p align="center">
   <img alt="Windows 10 or later, 64-bit" src="https://img.shields.io/badge/Windows-10_or_later,_64--bit-0b3246?labelColor=041620">
+  <img alt="macOS 12 or later, Apple silicon and Intel" src="https://img.shields.io/badge/macOS-12_or_later,_Apple_silicon_%7C_Intel-0b3246?labelColor=041620&logo=apple&logoColor=white">
   <img alt="Linux, 64-bit: AppImage, deb and tar.gz" src="https://img.shields.io/badge/Linux-AppImage_%7C_deb_%7C_tar.gz-0b3246?labelColor=041620&logo=linux&logoColor=white">
   <a href="CONTRIBUTING.md"><img alt="Rust 1.101 or later" src="https://img.shields.io/badge/Rust-1.101%2B-ff8a2a?labelColor=041620&logo=rust&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff8a2a?labelColor=041620"></a>
@@ -19,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Download for Windows and Linux" src="https://img.shields.io/badge/Download_for_Windows_and_Linux-ff8a2a?style=for-the-badge"></a>
+  <a href="../../releases/latest"><img alt="Download for Windows, macOS and Linux" src="https://img.shields.io/badge/Download_for_Windows,_macOS_and_Linux-ff8a2a?style=for-the-badge"></a>
   <a href="docs/GUIDE.md"><img alt="User guide" src="https://img.shields.io/badge/User_guide-041620?style=for-the-badge"></a>
   <a href="https://qldm-app.github.io"><img alt="Website" src="https://img.shields.io/badge/Website-041620?style=for-the-badge"></a>
   <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/Changelog-041620?style=for-the-badge"></a>
@@ -174,7 +175,8 @@ Only the data of the selected part is downloaded, as far as the site allows it. 
 2. Select *Connect* on the phone. The computer shows which device is asking, and a PIN.
 3. Enter the PIN. The device stays connected until you disconnect it.
 
-From the phone you can **add links and videos, pause, resume and remove downloads, change the speed limit, play files, and save completed files to the phone**.
+From the phone you can **add links and videos, pause, resume and remove downloads, change the speed limit, watch videos and play music, and save completed files to the phone with one tap**. It works the same way on a tablet or another computer. The files
+go straight through your own network, without a cloud.
 
 The QR code contains only the address and gives no access by itself. Each PIN works once, for five minutes, and only for the device that asked. Unknown devices can be rejected, and each connected device can be
 disconnected separately.
@@ -302,9 +304,9 @@ request to the finished file. Both programs ran in the tray.
 | Open source | ✅ MIT License | ❌ |
 | Windows | ✅ | ✅ |
 | Linux | ✅ | ❌ |
-| macOS | 🕓 Coming soon | ❌ |
-| Android | 🕓 Coming soon | ❌ |
-| iPhone and iPad | 🕓 Coming soon | ❌ |
+| macOS | ✅ | ❌ |
+| Android | 🕓 On the way | ❌ |
+| iPhone and iPad | 🕓 On the way | ❌ |
 | Several connections per file | ✅ | ✅ |
 | Resumes after a restart or crash | ✅ | ✅ |
 | New address for an expired link | ✅ | ✅ |
@@ -345,6 +347,7 @@ not mention the feature. Internet Download Manager is a product of Tonec.
 |---|---|
 | `QLDM-<version>-setup.exe` | Installs for the current user. Administrator rights are not required |
 | `QLDM-<version>-portable.zip` | Extract to any folder and run `qldm-desktop.exe` |
+| `QLDM-<version>.dmg` | macOS 12 or later, Apple silicon and Intel. See [the first start](docs/GUIDE.md#macos) |
 | `QLDM-<version>-x86_64.AppImage` | Linux. Make the file executable and run it. It updates itself |
 | `qldm_<version>_amd64.deb` | Debian, Ubuntu and Linux Mint: `sudo apt install ./qldm_<version>_amd64.deb` |
 | `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
@@ -353,7 +356,7 @@ not mention the feature. Internet Download Manager is a product of Tonec.
 2. Open *Settings → Browsers* and follow the steps for your browser. The extension is not in the extension stores yet and must be loaded manually.
 3. Start a download in the browser, or copy a link and press <kbd>Ctrl</kbd>+<kbd>V</kbd> in QLDM.
 
-yt-dlp and QuickJS are included. No other software is required, except `ffmpeg` for MP3 files on Linux. The Linux packages require glibc 2.35 or later (Ubuntu 22.04,
+yt-dlp and QuickJS are included. No other software is required, except `ffmpeg` for MP3 files on macOS and Linux. The Linux packages require glibc 2.35 or later (Ubuntu 22.04,
 Debian 12, Fedora 36). See the [user guide](docs/GUIDE.md#linux) for details.
 
 > [!NOTE]
@@ -401,6 +404,12 @@ cargo build --release
 installer/package.sh
 ```
 
+On macOS, the Xcode command line tools and Node.js 22 are required, and both Rust targets (`aarch64-apple-darwin` and `x86_64-apple-darwin`) for the disk image:
+
+```
+installer/package-mac.sh
+```
+
 The programs are written to `target/release` and the packages to `target/package`. To view the interface with sample data, run
 `cargo run -p qldm-window -- --demo`.
 
@@ -419,7 +428,6 @@ The programs are written to `target/release` and the packages to `target/package
 
 - [ ] Code signing
 - [ ] Browser extension in the extension stores
-- [ ] macOS version
 - [ ] Android app
 - [ ] iPhone and iPad app
 - [ ] Download of whole websites

@@ -1,7 +1,7 @@
 // Creates the license files for the packages from the license files of all linked crates.
 // Fails if a license text is missing.
 //
-//   node tools/licenses.mjs     for the system it runs on
+//   node tools/licenses.mjs     for the system it runs on, or the one in QLDM_TARGET
 //
 // Creates target/licenses.txt, target/licenses-extension.txt and target/licenses-rust.html.
 
@@ -12,18 +12,25 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const at = (...path) => join(root, ...path);
-const target = process.platform === "win32" ? "x86_64-pc-windows-msvc" : "x86_64-unknown-linux-gnu";
+const targets = { win32: "x86_64-pc-windows-msvc", darwin: "aarch64-apple-darwin" };
+const target = process.env.QLDM_TARGET ?? targets[process.platform] ?? "x86_64-unknown-linux-gnu";
 const run = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n").trim();
 
 // crates published without a license text
 const missing = Object.fromEntries(
   Object.entries({
-    accesskit: ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_unix", "accesskit_windows"],
+    accesskit: ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_macos", "accesskit_unix", "accesskit_windows"],
     assert_cfg: ["assert_cfg"],
     governor: ["governor"],
     harfrust: ["harfrust"],
     lyon: ["lyon_geom", "lyon_path"],
+    objc2: [
+      ...["block2", "dispatch2", "objc-sys", "objc2", "objc2-app-kit", "objc2-cloud-kit", "objc2-core-data", "objc2-core-foundation"],
+      ...["objc2-core-graphics", "objc2-core-image", "objc2-core-services", "objc2-core-text", "objc2-core-video", "objc2-encode"],
+      ...["objc2-foundation", "objc2-metal", "objc2-quartz-core", "objc2-security", "objc2-uniform-type-identifiers"],
+      ...["objc2-user-notifications"],
+    ],
     pathfinder: ["pathfinder_geometry", "pathfinder_simd"],
     qrcodegen: ["qrcodegen"],
     profiling: ["profiling", "profiling-procmacros"],

@@ -4,11 +4,12 @@ License texts of crates that were published without one, and of included data, t
 
 | File | Crates | Source |
 |---|---|---|
-| `accesskit.txt` | `accesskit`, `accesskit_atspi_common`, `accesskit_consumer`, `accesskit_unix`, `accesskit_windows` | `LICENSE-MIT` and `LICENSE.chromium` of <https://github.com/AccessKit/accesskit> |
+| `accesskit.txt` | `accesskit`, `accesskit_atspi_common`, `accesskit_consumer`, `accesskit_macos`, `accesskit_unix`, `accesskit_windows` | `LICENSE-MIT` and `LICENSE.chromium` of <https://github.com/AccessKit/accesskit> |
 | `assert_cfg.txt` | `assert_cfg` | `LICENSE-ZLIB.md` of <https://github.com/rodrimati1992/assert_cfg> |
 | `governor.txt` | `governor` | <https://github.com/boinkor-net/governor> |
 | `harfrust.txt` | `harfrust` | `LICENSE` and `LICENSE-UNICODE` of <https://github.com/harfbuzz/harfrust> |
 | `lyon.txt` | `lyon_geom`, `lyon_path` | <https://github.com/nical/lyon> |
+| `objc2.txt` | `objc2`, `objc2-*`, `block2`, `dispatch2`, `objc-sys` | `LICENSE.md`, `LICENSE-MIT.txt` and `LICENSE-ZLIB.txt` of <https://github.com/madsmtm/objc2> |
 | `pathfinder.txt` | `pathfinder_geometry`, `pathfinder_simd` | `LICENSE-MIT` of <https://github.com/servo/pathfinder> |
 | `profiling.txt` | `profiling`, `profiling-procmacros` | <https://github.com/aclysma/profiling> |
 | `qrcodegen.txt` | `qrcodegen` | `src/lib.rs` of the crate, <https://github.com/nayuki/QR-Code-generator> |

@@ -38,7 +38,8 @@ pub fn zone_text(url: &str, referer: Option<&str>) -> String {
     s
 }
 
-/// Marks the file as downloaded from the internet, as browsers do, so that SmartScreen checks it.
+/// Marks the file as downloaded from the internet, as browsers do, so that SmartScreen on Windows or
+/// Gatekeeper on macOS checks it.
 pub fn mark_of_the_web(path: &Path, url: &str, referer: Option<&str>) {
     #[cfg(windows)]
     {
@@ -46,7 +47,20 @@ pub fn mark_of_the_web(path: &Path, url: &str, referer: Option<&str>) {
         stream.push(":Zone.Identifier");
         let _ = std::fs::write(stream, zone_text(url, referer));
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let _ = (url, referer);
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        // "Downloaded, not opened yet", the time, and the program
+        let mark = format!("0081;{:08x};QLDM;", since.unwrap_or_default().as_secs());
+        if let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
+            let name = c"com.apple.quarantine";
+            // SAFETY: the texts are zero-terminated, and `mark` has the size that is passed on.
+            unsafe { libc::setxattr(path.as_ptr(), name.as_ptr(), mark.as_ptr().cast(), mark.len(), 0, 0) };
+        }
+    }
+    #[cfg(target_os = "linux")]
     {
         let _ = (path, url, referer);
     }

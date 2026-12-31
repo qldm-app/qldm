@@ -13,7 +13,35 @@ serde_json.workspace = true
 qldm-host.workspace = true
 qldm-ipc.workspace = true
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+libc.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = [
+    "NSAccessibility",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSDockTile",
+    "NSEvent",
+    "NSGraphics",
+    "NSPanel",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+    "libc",
+    "objc2-core-foundation",
+    "objc2-uniform-type-identifiers",
+] }
+objc2-core-foundation = { workspace = true, features = ["CFArray", "CFDate", "CFDictionary", "CFNumber", "CFString", "CFURL", "CFUserNotification"] }
+objc2-core-graphics = { workspace = true, features = ["CGDirectDisplay", "CGGeometry", "CGWindow"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL"] }
+objc2-uniform-type-identifiers = { workspace = true, features = ["UTType"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 libc.workspace = true
 md-5 = "0.11"

@@ -111,8 +111,8 @@ pub fn main() -> ExitCode {
     }
 }
 
-/// Linux desktops pass files as addresses.
-fn plain(text: String) -> String {
+/// Linux desktops and macOS pass files as addresses.
+pub fn plain(text: String) -> String {
     #[cfg(unix)]
     if let Some(path) = shell::path_of(&text) {
         return path;
@@ -148,6 +148,11 @@ fn run(order: Order) -> Result<(), String> {
     }
     if there.is_some() {
         return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    if shell::is_out_of_place() {
+        qldm_language::choose(Prefs::load().language.as_deref());
+        return Err(t!("Move QLDM to the Applications folder and open it there.").into());
     }
 
     tray::run(move |tell| App::new(order, tell))
@@ -253,7 +258,9 @@ impl App {
             let _ = Prefs::alter(|p| p.told_about_tray = true);
             let note = Note {
                 title: t!("QLDM is running in the background").into(),
-                text: if tray {
+                text: if cfg!(target_os = "macos") {
+                    t!("Downloads continue. Use the icon in the menu bar to quit.").into()
+                } else if tray {
                     t!("Downloads continue. Use the tray icon to quit.").into()
                 } else {
                     t!("Downloads continue. To quit, open QLDM and select Quit in the settings.").into()

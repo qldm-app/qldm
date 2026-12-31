@@ -33,8 +33,37 @@ pub const BROWSERS: [(&str, &str); 5] = [
     ("Firefox", r"Mozilla\NativeMessagingHosts"),
 ];
 
+/// Folders in the home folder on macOS.
+#[cfg(target_os = "macos")]
+pub const BROWSERS: [(&str, &str); 9] = [
+    (
+        "Chrome",
+        "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+    ),
+    (
+        "Edge",
+        "Library/Application Support/Microsoft Edge/NativeMessagingHosts",
+    ),
+    (
+        "Brave",
+        "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts",
+    ),
+    ("Chromium", "Library/Application Support/Chromium/NativeMessagingHosts"),
+    (
+        "Opera",
+        "Library/Application Support/com.operasoftware.Opera/NativeMessagingHosts",
+    ),
+    ("Vivaldi", "Library/Application Support/Vivaldi/NativeMessagingHosts"),
+    ("Firefox", "Library/Application Support/Mozilla/NativeMessagingHosts"),
+    (
+        "LibreWolf",
+        "Library/Application Support/LibreWolf/NativeMessagingHosts",
+    ),
+    ("Waterfox", "Library/Application Support/Waterfox/NativeMessagingHosts"),
+];
+
 /// Folders in the home folder on Linux.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub const BROWSERS: [(&str, &str); 9] = [
     ("Chrome", ".config/google-chrome/NativeMessagingHosts"),
     ("Edge", ".config/microsoft-edge/NativeMessagingHosts"),
@@ -58,8 +87,25 @@ pub fn registers_as(browser: &str) -> &str {
     }
 }
 
+/// The application of a browser on macOS.
+#[cfg(target_os = "macos")]
+pub fn programs(browser: &str) -> &'static [&'static str] {
+    match browser {
+        "Chrome" => &["Google Chrome.app"],
+        "Edge" => &["Microsoft Edge.app"],
+        "Brave" => &["Brave Browser.app"],
+        "Chromium" => &["Chromium.app"],
+        "Opera" => &["Opera.app"],
+        "Vivaldi" => &["Vivaldi.app"],
+        "LibreWolf" => &["LibreWolf.app"],
+        "Waterfox" => &["Waterfox.app"],
+        "Zen" => &["Zen.app", "Zen Browser.app"],
+        _ => &["Firefox.app"],
+    }
+}
+
 /// The programs of a browser on Linux.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn programs(browser: &str) -> &'static [&'static str] {
     match browser {
         "Chrome" => &["google-chrome-stable", "google-chrome"],
@@ -75,7 +121,18 @@ pub fn programs(browser: &str) -> &'static [&'static str] {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    let own = std::env::home_dir().map(|home| home.join("Applications"));
+    let folders = [Some(PathBuf::from("/Applications")), own];
+    folders
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_dir())
+}
+
+#[cfg(target_os = "linux")]
 pub fn find_program(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -85,7 +142,7 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
 
 /// The program that browsers start. For an AppImage it is a script in the data folder.
 pub fn program() -> io::Result<PathBuf> {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if let Some(image) = qldm_ipc::app_image() {
         use std::os::unix::fs::PermissionsExt;
         let script = Places::usual()?.manifests.join("qldm-host");
@@ -129,7 +186,7 @@ impl Places {
         format!(r"{}\{browser}\{HOST_NAME}", self.root)
     }
 
-    /// Windows keeps the registry keys for later, Linux must not create folders of browsers that are not installed.
+    /// Windows keeps the registry keys for later, Linux and macOS must not create folders of browsers that are not installed.
     #[cfg(windows)]
     fn has(&self, _: &str, _: &str) -> bool {
         true
@@ -153,7 +210,7 @@ impl Places {
         Path::new(&self.root).join(folder).join(format!("{HOST_NAME}.json"))
     }
 
-    /// Windows finds the manifest with the registry, Linux by its folder.
+    /// Windows finds the manifest with the registry, Linux and macOS by its folder.
     #[cfg(windows)]
     fn announce(&self, key: &str, manifest: &Path) -> io::Result<()> {
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(self.key(key))?;
@@ -271,7 +328,32 @@ fn calling_browser() -> Option<&'static str> {
 }
 
 /// Looks for the browser among the parent processes.
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+fn parent_browser() -> Option<&'static str> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut pid = std::process::id() as libc::c_int;
+    for _ in 0..6 {
+        let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: both buffers have the sizes that are passed on; the structure is read only after success.
+        let length = unsafe {
+            let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            if libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size) != size {
+                return None;
+            }
+            pid = about.assume_init().pbi_ppid as libc::c_int;
+            libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32)
+        };
+        let program = std::ffi::OsStr::from_bytes(&path[..length.max(0) as usize]);
+        if let Some(browser) = browser_of(Path::new(program)) {
+            return Some(browser);
+        }
+    }
+    None
+}
+
+/// Looks for the browser among the parent processes.
+#[cfg(target_os = "linux")]
 fn parent_browser() -> Option<&'static str> {
     let mut pid = std::process::id();
     for _ in 0..6 {
@@ -291,6 +373,13 @@ fn parent_browser() -> Option<&'static str> {
 #[cfg(unix)]
 pub fn browser_of(program: &Path) -> Option<&'static str> {
     match program.file_name()?.to_str()? {
+        // The programs in the bundles on macOS
+        "Google Chrome" => Some("Chrome"),
+        "Microsoft Edge" => Some("Edge"),
+        "Brave Browser" => Some("Brave"),
+        "Chromium" => Some("Chromium"),
+        "Opera" => Some("Opera"),
+        "Vivaldi" => Some("Vivaldi"),
         // Some distributions name the program of Chromium like that of Chrome.
         "chrome" if program.iter().any(|p| p == "chromium") => Some("Chromium"),
         "chrome" => Some("Chrome"),
@@ -427,7 +516,8 @@ mod tests {
         };
         let host = dir.join("qldm-host");
         std::fs::write(&host, "").unwrap();
-        std::fs::create_dir_all(dir.join(".config/chromium")).unwrap();
+        let chromium = BROWSERS.iter().find(|(b, _)| *b == "Chromium").unwrap().1;
+        std::fs::create_dir_all(dir.join(chromium).parent().unwrap()).unwrap();
         install(&places, &host).unwrap();
         for (browser, folder) in BROWSERS {
             let expected = browser == "Chromium" || programs(browser).iter().any(|p| find_program(p).is_some());
@@ -446,6 +536,11 @@ mod tests {
             ("/snap/firefox/1/usr/lib/firefox/firefox", Some("Firefox")),
             ("/opt/vivaldi/vivaldi-bin", Some("Vivaldi")),
             ("/usr/lib/librewolf/librewolf", Some("LibreWolf")),
+            (
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                Some("Chrome"),
+            ),
+            ("/Applications/Firefox.app/Contents/MacOS/firefox", Some("Firefox")),
             ("/usr/bin/bash", None),
         ];
         for (program, browser) in all {

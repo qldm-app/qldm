@@ -7,6 +7,7 @@ Please open an issue before starting work on a large change. Planned features ar
 - Rust 1.101 or later
 - Node.js 22 (packages, desktop and extension tests)
 - **Windows** 10 or later: Visual Studio C++ Build Tools with the Windows SDK, and NSIS 3 for the installer
+- **macOS:** the Xcode command line tools
 - **Linux:** a C compiler, `pkg-config`, `libfontconfig-dev`, `libxkbcommon-x11-dev` and `libxcb1-dev`, and `unzip`, `squashfs-tools` and `dpkg` for the packages
 
 If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the Windows SDK.
@@ -27,7 +28,7 @@ If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the W
 | `languages` | One file per language: English text → translation |
 | `crates/window` | User interface (`qldm-window`) |
 | `crates/desktop` | Tray icon and notifications (`qldm-desktop`) |
-| `crates/system` | Integration into Windows and Linux (`src/linux`) |
+| `crates/system` | Integration into Windows, Linux (`src/linux`) and macOS (`src/mac`) |
 | `crates/host` | Native messaging host (`qldm-host`) |
 | `crates/cli` | Command line (`qldm`) |
 | `crates/testkit` | Test servers |
@@ -70,12 +71,14 @@ node tests/desktop/run.mjs [GROUP ...] [--only=TEXT] [--pictures]
 node tests/extension/run.mjs [BROWSER ...] [--shown] [--only=TEXT]
 node tests/extension/store.mjs [BROWSER] [--shown]
 dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/linux.mjs PROGRAM [--pictures]
+node tests/desktop/mac.mjs APPLICATION [--pictures FOLDER]
 ```
 
 - `tests/desktop/run.mjs` runs on Windows and controls the interface through UI Automation. Every control needs an accessible name. `--pictures` saves screenshots to
   `target\desktop-pictures`.
 - `tests/desktop/install.mjs` tests the installer. It does not run on a computer where QLDM is installed.
 - `tests/desktop/linux.mjs` tests a Linux package on a virtual screen. `PROGRAM` is the AppImage or `qldm-desktop`.
+- `tests/desktop/mac.mjs` tests the macOS application. It uses the home folder and therefore requires `--here` outside continuous integration.
 - `tests/extension/run.mjs` tests all installed browsers with temporary profiles. `tests/extension/store.mjs` tests the version for the extension stores,
   which `node tools/stores.mjs` creates. It lacks the support for single sites in `sites.js` and `site-page.js`.
 - Desktop and extension tests cannot run at the same time.

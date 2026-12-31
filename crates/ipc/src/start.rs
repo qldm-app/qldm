@@ -89,13 +89,30 @@ pub fn beside(name: &str) -> io::Result<std::path::PathBuf> {
 }
 
 /// The AppImage that contains this program. Its other files are only there while it runs.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn app_image() -> Option<std::path::PathBuf> {
     let (image, folder) = (std::env::var_os("APPIMAGE")?, std::env::var_os("APPDIR")?);
     // Programs started by another AppImage inherit its variables.
     let ours = std::env::current_exe().ok()?.starts_with(folder);
     let image = std::path::PathBuf::from(image);
     (ours && image.is_file()).then_some(image)
+}
+
+/// The application bundle (`QLDM.app`) that contains this program.
+#[cfg(target_os = "macos")]
+pub fn bundle() -> Option<std::path::PathBuf> {
+    let program = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let folder = program.parent().filter(|p| p.ends_with("Contents/MacOS"))?;
+    Some(folder.parent()?.parent()?.to_path_buf())
+}
+
+/// A folder that belongs to the application. A bundle keeps its files apart from its programs.
+pub fn resource(name: &str) -> std::path::PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = bundle() {
+        return bundle.join("Contents/Resources").join(name);
+    }
+    std::env::current_exe().unwrap_or_default().with_file_name(name)
 }
 
 /// Starts a program from the application folder in a session of its own, so that it outlives the calling process.

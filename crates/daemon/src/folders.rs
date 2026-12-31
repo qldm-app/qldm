@@ -419,10 +419,30 @@ mod system {
     }
 
     /// Mount points of local drives. Network drives are left out, because they may not answer.
+    #[cfg(target_os = "macos")]
+    fn drives() -> Vec<PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let mut all: Vec<libc::statfs> = Vec::new();
+        // SAFETY: the first call only counts. The second one fills at most as many entries as there is room for, and
+        // their names are zero-terminated.
+        unsafe {
+            let count = libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT).max(0) as usize + 8;
+            all.reserve(count);
+            let size = (count * size_of::<libc::statfs>()) as libc::c_int;
+            let filled = libc::getfsstat(all.as_mut_ptr(), size, libc::MNT_NOWAIT);
+            all.set_len(filled.max(0) as usize);
+            let local = all.iter().filter(|d| d.f_flags & libc::MNT_LOCAL as u32 != 0);
+            let name = |d: &libc::statfs| std::ffi::CStr::from_ptr(d.f_mntonname.as_ptr()).to_bytes().to_vec();
+            local.map(|d| std::ffi::OsStr::from_bytes(&name(d)).into()).collect()
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn drives() -> Vec<PathBuf> {
         drives_in(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default())
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn drives_in(mounts: &str) -> Vec<PathBuf> {
         let mut all: Vec<PathBuf> = mounts
             .lines()
@@ -478,7 +498,7 @@ mod system {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_local_drives_are_used() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\nproc /proc proc rw 0 0\n/dev/sdb1 /media/a/My\\040Drive exfat rw 0 0\n\

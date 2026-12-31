@@ -1,4 +1,4 @@
-//! Application updates: checks the signed release information, then runs the installer or replaces the AppImage.
+//! Application updates: checks the signed release information, then runs the installer or replaces the application.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,8 +27,9 @@ struct Offer {
     #[serde(default)]
     notes: String,
     page: String,
-    /// The installer on Windows and the AppImage on Linux.
-    #[cfg_attr(unix, serde(rename = "appimage"))]
+    /// The installer on Windows, the AppImage on Linux and the disk image on macOS.
+    #[cfg_attr(target_os = "macos", serde(rename = "dmg"))]
+    #[cfg_attr(target_os = "linux", serde(rename = "appimage"))]
     setup: Setup,
 }
 
@@ -98,13 +99,18 @@ fn origin() -> Option<Origin> {
 
 #[cfg(windows)]
 const SETUP: &str = "setup.exe";
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+const SETUP: &str = "QLDM.dmg";
+#[cfg(target_os = "linux")]
 const SETUP: &str = "QLDM.AppImage";
 
-/// The AppImage, if its folder is writable. Other packages are updated by the system or the user.
+/// The AppImage or the application bundle, if its folder is writable. Other packages are updated by the system or the user.
 #[cfg(unix)]
 fn installed_in() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
+    #[cfg(target_os = "macos")]
+    let image = qldm_ipc::bundle()?;
+    #[cfg(not(target_os = "macos"))]
     let image = qldm_ipc::app_image()?;
     let folder = std::ffi::CString::new(image.parent()?.as_os_str().as_bytes()).ok()?;
     // SAFETY: `folder` is a zero-terminated string.
@@ -301,8 +307,58 @@ impl Updates {
     }
 }
 
+/// Replaces the application bundle with the one from the disk image and starts it, which ends this version.
+#[cfg(target_os = "macos")]
+fn run(new: &Path, bundle: &Path, home: &Path) -> io::Result<std::process::Child> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let tool = |program: &str, args: &[&Path]| {
+        let done = Command::new(program).args(args).stdin(Stdio::null()).output()?;
+        let why = || io::Error::other(String::from_utf8_lossy(&done.stderr).trim().to_owned());
+        done.status.success().then_some(()).ok_or_else(why)
+    };
+    let absent = |path: &Path| match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    // Next to the bundle, because two folders can only be exchanged on the same volume.
+    let part = bundle.with_extension("app.part");
+    let volume = home.join("volume");
+    absent(&part)?;
+    std::fs::create_dir_all(&volume)?;
+    let options = ["attach", "-nobrowse", "-readonly", "-mountpoint"].map(Path::new);
+    tool("/usr/bin/hdiutil", &[&options[..], &[&volume, new]].concat())?;
+    let copied = tool("/usr/bin/ditto", &[&volume.join("QLDM.app"), &part]);
+    let _ = tool("/usr/bin/hdiutil", &[Path::new("detach"), Path::new("-force"), &volume]);
+    let checked = copied.and_then(|()| {
+        let options = ["--verify", "--deep", "--strict"].map(Path::new);
+        tool("/usr/bin/codesign", &[&options[..], &[&part]].concat())
+    });
+    let exchanged = checked.and_then(|()| {
+        let text = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (old, new) = (text(bundle)?, text(&part)?);
+        // SAFETY: both are zero-terminated and outlive the call.
+        match unsafe { libc::renamex_np(new.as_ptr(), old.as_ptr(), libc::RENAME_SWAP) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    });
+    // The old version. Its programs keep running without their files.
+    let _ = absent(&part);
+    exchanged?;
+    Command::new(bundle.join("Contents/MacOS/qldm-desktop"))
+        .arg("--restart")
+        .current_dir(home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+}
+
 /// Replaces the AppImage and starts the new one, which ends this version. The old file stays valid while it runs.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn run(new: &Path, image: &Path, home: &Path) -> io::Result<std::process::Child> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
@@ -380,7 +436,8 @@ mod tests {
         let key = ours.public_key().as_ref();
         let json =
             br#"{"version": "9.0.0", "page": "https://x/", "setup": {"url": "https://x/s", "size": 1, "sha256": "0"},
-                "appimage": {"url": "https://x/a", "size": 2, "sha256": "1"}}"#;
+                "appimage": {"url": "https://x/a", "size": 2, "sha256": "1"},
+                "dmg": {"url": "https://x/d", "size": 3, "sha256": "2"}}"#;
         let signature = ours.sign(json);
         assert_eq!(read(json, signature.as_ref(), key).ok().unwrap().version, "9.0.0");
         let mut changed = json.to_vec();

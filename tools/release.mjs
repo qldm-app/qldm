@@ -4,7 +4,7 @@
 //   node tools/release.mjs add "<change>"          adds an entry to the "Unreleased" section of CHANGELOG.md
 //   node tools/release.mjs version patch|minor     increments the version
 //   node tools/release.mjs notes                   prints the release notes of the current version
-//   node tools/release.mjs sign <url> <folder>     creates and signs update.json for the installer and the AppImage in the folder
+//   node tools/release.mjs sign <url> <folder>     creates and signs update.json for the packages in the folder
 //
 // <url> is https://github.com/<owner>/<project>/releases. QLDM_SIGNING_KEY contains the private key in PEM format.
 
@@ -91,6 +91,7 @@ function describe(address, folder) {
       page: `${address}/tag/v${version()}`,
       setup: file(`QLDM-${version()}-setup.exe`),
       appimage: file(`QLDM-${version()}-x86_64.AppImage`),
+      dmg: file(`QLDM-${version()}.dmg`),
     },
     null,
     2,

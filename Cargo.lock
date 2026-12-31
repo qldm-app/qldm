@@ -5743,6 +5743,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
 dependencies = [
+ "bitflags 2.13.2",
  "libc",
  "objc2-core-foundation",
 ]
@@ -6596,8 +6597,12 @@ dependencies = [
 name = "qldm-desktop"
 version = "0.7.0"
 dependencies = [
+ "block2 0.6.2",
  "ksni",
  "notify-rust",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "qldm-ipc",
  "qldm-language",
  "qldm-system",
@@ -6628,6 +6633,9 @@ dependencies = [
 name = "qldm-host"
 version = "0.7.0"
 dependencies = [
+ "libc",
+ "objc2-core-foundation",
+ "objc2-core-services",
  "pollster 0.4.0",
  "qldm-daemon",
  "qldm-ipc",
@@ -6680,6 +6688,12 @@ dependencies = [
  "image",
  "libc",
  "md-5",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers",
  "pollster 0.4.0",
  "qldm-host",
  "qldm-ipc",

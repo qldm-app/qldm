@@ -85,7 +85,38 @@ mod system {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+mod system {
+    use std::io;
+    use std::process::Command;
+
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+    use objc2_uniform_type_identifiers::UTType;
+
+    /// QuickTime Player also opens addresses, but only of the types that macOS supports itself.
+    fn is_enough(player: &str, kind: &str) -> bool {
+        super::is_known(player)
+            || player.contains("IINA")
+            || player.contains("QuickTime")
+                && ["video/mp4", "video/quicktime", "audio/mpeg", "audio/mp4"].contains(&kind)
+    }
+
+    pub fn play(address: &str, _: &str, kind: &str) -> io::Result<bool> {
+        let player = || {
+            let kind = UTType::typeWithMIMEType(&NSString::from_str(kind))?;
+            let player = NSWorkspace::sharedWorkspace().URLForApplicationToOpenContentType(&kind)?;
+            Some(player.path()?.to_string())
+        };
+        let Some(player) = player().filter(|p| is_enough(p, kind)) else {
+            return Ok(false);
+        };
+        let started = Command::new("/usr/bin/open").args(["-a", &player, address]).status()?;
+        Ok(started.success())
+    }
+}
+
+#[cfg(target_os = "linux")]
 mod system {
     use std::io;
 

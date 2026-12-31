@@ -10,8 +10,16 @@ pub fn main() -> Option<ExitCode> {
     None
 }
 
+/// Applications on macOS do not get the search path of the shell, so the folders of Homebrew and MacPorts are added.
+fn program() -> std::path::PathBuf {
+    let folders = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+    let mut found = folders.iter().map(|f| Path::new(f).join("ffmpeg"));
+    let found = cfg!(target_os = "macos").then(|| found.find(|p| p.is_file())).flatten();
+    found.unwrap_or_else(|| "ffmpeg".into())
+}
+
 pub fn command(_: &Path, from: &Path, to: &Path) -> Command {
-    let mut command = Command::new("ffmpeg");
+    let mut command = Command::new(program());
     command.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"]);
     command.arg(from);
     command.args([

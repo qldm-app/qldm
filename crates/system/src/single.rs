@@ -50,7 +50,7 @@ fn name(seat: Seat) -> io::Result<String> {
 
 pub fn tell(seat: Seat, order: &Order) -> io::Result<Option<u32>> {
     let mut there = match pipe::connect(&name(seat)?, Duration::from_secs(5)) {
-        // Linux keeps the socket of a program that was killed.
+        // Linux and macOS keep the socket of a program that was killed.
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(None),
         there => there?,
     };
@@ -82,7 +82,7 @@ pub fn show(order: &Order) -> io::Result<()> {
     if tell(Seat::Window, order)?.is_none() {
         let order = serde_json::to_string(order)?;
         let mut window = qldm_ipc::start_beside("qldm-window", &["--order", &order], &qldm_ipc::data_dir()?)?;
-        // Linux keeps an entry for a program that has ended until its end is noticed.
+        // Linux and macOS keep an entry for a program that has ended until its end is noticed.
         if cfg!(unix) {
             std::thread::spawn(move || window.wait());
         }

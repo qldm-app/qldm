@@ -9,6 +9,7 @@ process.stdout.on("error", () => {});
 
 const { ProgramFiles: x64, "ProgramFiles(x86)": x86, LOCALAPPDATA: user } = process.env;
 export const WINDOWS = process.platform === "win32";
+export const MAC = process.platform === "darwin";
 export const EXE = WINDOWS ? ".exe" : "";
 const LINUX_PLACES = {
   chrome: ["/opt/google/chrome/chrome"],
@@ -16,8 +17,18 @@ const LINUX_PLACES = {
   brave: ["/opt/brave.com/brave/brave"],
   firefox: [process.env.FIREFOX, "/usr/lib/firefox/firefox", "/opt/firefox/firefox"],
 };
-/// Folders for the native messaging host in the home folder.
-const HOSTS = { chrome: "google-chrome", msedge: "microsoft-edge", brave: "BraveSoftware/Brave-Browser" };
+const MAC_PLACES = {
+  chrome: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
+  edge: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
+  brave: ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"],
+  firefox: [process.env.FIREFOX, "/Applications/Firefox.app/Contents/MacOS/firefox"],
+};
+/// Folders of the browsers in the home folder, where they look for the native messaging host
+const SUPPORT = "Library/Application Support";
+const HOSTS = MAC
+  ? { "Google Chrome": `${SUPPORT}/Google/Chrome`, "Microsoft Edge": `${SUPPORT}/Microsoft Edge`, "Brave Browser": `${SUPPORT}/BraveSoftware/Brave-Browser` }
+  : { chrome: ".config/google-chrome", msedge: ".config/microsoft-edge", brave: ".config/BraveSoftware/Brave-Browser" };
+export const PROFILES = [...Object.values(HOSTS), MAC ? `${SUPPORT}/Mozilla` : ".mozilla"];
 const WINDOWS_PLACES = {
   chrome: [x64, x86, user].map((p) => `${p}\\Google\\Chrome\\Application\\chrome.exe`),
   edge: [x86, x64].map((p) => `${p}\\Microsoft\\Edge\\Application\\msedge.exe`),
@@ -26,7 +37,7 @@ const WINDOWS_PLACES = {
 };
 
 export const installed = () =>
-  Object.entries(WINDOWS ? WINDOWS_PLACES : LINUX_PLACES)
+  Object.entries(WINDOWS ? WINDOWS_PLACES : MAC ? MAC_PLACES : LINUX_PLACES)
     .map(([name, places]) => [name, places.find((p) => p && existsSync(p))])
     .filter(([, path]) => path);
 
@@ -38,7 +49,7 @@ export const alive = (pid) => {
   }
 };
 
-// Restores the registration of an installed application after the tests. On Linux the tests have a home folder of their own.
+// Restores the registration of an installed application after the tests. On Linux and macOS the tests have a home folder of their own.
 export function keepRegistration() {
   if (!WINDOWS) return () => {};
   const names = ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Mozilla"];
@@ -139,7 +150,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
   const preferences = { download: { default_directory: downloads, prompt_for_download: false }, safebrowsing: { enabled: false } };
   writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify(preferences));
   // With another profile folder, the browser looks for the native messaging host there.
-  if (!WINDOWS) symlinkSync(join(env.HOME, ".config", HOSTS[basename(path)], "NativeMessagingHosts"), join(profile, "NativeMessagingHosts"));
+  if (!WINDOWS) symlinkSync(join(env.HOME, HOSTS[basename(path)], "NativeMessagingHosts"), join(profile, "NativeMessagingHosts"));
   const args = [
     ...(process.env.CHROMIUM_FLAGS?.split(" ") ?? []),
     `--user-data-dir=${profile}`,
@@ -150,7 +161,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     "--disable-sync",
     "--disable-background-networking",
     // The password store of the desktop may ask the user for a password.
-    ...(WINDOWS ? [] : ["--password-store=basic"]),
+    ...(WINDOWS ? [] : MAC ? ["--use-mock-keychain"] : ["--password-store=basic"]),
     ...(shown ? [] : ["--headless=new"]),
     "about:blank",
   ];
@@ -233,7 +244,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     }
   };
   const popup = `chrome-extension://${id}/popup.html`;
-  if (!/msedge(\.exe)?$/.test(path)) {
+  if (!/(msedge(\.exe)?|Microsoft Edge)$/.test(path)) {
     const page = await open("chrome://extensions/");
     await page.run("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
     await page.close();

@@ -14,11 +14,13 @@ pub fn data_dir() -> io::Result<PathBuf> {
         let local = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::other("LOCALAPPDATA is not set"))?;
         Ok(PathBuf::from(local).join("QLDM"))
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    return Ok(home()?.join("Library/Application Support/QLDM"));
+    #[cfg(target_os = "linux")]
     Ok(xdg("XDG_DATA_HOME", ".local/share")?.join("qldm"))
 }
 
-/// Creates the data folder. On Linux other users must not read it, because it tells what was downloaded.
+/// Creates the data folder. On Linux and macOS other users must not read it, because it tells what was downloaded.
 pub fn make_data_dir(dir: &std::path::Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -38,7 +40,7 @@ fn home() -> io::Result<PathBuf> {
 }
 
 /// A folder of the XDG Base Directory Specification. Relative paths must be ignored.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn xdg(variable: &str, usual: &str) -> io::Result<PathBuf> {
     match std::env::var_os(variable).map(PathBuf::from) {
         Some(folder) if folder.is_absolute() => Ok(folder),
@@ -65,6 +67,10 @@ pub fn pipe_name(data_dir: &Path) -> io::Result<String> {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
+    // macOS allows 104 bytes for the path, and others are formed by adding to this one.
+    #[cfg(target_os = "macos")]
+    let session = (data_dir.as_os_str().len() > 80).then(std::env::temp_dir);
+    #[cfg(not(target_os = "macos"))]
     let session = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let path = match session.filter(|d| d.is_absolute() && d.is_dir()) {
         Some(session) => session.join(format!("qldm-{hash}.sock")),
@@ -75,15 +81,20 @@ pub fn pipe_name(data_dir: &Path) -> io::Result<String> {
         .map_err(|_| io::Error::other("the path of the socket is not valid text"))
 }
 
+#[cfg(target_os = "macos")]
+pub fn downloads_folder() -> io::Result<PathBuf> {
+    Ok(home()?.join("Downloads"))
+}
+
 /// Reads `user-dirs.dirs`, which xdg-user-dirs creates in the language of the user.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn downloads_folder() -> io::Result<PathBuf> {
     let home = home()?;
     let named = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config")?.join("user-dirs.dirs")).unwrap_or_default();
     Ok(named_folder(&named, "XDG_DOWNLOAD_DIR", &home).unwrap_or_else(|| home.join("Downloads")))
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn named_folder(text: &str, name: &str, home: &Path) -> Option<PathBuf> {
     let line = text
         .lines()
@@ -120,7 +131,7 @@ pub fn downloads_folder() -> io::Result<PathBuf> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

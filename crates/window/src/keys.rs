@@ -6,7 +6,7 @@ actions!(
     qldm,
     [
         Find, Add, Paste, Up, Down, Left, Right, MoreUp, MoreDown, All, Enter, Details, PauseOrGo, Remove, Reveal,
-        GoNow, GoLibrary, GoSettings, Escape, Agree, Close,
+        GoNow, GoLibrary, GoSettings, Escape, Agree, Close, Quit,
     ]
 );
 
@@ -45,6 +45,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main!("d"), Details, page),
         KeyBinding::new("space", PauseOrGo, list),
         KeyBinding::new("delete", Remove, page),
+        KeyBinding::new(main!("backspace"), Remove, page),
         KeyBinding::new(main!("e"), Reveal, page),
     ]);
 }

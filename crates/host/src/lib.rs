@@ -3,6 +3,7 @@
 //! Based on `host.rs` of HyperDownload (MIT, see THIRD-PARTY-NOTICES.md).
 
 #[cfg_attr(windows, path = "links_windows.rs")]
+#[cfg_attr(target_os = "macos", path = "links_mac.rs")]
 pub mod links;
 pub mod look;
 #[cfg(windows)]

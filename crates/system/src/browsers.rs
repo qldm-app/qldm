@@ -137,7 +137,7 @@ pub fn open(name: &str) -> io::Result<()> {
 }
 
 pub fn extension() -> Option<PathBuf> {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if crate::image::file().is_some() {
         return crate::image::extension()
             .ok()
@@ -145,7 +145,7 @@ pub fn extension() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let repository = exe.ancestors().nth(3).map(|p| p.join("extension"));
-    let candidates = [Some(exe.with_file_name("extension")), repository];
+    let candidates = [Some(qldm_ipc::resource("extension")), repository];
     candidates
         .into_iter()
         .flatten()

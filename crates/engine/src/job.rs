@@ -1706,6 +1706,10 @@ fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
     let text = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
     let (old, new) = (text(from)?, text(to)?);
     // SAFETY: both are zero-terminated and outlive the call.
+    #[cfg(target_os = "macos")]
+    let done = unsafe { libc::renamex_np(old.as_ptr(), new.as_ptr(), libc::RENAME_EXCL) };
+    // SAFETY: as above.
+    #[cfg(not(target_os = "macos"))]
     let done = unsafe {
         libc::renameat2(
             libc::AT_FDCWD,

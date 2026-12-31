@@ -6,11 +6,12 @@
 
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EXE, WINDOWS, chromium, firefox, installed, keepRegistration, report, sleep, until } from "./browsers.mjs";
+import { EXE, MAC, PROFILES, WINDOWS, chromium, firefox, installed, keepRegistration, report, sleep, until } from "./browsers.mjs";
 import { videoSite, videoTests } from "./video.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -92,6 +93,17 @@ const site = createServer(async (req, res) => {
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+/// On macOS, Firefox looks for the host in the real home folder, whatever HOME says.
+const HOSTS_OF_FIREFOX = "Library/Application Support/Mozilla/NativeMessagingHosts";
+function linkHosts(to) {
+  const from = join(homedir(), HOSTS_OF_FIREFOX);
+  if (lstatSync(from, { throwIfNoEntry: false })) throw new Error(`Firefox cannot be tested while this exists: ${from}`);
+  mkdirSync(to, { recursive: true });
+  mkdirSync(dirname(from), { recursive: true });
+  symlinkSync(to, from);
+  process.on("exit", () => unlinkSync(from));
+}
+
 async function test(browserName, path) {
   const dir = join(root, "target", "test-files", "extension", `${browserName}-${process.pid}`);
   const programs = join(dir, "programs");
@@ -106,7 +118,8 @@ async function test(browserName, path) {
     env.HOME = join(dir, "home");
     for (const v of ["XDG_CONFIG_HOME", "XDG_DATA_HOME"]) delete env[v];
     // The host is only registered for installed browsers, which are recognized by their folders.
-    for (const f of [".config/google-chrome", ".config/microsoft-edge", ".config/BraveSoftware/Brave-Browser", ".mozilla"]) mkdirSync(join(env.HOME, f), { recursive: true });
+    for (const f of PROFILES) mkdirSync(join(env.HOME, f), { recursive: true });
+    if (MAC && browserName === "firefox") linkHosts(join(env.HOME, HOSTS_OF_FIREFOX));
   }
   const qldm = (...args) => execFileSync(join(programs, `qldm${EXE}`), args, { env, encoding: "utf8" });
   const start = () => (qldm("daemon", "start"), qldm("queue", "settings", "download_dir", taken), qldm("queue", "settings", "categories", "[]"));
@@ -330,12 +343,16 @@ async function test(browserName, path) {
       try {
         if (!(await other.inExtension(`chrome.runtime.sendMessage({ ask: "hello" })`)).ok) throw new Error("the old one does not run");
         cpSync(extension, folder, { recursive: true });
-        const popup = await other.open(other.popup, {}, 3000).catch(() => null);
         // It stays open if the new script was already running when it was opened.
         const renewed = `chrome.runtime.id ? chrome.runtime.sendMessage({ version: true }).then((v) => v?.version === chrome.runtime.getManifest().version, () => false) : true`;
-        await until("the popup to close or to be the new one", () => !popup || popup.run(renewed).catch(() => true));
         const version = () => other.inExtension(`chrome.runtime.sendMessage({ version: true })`, 3000).then((v) => v?.version).catch(() => "");
-        await until("the new script", async () => (await version()) === JSON.parse(manifest).version);
+        // On a slow computer the popup can open while the browser still replaces the extension. A user would open it again.
+        for (let i = 0; ; i++) {
+          const popup = await other.open(other.popup, {}, 3000).catch(() => null);
+          await until("the popup to close or to be the new one", () => !popup || popup.run(renewed).catch(() => true));
+          const done = until("the new script", async () => (await version()) === JSON.parse(manifest).version);
+          if (await done.then(() => true, (e) => { if (i === 2) throw e; })) break;
+        }
       } finally {
         await other.close();
       }

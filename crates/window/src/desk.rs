@@ -82,6 +82,11 @@ pub struct Desk {
     _news: Vec<Subscription>,
 }
 
+/// The buttons of macOS, in the middle of the title bar
+fn lights() -> Option<gpui::Point<gpui::Pixels>> {
+    cfg!(target_os = "macos").then(|| gpui::point(px(20.), px(19.)))
+}
+
 fn bare(kind: WindowKind, width: f32, height: f32, title: &str, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -92,7 +97,7 @@ fn bare(kind: WindowKind, width: f32, height: f32, title: &str, cx: &App) -> Win
         titlebar: Some(TitlebarOptions {
             title: Some(title.to_owned().into()),
             appears_transparent: true,
-            traffic_light_position: None,
+            traffic_light_position: lights(),
         }),
         focus: false,
         show: false,
@@ -305,6 +310,8 @@ impl Desk {
     }
 
     fn open_main(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        places::show_in_dock(true, cx);
         let store = self.store.clone();
         let (bounds, display) = place_of(store.read(cx).prefs.main.as_ref(), cx);
         let options = WindowOptions {
@@ -314,7 +321,7 @@ impl Desk {
             titlebar: Some(TitlebarOptions {
                 title: Some("QLDM".into()),
                 appears_transparent: true,
-                traffic_light_position: None,
+                traffic_light_position: lights(),
             }),
             app_owns_titlebar_drag: true,
             window_decorations: Some(WindowDecorations::Client),
@@ -438,6 +445,8 @@ impl Desk {
         bounds.origin += gpui::point(aside, aside);
         self.ones.insert(id, None);
         self.opening += 1;
+        #[cfg(target_os = "macos")]
+        places::show_in_dock(true, cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(560.), px(250.))),
@@ -697,6 +706,10 @@ impl Desk {
     }
 
     fn look_whether_empty(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.opening == 0 && self.ones.is_empty() && matches!(self.main, Place::Closed) {
+            places::show_in_dock(false, cx);
+        }
         let nothing = |d: &Desk| {
             d.opening == 0 && d.queue.is_empty() && d.asked.is_none() && d.capsule.is_none() && d.visitor.is_none()
         };

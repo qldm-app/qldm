@@ -34,7 +34,7 @@ qldm (command line) ────────────────────
 Design principles:
 
 - All downloads run in a single background service, so closing the window or the browser does not interrupt them.
-- Clients communicate with the service through a named pipe on Windows and a Unix socket on Linux, which only the current user can access. No network port is opened. See [PROTOCOL.md](PROTOCOL.md).
+- Clients communicate with the service through a named pipe on Windows and a Unix socket on macOS and Linux, which only the current user can access. No network port is opened. See [PROTOCOL.md](PROTOCOL.md).
 - Every state change is written to disk before it takes effect, so a crash or power failure does not lose or corrupt downloads.
 - Network requests are limited to downloads requested by the user and one optional update check per day.
 
@@ -115,7 +115,7 @@ destination. This includes most Linux file systems other than the home folder, b
 ### Completion
 
 1. Flush the data and verify the checksum.
-2. Add the Mark of the Web (Windows).
+2. Add the Mark of the Web (Windows) or the quarantine attribute (macOS).
 3. Record the final name in the journal.
 4. Rename the file without overwriting existing files.
 5. Update the database and delete the journal.
@@ -132,6 +132,15 @@ memory usage of the permanently running tray process low. A rendering failure do
 - Bidirectional control characters are removed from file names, so that a file cannot disguise its extension.
 - Animations stop when the window is hidden, when battery saver is on, or when animations are turned off in the system or in the settings.
 - `crates/system` contains all platform-specific code.
+
+### macOS
+
+- **Application:** One bundle (`QLDM.app`) contains all programs for both processor types. `qldm-desktop` is its main program and has no Dock icon; `qldm-window` shows one while a window is open.
+- **Menu bar:** `qldm-window` provides the menus. *Quit* ends all programs.
+- **Links and files:** macOS sends magnet links, torrent files and dropped files to the running application as events, not as arguments.
+- **Browsers:** The host is registered in the folder of each browser. Browsers start it directly from the bundle.
+- **Pictures** of files are created with Quick Look.
+- **Signature:** The bundle has an ad-hoc signature, which Macs with Apple silicon require. It does not identify the developer, so Gatekeeper asks before the first start.
 
 ### Linux
 
@@ -247,7 +256,7 @@ If the selected format is no longer available, the closest one is used.
 ### Muxing
 
 `crates/mux` reads MP4, WebM, Matroska, MPEG-TS, AAC, MP3 and AC-3 and writes MP4, M4A, WebM, Matroska, Ogg Opus and MP3. Streams are copied without
-re-encoding. It contains no `unsafe` code and validates all lengths. The conversion to MP3 runs in a separate process, with the encoder of Windows, or with `ffmpeg` on Linux.
+re-encoding. It contains no `unsafe` code and validates all lengths. The conversion to MP3 runs in a separate process, with the encoder of Windows, or with `ffmpeg` on macOS and Linux.
 
 ### Recovery
 
@@ -272,7 +281,7 @@ in order, and the number of flushed segments is recorded.
   while the details of an active torrent are shown.
 - **Network adapter:** If an adapter is selected, all torrent sockets are bound to it with `IP_UNICAST_IF` and `IPV6_UNICAST_IF`. Windows then sends their data only through this adapter
   and reports an error if it is not connected. librqbit supports this only on other systems; `crates/sockets` is a copy of its socket library with the Windows implementation.
-  Linux uses `SO_BINDTODEVICE`.
+  Linux uses `SO_BINDTODEVICE`, macOS `IP_BOUND_IF`.
   The adapter is checked every second, and the session restarts if its address changes.
 - **VPN:** With `torrent_vpn`, the adapter is detected: it must own the address that connections to the internet start from, and be a virtual adapter, a tunnel, or named like a VPN. Dial-up (PPP)
   adapters are not detected, because internet providers use them too. While no adapter fits, the queue does not start torrents, and they take no place of other downloads.
@@ -283,12 +292,12 @@ in order, and the number of flushed segments is recorded.
 
 ## Updates
 
-Releases are installed as a complete package. Each release contains `update.json` with the version, release notes, and the URL, size and SHA-256 hash of the installer and the AppImage. It is
+Releases are installed as a complete package. Each release contains `update.json` with the version, release notes, and the URL, size and SHA-256 hash of the installer, the AppImage and the disk image. It is
 signed with Ed25519; the public key (`installer/update.pub`) is compiled into the program.
 
 The service checks for updates once a day. It ignores files with an invalid signature and versions that are not newer. The installer is downloaded and
-verified like any other file and started after the user confirms. On Linux, the new AppImage replaces the old one by renaming and then restarts the application. Other Linux
-packages show the release page.
+verified like any other file and started after the user confirms. On Linux, the new AppImage replaces the old one by renaming and then restarts the application. On macOS, the bundle is copied
+from the disk image, its signature is checked, and it is exchanged with the installed one in a single step. Other Linux packages show the release page.
 
 Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEASING.md).
 
@@ -308,7 +317,7 @@ Builds without `QLDM_UPDATES` do not check for updates. See [RELEASING.md](RELEA
 | Compromised yt-dlp or QuickJS release | Pinned version and hash, signature check for yt-dlp, seven-day delay for QuickJS |
 | Manipulated update | Signature, hash and version check |
 
-Windows encrypts cookies and passwords with DPAPI. On Linux they are encrypted with AES-256-GCM and a random key in `secrets.key` in the data folder, which only the user can read. The
+Windows encrypts cookies and passwords with DPAPI. On macOS and Linux they are encrypted with AES-256-GCM and a random key in `secrets.key` in the data folder, which only the user can read. The
 Secret Service of the desktop is not used, because it is not available on all systems and can ask for a password while downloads run in the background. The key protects a copied
 database, but not a copy of the whole data folder.
 
@@ -319,7 +328,7 @@ Neither method protects against programs that run under the same user. Download 
 - **Crash tests:** Test builds can terminate at defined points (`QLDM_FAULT`). The suffix `:power` also corrupts data written since the last flush, to simulate a
   power failure. Release builds do not contain these points; this is verified in continuous integration.
 - **Network tests:** `crates/testkit` provides a server that drops connections, changes files and expires links.
-- **End-to-end tests:** `tests/desktop` controls the user interface on Windows and tests the Linux packages on a virtual screen, and `tests/extension` runs real browsers.
+- **End-to-end tests:** `tests/desktop` controls the user interface on Windows and tests the Linux packages on a virtual screen and the macOS application, and `tests/extension` runs real browsers.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#tests).
 

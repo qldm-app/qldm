@@ -34,7 +34,7 @@ pub fn read(client: &mut Client, file: &str) -> Result<Contents, Error> {
 
 pub fn torrent(command: Torrent) -> Result<ExitCode, Error> {
     let program = || -> Result<PathBuf, Error> {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if let Some(image) = qldm_ipc::app_image() {
             return Ok(image);
         }

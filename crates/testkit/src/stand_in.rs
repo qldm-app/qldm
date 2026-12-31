@@ -13,6 +13,8 @@ pub fn main() {
     }
     let result = match name.as_str() {
         "yt-dlp" => yt_dlp(&args[1..]),
+        // An update on macOS starts the new version of the desktop program.
+        "qldm-desktop" if args.get(1).is_some_and(|a| a == "--restart") => setup(&args[1..]),
         "qldm-desktop" => desktop(&args[1..]),
         "setup" | "QLDM" => setup(&args[1..]),
         _ if args.get(1).is_some_and(|a| a == "install") => install_here(args.get(2)),

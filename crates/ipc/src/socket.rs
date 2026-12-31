@@ -14,6 +14,18 @@ fn user() -> u32 {
 }
 
 /// User of the process at the other end.
+#[cfg(target_os = "macos")]
+fn owner(socket: &UnixStream) -> io::Result<u32> {
+    let (mut user, mut group) = (0, 0);
+    // SAFETY: the socket is open, and both numbers outlive the call.
+    match unsafe { libc::getpeereid(socket.as_raw_fd(), &mut user, &mut group) } {
+        0 => Ok(user),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// User of the process at the other end.
+#[cfg(not(target_os = "macos"))]
 fn owner(socket: &UnixStream) -> io::Result<u32> {
     let mut about = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut size = size_of::<libc::ucred>() as libc::socklen_t;

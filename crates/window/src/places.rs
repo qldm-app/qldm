@@ -14,7 +14,7 @@ pub struct Pane {
     window: AnyWindowHandle,
     /// The number of the window in the system. On Wayland there is none, and the desktop places the window.
     handle: Option<isize>,
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     scale: f32,
 }
 
@@ -23,18 +23,18 @@ impl Pane {
         Pane {
             window: Window::window_handle(window),
             handle: handle(window),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             scale: window.scale_factor(),
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn physical(&self, length: f32) -> i32 {
         (length * self.scale).round() as i32
     }
 
     /// Width of the shadow and of the border, which are parts of the window on Linux.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn frame(&self, cx: &mut AsyncApp) -> (f32, f32) {
         let frame = |_, window: &mut Window, cx: &mut App| match window.window_decorations() {
             _ if is_held(window, cx) => (0., 0.),
@@ -44,7 +44,7 @@ impl Pane {
         cx.update_window(self.window, frame).unwrap_or_default()
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn frame(&self, _: &mut AsyncApp) -> (f32, f32) {
         (0., 0.)
     }
@@ -87,9 +87,9 @@ impl Pane {
         let Some(handle) = self.handle else {
             return self.resize(size, cx);
         };
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         places::present(handle, at, size, take_keys);
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             let (shadow, border) = self.frame(cx);
             let whole = |length: f32| self.physical(length + 2. * (shadow + border));
@@ -105,9 +105,9 @@ impl Pane {
         let Some(handle) = self.handle else {
             return self.resize((width, height), cx);
         };
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         places::set_height(handle, height, keep_bottom);
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             let (shadow, border) = self.frame(cx);
             let whole = self.physical(height + 2. * (shadow + border));
@@ -169,6 +169,7 @@ pub fn in_corner() -> gpui::WindowKind {
 pub fn handle(window: &Window) -> Option<isize> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr() as isize),
         RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
         RawWindowHandle::Xlib(h) => Some(h.window as isize),
         _ => None,
@@ -186,6 +187,15 @@ pub fn progress(window: &Window, percent: Option<u64>, cx: &App) {
         let _ = (window, cx);
         qldm_system::taskbar::progress(percent);
     }
+}
+
+/// Whether the application has an icon in the Dock and a menu bar. Small windows alone do without.
+#[cfg(target_os = "macos")]
+pub fn show_in_dock(yes: bool, cx: &mut App) {
+    cx.set_activation_policy(match yes {
+        true => gpui::ActivationPolicy::Regular,
+        false => gpui::ActivationPolicy::Accessory,
+    });
 }
 
 pub fn soon(cx: &App, what: impl FnOnce(&mut AsyncApp) + 'static) {

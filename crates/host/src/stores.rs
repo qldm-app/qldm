@@ -84,13 +84,51 @@ impl Stores {
         Ok(())
     }
 
+    /// Chrome reads a file for each extension, Edge does the same in its own folder.
+    #[cfg(target_os = "macos")]
+    fn files(&self, root: &str) -> Vec<(std::path::PathBuf, String)> {
+        let folder = |key: &str| match key.starts_with("Microsoft") {
+            true => "Microsoft Edge",
+            false => "Google/Chrome",
+        };
+        let support = std::path::Path::new(root).join("Library/Application Support");
+        let offers = self.offers().into_iter();
+        offers
+            .map(|(key, id, updates)| {
+                let folder = support.join(folder(key)).join("External Extensions");
+                (folder.join(format!("{id}.json")), updates.to_string())
+            })
+            .collect()
+    }
+
+    /// Lets the browsers offer the extension at their next start.
+    #[cfg(target_os = "macos")]
+    pub fn offer(&self, root: &str) -> io::Result<()> {
+        for (file, updates) in self.files(root) {
+            let Some(folder) = file.parent().filter(|f| f.parent().is_some_and(|p| p.is_dir())) else {
+                continue;
+            };
+            std::fs::create_dir_all(folder)?;
+            std::fs::write(&file, serde_json::json!({ "external_update_url": updates }).to_string())?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn withdraw(&self, root: &str) -> io::Result<()> {
+        for (file, _) in self.files(root) {
+            crate::register::absent_is_fine(std::fs::remove_file(file))?;
+        }
+        Ok(())
+    }
+
     /// Browsers on Linux only read folders of the system. The Debian package adds the files.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     pub fn offer(&self, _: &str) -> io::Result<()> {
         Ok(())
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     pub fn withdraw(&self, _: &str) -> io::Result<()> {
         Ok(())
     }

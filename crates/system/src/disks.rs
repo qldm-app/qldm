@@ -78,7 +78,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_root_is_where_the_drive_begins() {
+        #[cfg(target_os = "linux")]
         assert_eq!(root(Path::new("/proc/self/not there")), Some(PathBuf::from("/proc")));
+        #[cfg(target_os = "macos")]
+        assert_eq!(root(Path::new("/dev/not there")), Some(PathBuf::from("/dev")));
         assert_eq!(root(Path::new("/not there/either")), Some(PathBuf::from("/")));
         assert_eq!(root(Path::new("relative")), None);
     }

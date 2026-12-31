@@ -34,8 +34,7 @@ pub fn folder() -> PathBuf {
     if let Some(folder) = std::env::var_os("QLDM_COMPONENTS").filter(|f| !f.is_empty()) {
         return folder.into();
     }
-    let program = std::env::current_exe().unwrap_or_default();
-    program.with_file_name("video")
+    qldm_ipc::resource("video")
 }
 
 pub fn list(folder: &Path) -> Vec<Component> {

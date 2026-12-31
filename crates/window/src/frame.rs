@@ -440,6 +440,8 @@ impl Frame {
             Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
         });
         let mark = img(MARK.clone()).flex_none().size(px(28.));
+        // The buttons of macOS are always on the left. That is the end of the bar in languages written from the right.
+        let lights = cfg!(target_os = "macos").then(qldm_language::is_rtl);
         div()
             .id("bar")
             .row()
@@ -447,7 +449,7 @@ impl Frame {
             .items_center()
             .h(BAR)
             .w_full()
-            .ps(px(28.))
+            .ps(px(if lights == Some(false) { 88. } else { 28. }))
             .map(kit::drags)
             .child(mark)
             .child(
@@ -474,7 +476,11 @@ impl Frame {
                     .child(all),
             )
             .children(self.release(cx))
-            .child(div().flex_none().w(CONTROL * 3.))
+            .child(div().flex_none().w(match lights {
+                None => CONTROL * 3.,
+                Some(false) => px(28.),
+                Some(true) => px(88.),
+            }))
     }
 
     fn release(&self, cx: &App) -> Option<impl IntoElement + use<>> {

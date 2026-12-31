@@ -101,8 +101,24 @@ fn system(name: &str) -> Option<bool> {
     Some(key.ok()?.get_value::<u32, _>(name).ok()? != 0)
 }
 
+#[cfg(target_os = "macos")]
+fn system(name: &str) -> Option<bool> {
+    use objc2_core_foundation::{CFBoolean, CFPreferencesCopyAppValue, CFString, kCFPreferencesCurrentApplication};
+    // SAFETY: a constant of the system.
+    let mine = unsafe { kCFPreferencesCurrentApplication };
+    let value = |key: &str, of: &CFString| CFPreferencesCopyAppValue(&CFString::from_str(key), of);
+    if name == "AppsUseLightTheme" {
+        // The value is absent in light mode.
+        let style = value("AppleInterfaceStyle", mine);
+        let dark = style.is_some_and(|s| s.downcast_ref::<CFString>().is_some_and(|s| s.to_string() == "Dark"));
+        return Some(!dark);
+    }
+    let reduced = value("reduceTransparency", &CFString::from_str("com.apple.universalaccess"))?;
+    Some(!reduced.downcast_ref::<CFBoolean>()?.as_bool())
+}
+
 /// Linux has no setting for transparency.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn system(name: &str) -> Option<bool> {
     (name == "AppsUseLightTheme").then_some(())?;
     let scheme = setting("org.freedesktop.appearance", "color-scheme")?;
@@ -110,7 +126,7 @@ fn system(name: &str) -> Option<bool> {
 }
 
 /// A setting of the desktop, from the settings portal.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn setting(group: &'static str, name: &'static str) -> Option<zbus::OwnedVariant> {
     use zbus::{OwnedVariant, Variant};
     let ask = async move {
