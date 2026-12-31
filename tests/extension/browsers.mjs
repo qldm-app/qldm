@@ -349,6 +349,7 @@ export async function firefox(path, { dir, extension, env, shown }) {
       moveTo(at) {
         return this.clickAt(at, { only: true });
       },
+      front: () => ask("browsingContext.activate", { context }),
       picture: async () => Buffer.from((await ask("browsingContext.captureScreenshot", { context })).data, "base64"),
       close: () => ask("browsingContext.close", { context }),
     };

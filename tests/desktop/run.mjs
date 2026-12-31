@@ -1143,6 +1143,7 @@ async function run(group) {
 
         await w.click("Set up…");
         await fill("Proxy address", "nonsense");
+        await w.scroll("Proxy address", 5);
         await w.click("Save", { role: "Button" });
         await w.wait(/^Enter the proxy as host and port/);
         same(setting("torrent_proxy"), null);
@@ -1153,6 +1154,7 @@ async function run(group) {
         await sleep(300);
         check(!(await w.find("Password", "Edit"))?.value?.includes("s3cret"), "the password can be read");
         await picture("torrent-settings");
+        await w.scroll("Proxy address", 5);
         await w.click("Save", { role: "Button" });
         await w.wait(/127\.0\.0\.1:9 is used for all torrents/);
         same(setting("torrent_proxy"), "127.0.0.1:9");

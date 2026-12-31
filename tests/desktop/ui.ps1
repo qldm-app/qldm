@@ -136,12 +136,18 @@ public static class Ui {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
   public static void Move(long window, int x, int y) { PostMessage((IntPtr)window, 0x200, IntPtr.Zero, At(window, x, y)); }
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  // Windows sends moves without a button to the window under the real pointer, which would end up in the drag.
   public static void Drag(long window, int x, int y, int toX, int toY) {
-    var w = (IntPtr)window;
+    var w = (IntPtr)window; Rect r; Spot s;
+    GetWindowRect(w, out r); GetCursorPos(out s);
+    bool inside = s.X >= r.L && s.X < r.R && s.Y >= r.T && s.Y < r.B;
+    if (inside) { SetCursorPos(r.L > 0 || r.T > 0 ? 0 : r.R + 5, r.L > 0 || r.T > 0 ? 0 : r.B + 5); Thread.Sleep(60); }
     PostMessage(w, 0x200, IntPtr.Zero, At(window, x, y)); Thread.Sleep(40);
     PostMessage(w, 0x201, (IntPtr)1, At(window, x, y)); Thread.Sleep(40);
     for (int i = 1; i <= 12; i++) { PostMessage(w, 0x200, (IntPtr)1, At(window, x + (toX - x) * i / 12, y + (toY - y) * i / 12)); Thread.Sleep(25); }
     PostMessage(w, 0x202, IntPtr.Zero, At(window, toX, toY));
+    if (inside) { Thread.Sleep(150); SetCursorPos(s.X, s.Y); }
   }
   public static void Wheel(long window, int x, int y, int by, bool across) { PostMessage((IntPtr)window, across ? 0x20Eu : 0x20Au, (IntPtr)(by << 16), (IntPtr)((y << 16) | (x & 0xffff))); }
   public static void Type(long window, string text) { foreach (char c in text) PostMessage((IntPtr)window, 0x102, (IntPtr)c, (IntPtr)1); }
