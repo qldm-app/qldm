@@ -924,19 +924,21 @@ async function run(group) {
       },
       async "the wheel moves the rows or the columns, never both"() {
         await w.size(760, 520);
-        await sleep(400);
-        const size = /^Size(, (a|de)scending)?$/;
-        const left = async () => (await w.find(size)).x;
-        const before = await left();
-        await w.scroll(/^long\.iso, /, 3);
-        same(await left(), before);
-        await w.scroll(/^long\.iso, /, 3, true);
-        await picture("table-across");
-        const moved = await left();
-        if (moved >= before) throw new Error(`the columns did not move: ${before}, ${moved}`);
-        await w.scroll(size, -30, true);
-        same(await left(), before);
-        await w.size(1200, 760);
+        try {
+          await sleep(400);
+          const size = /^Size(, (a|de)scending)?$/;
+          const left = async () => (await w.find(size)).x;
+          const before = await left();
+          await w.scroll(/^long\.iso, /, 3);
+          same(await left(), before);
+          await w.scroll(/^long\.iso, /, 3, true);
+          await until("the columns to move", async () => (await left()) < before);
+          await picture("table-across");
+          await w.scroll(size, -30, true);
+          await until("the columns to move back", async () => (await left()) === before);
+        } finally {
+          await w.size(1200, 760);
+        }
       },
       async "a double click opens the window of a download"() {
         await w.click(/^long\.iso, /, { role: "ListItem", times: 2 });
