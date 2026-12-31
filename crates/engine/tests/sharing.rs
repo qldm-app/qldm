@@ -1,3 +1,5 @@
+use std::io::ErrorKind;
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -75,12 +77,25 @@ fn a_file_that_appears_meanwhile_is_not_replaced() {
     assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), b"mine");
 }
 
+/// Whether the other side has not closed the connection
+fn is_open(s: &TcpStream) -> bool {
+    let _ = s.set_read_timeout(Some(Duration::from_millis(1)));
+    let waits = |e: std::io::Error| matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+    s.peek(&mut [0]).map_or_else(waits, |n| n > 0)
+}
+
 #[test]
 fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
-    let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let (n, m) = (now.clone(), most.clone());
+    let most = Arc::new(AtomicUsize::new(0));
+    let (all, m) = (Mutex::new(Vec::<TcpStream>::new()), most.clone());
     let s = Server::start(move |asked, out| {
-        m.fetch_max(n.fetch_add(1, SeqCst) + 1, SeqCst);
+        {
+            // The server notices a closed connection only when it sends again, so ask each one.
+            let mut all = all.lock().unwrap();
+            all.retain(is_open);
+            all.push(out.try_clone().unwrap());
+            m.fetch_max(all.len(), SeqCst);
+        }
         send_file(
             asked,
             out,
@@ -90,7 +105,6 @@ fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
                 ..Default::default()
             },
         );
-        n.fetch_sub(1, SeqCst);
     });
     let dir = folder("sharing", "hosts");
     let hosts = Hosts::new(4);
@@ -122,8 +136,9 @@ fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
     for d in rest.iter().chain([&first]) {
         assert!(std::fs::read(done(d)).unwrap() == noise(4 * MB, 3));
     }
+    // A place may be free a moment before its connection is closed.
     assert!(
-        most.load(SeqCst) <= 7,
+        most.load(SeqCst) <= 5,
         "{} connections at once with a limit of 4",
         most.load(SeqCst)
     );
