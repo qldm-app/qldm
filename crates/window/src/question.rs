@@ -341,7 +341,10 @@ impl Question {
             };
         }
         if let (Some(t), None) = (&d.torrent, &d.error) {
-            let others = t!("Your IP address is visible to other peers.");
+            let others = match self.store.read(cx).state.settings.torrent_vpn {
+                true => t!("Only with VPN"),
+                false => t!("Your IP address is visible to other peers."),
+            };
             return match t.known {
                 _ if t.waits_for == Some(Link::Vpn) => t!("The file list is fetched when a VPN is connected.").into(),
                 true => t!("Not started. {others}"),

@@ -271,7 +271,7 @@ disconnected separately.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-speed-dark.svg">
-  <img src="docs/images/compare-speed-light.svg" alt="Download speed of QLDM and IDM. Limited per connection: 31.5 and 14.8 MB/s. Distant server: 49.9 and 22.5 MB/s. Unstable connection: 41.3 and 21.5 MB/s. No limit: 568 and 312 MB/s." width="100%">
+  <img src="docs/images/compare-speed-light.svg" alt="Download speed of QLDM and IDM. Limited per connection: 30.1 and 14.1 MB/s. Distant server: 47.6 and 21.5 MB/s. Unstable connection: 39.4 and 20.5 MB/s. No limit: 542 and 298 MB/s." width="100%">
 </picture>
 
 Very small files finish in under a quarter of a second in both programs; IDM is slightly quicker there (256 KB:

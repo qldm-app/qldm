@@ -74,10 +74,11 @@ impl Daemon for Made {
     }
 }
 
-fn made_up(crowd: usize, playlist: bool) -> (Arc<Made>, UnboundedReceiver<News>) {
+fn made_up(crowd: usize, playlist: bool, vpn: bool) -> (Arc<Made>, UnboundedReceiver<News>) {
     let (send, news) = unbounded();
     let mut demo = Demo::new();
     demo.crowd(crowd);
+    demo.only_with_vpn(vpn);
     if playlist {
         demo.playlist();
     }
@@ -216,7 +217,7 @@ fn show(mut args: impl Iterator<Item = String>) {
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
     let (mut unconnected, mut mini) = (false, false);
-    let (mut one, mut tab) = (false, 0);
+    let (mut one, mut tab, mut vpn) = (false, 0, false);
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
         match arg.as_str() {
@@ -254,6 +255,7 @@ fn show(mut args: impl Iterator<Item = String>) {
                 let link = "magnet:?xt=urn:btih:00000000000000000000000000000000000000ff&dn=Charts+of+the+coast";
                 orders.push(Order::Add(vec![link.into()]));
             }
+            "--vpn" => vpn = true,
             "--one" => one = true,
             "--tab" => tab = number() as usize,
             "--capsule" => orders.push(Order::Finished(vec![1, 2, 12])),
@@ -292,7 +294,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             made_up_system
                 .unconnected
                 .store(unconnected, std::sync::atomic::Ordering::Relaxed);
-            let (daemon, news) = made_up(start.crowd, start.playlist);
+            let (daemon, news) = made_up(start.crowd, start.playlist, vpn);
             let store = Store::open(daemon, Arc::new(made_up_system), Arc::default(), news, cx);
             store.update(cx, |s, cx| {
                 s.page = start.page;

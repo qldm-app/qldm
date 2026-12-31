@@ -278,7 +278,6 @@
  "{n} downloads": [
   "ダウンロード {n} 件"
  ],
- "about {} left": "残り約 {}",
  "uploading {}": "アップロード {}",
  "Retry {}": "再試行 {} 回目",
  "Retrying": "再試行中",
@@ -450,6 +449,7 @@
  "{} canceled.": "{} をキャンセルしました。",
  "The file is moved when you save.": "保存時にファイルが移動されます。",
  "The download continues in the background.": "ダウンロードはバックグラウンドで続行されます。",
+ "Only with VPN": "VPN 接続時のみ",
  "Your IP address is visible to other peers.": "お使いの IP アドレスはほかのピアに表示されます。",
  "The file list is fetched when a VPN is connected.": "VPN に接続するとファイル一覧を取得します。",
  "Not started. {others}": "未開始。{others}",
@@ -556,7 +556,6 @@
  "Chapters and cover": "チャプターとカバー画像",
  "The last selected quality is remembered.": "最後に選択した画質が記憶されます。",
  "Added to videos and audio files if the site provides them.": "サイトが提供している場合、動画ファイルと音声ファイルに追加されます。",
- "Only with VPN": "VPN 接続時のみ",
  "Torrents wait until a VPN is connected, and stop when it is disconnected. Other downloads are not affected.": "トレントは VPN に接続するまで待機し、切断されると停止します。他のダウンロードには影響しません。",
  "Connected: {}": "接続済み: {}",
  "No VPN is connected. Torrents wait.": "VPN に接続していません。トレントは待機中です。",
@@ -793,6 +792,8 @@
  "Delete {name}?": "{name} を削除しますか?",
  "{} of {} completed": "{} / {} 件完了",
  "{n} failed": "{n} 件失敗",
+ "about {} left": "残り約 {}",
+ "about {} left in total": "残り合計約 {}",
  "7 days": "7 日間",
  "30 days": "30 日間",
  "12 months": "12 か月間",

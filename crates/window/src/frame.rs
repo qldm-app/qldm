@@ -12,9 +12,10 @@ use gpui::{
 };
 use gpui_component::FocusTrapElement;
 use gpui_component::menu::PopupMenu;
-use qldm_ipc::ReleaseStep;
+use qldm_ipc::torrent::Sharing;
+use qldm_ipc::{Download, ReleaseStep, Request, State as Doing, Which};
 
-use crate::acts::{Act, Wish, offered};
+use crate::acts::{Act, Wish, can_pause, offered, sharing};
 use crate::details::{CONTENT_ROUND, Details, WIDE};
 use crate::dialogs;
 use crate::feeds::Feeds;
@@ -334,6 +335,12 @@ impl Frame {
             let on = self.page == page;
             let store = self.store.clone();
             let ink = if on || l.glass { l.ink } else { l.dim };
+            // Long words, as in German, would break anywhere.
+            let longest = name
+                .split(' ')
+                .map(|word| word.chars().filter(|c| *c < '\u{530}').count())
+                .max();
+            let size = (129. / longest.unwrap_or_default().max(1) as f32).clamp(8.5, 12.);
             div()
                 .id(name)
                 .role(Role::Tab)
@@ -352,7 +359,8 @@ impl Frame {
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(size))
+                .text_center()
                 .line_height(px(16.))
                 .text_color(ink)
                 .map(|d| {
@@ -386,8 +394,47 @@ impl Frame {
             .child(button(Page::Settings, t!("Settings"), "settings"))
     }
 
-    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The buttons for all downloads.
+    fn all(&self, window: &Window, cx: &App) -> impl IntoElement + use<> {
+        let state = &self.store.read(cx).state;
+        let resumes = |d: &Download| sharing(d) == Some(Sharing::Paused) || (d.state == Doing::Paused && !d.asks);
+        let some = |f: &dyn Fn(&Download) -> bool| state.downloads.values().any(f);
+        let (resume, pause) = (some(&resumes), some(&can_pause));
+        let room = window.viewport_size().width >= px(1120.) && state.release.newer.is_none();
+        let button = |id: &'static str, icon: &'static str, label: &'static str, on: bool, request: Request| {
+            let store = self.store.clone();
+            let button = match room {
+                true => Button::new(id, label).icon(icon).wide(12.),
+                false => Button::icon_only(id, icon, label),
+            };
+            button
+                .disabled(!on)
+                .on_click(move |_, _, cx| store.update(cx, |s, cx| s.tell(request.clone(), cx)))
+        };
+        div()
+            .row()
+            .flex_none()
+            .occlude()
+            .gap(px(6.))
+            .child(button(
+                "resume-all",
+                "play",
+                t!("Resume all"),
+                resume,
+                Request::Resume(Which::All),
+            ))
+            .child(button(
+                "pause-all",
+                "pause",
+                t!("Pause all"),
+                pause,
+                Request::Pause(Which::All),
+            ))
+    }
+
+    fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let omni = self.omni.clone();
+        let all = self.all(window, cx);
         static MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
             let png = include_bytes!("../../desktop/assets/icon.png");
             Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
@@ -423,7 +470,8 @@ impl Frame {
                                     },
                                 )),
                             ),
-                    ),
+                    )
+                    .child(all),
             )
             .children(self.release(cx))
             .child(div().flex_none().w(CONTROL * 3.))
@@ -705,7 +753,7 @@ impl Render for Frame {
                 let shine = gpui::linear_gradient(165., shine(0.04, 0.), shine(0., 0.5));
                 d.child(look::fitted(div().absolute().inset_0().bg(shine), window, cx))
             })
-            .child(self.bar(cx))
+            .child(self.bar(window, cx))
             .child(
                 div().row().flex_1().min_h_0().child(self.rail(cx)).child(
                     div()

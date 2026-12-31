@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DragMoveEvent, Entity, FocusHandle, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Subscription,
+    MouseDownEvent, Pixels, Render, Role, ScrollHandle, ScrollStrategy, SharedString, Subscription, Toggled,
     UniformListScrollHandle, Window, div, point, prelude::*, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -188,6 +188,10 @@ const MAX_WIDTH: f32 = 4000.;
 /// With this width, the column of the names takes the free space as well.
 const NAME_WIDTH: f32 = 220.;
 const EDGE: f32 = 14.;
+/// The check boxes at the start of the rows.
+const TICK: f32 = 28.;
+/// The names take the space that is left, but at least this.
+const NAME_LEAST: f32 = NAME_WIDTH - TICK;
 const HEAD: f32 = 32.;
 /// Space for the horizontal scroll bar.
 const BAR: f32 = 16.;
@@ -369,8 +373,7 @@ impl Table {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search")));
         let typed = cx.subscribe(&search, |table: &mut Table, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
-                table.arrange(cx);
-                cx.notify();
+                table.refilter(cx);
             }
         });
         let news = cx.observe(&store, |table: &mut Table, _, cx| {
@@ -409,6 +412,17 @@ impl Table {
         let words = self.search.read(cx).value();
         let state = &self.store.read(cx).state;
         self.order = Rc::new(arranged(state, self.part, self.kind, &words, self.sort(cx)));
+    }
+
+    /// After a change of the filter. Downloads that are not shown any more are not selected any more.
+    fn refilter(&mut self, cx: &mut Context<Self>) {
+        self.arrange(cx);
+        let order = self.order.clone();
+        self.store.update(cx, |s, cx| {
+            s.chosen.retain(|id| order.contains(id));
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// One click sorts upwards, the second downwards, the third as usual.
@@ -463,7 +477,7 @@ impl Table {
     fn name_width(&self, room: f32) -> f32 {
         match self.columns.iter().find(|(c, _)| *c == Column::Name) {
             Some((_, width)) if *width != NAME_WIDTH => *width,
-            _ => (room - self.others()).max(NAME_WIDTH),
+            _ => (room - self.others()).max(NAME_LEAST),
         }
     }
 
@@ -481,7 +495,7 @@ impl Table {
             self.keep(cx);
             return cx.notify();
         }
-        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE;
+        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE - TICK;
         self.held = Some(Held {
             column,
             from: e.position.x,
@@ -499,8 +513,9 @@ impl Table {
         let mut x = match is_rtl() {
             true => f32::from(bounds.right() - at),
             false => f32::from(at - bounds.left()),
-        } - EDGE;
-        let name = self.name_width(f32::from(bounds.size.width) - 2. * EDGE);
+        } - EDGE
+            - TICK;
+        let name = self.name_width(f32::from(bounds.size.width) - 2. * EDGE - TICK);
         let width = |(c, w): &(Column, f32)| if *c == Column::Name { name } else { *w };
         let mut to = self.columns.len() - 1;
         for (i, c) in self.columns.iter().enumerate() {
@@ -527,7 +542,7 @@ impl Table {
     }
 
     fn resize(&mut self, at: Pixels, cx: &mut Context<Self>) {
-        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE;
+        let room = f32::from(self.across.bounds().size.width) - 2. * EDGE - TICK;
         let name = self.name_width(room).floor();
         let Some(held) = &mut self.held else { return };
         let by = f32::from(at - held.from) * if is_rtl() { -1. } else { 1. };
@@ -602,6 +617,19 @@ impl Table {
                 })
                 .child(grip)
         });
+        let chosen = &self.store.read(cx).chosen;
+        let some = self.order.iter().any(|id| chosen.contains(id));
+        let all = some && self.order.iter().all(|id| chosen.contains(id));
+        let state = match (some, all) {
+            (_, true) => Toggled::True,
+            (true, _) => Toggled::Mixed,
+            _ => Toggled::False,
+        };
+        let (store, order) = (self.store.clone(), self.order.clone());
+        let every = kit::tick("tick-all", t!("Select all"), state, cx, move |_, _, cx| {
+            let ids: &[i64] = if all { &[] } else { &order };
+            store.update(cx, |s, cx| s.choose_all(ids, cx));
+        });
         div()
             .id("table-head")
             .role(Role::Row)
@@ -619,6 +647,7 @@ impl Table {
             .on_drag_move(cx.listener(|t, e: &DragMoveEvent<Resized>, _, cx| {
                 t.resize(e.event.position.x, cx);
             }))
+            .child(every.w(px(TICK)))
             .children(cells)
     }
 
@@ -710,6 +739,19 @@ impl Table {
         let ground = if chosen { l.up } else { gpui::transparent_black() };
         let over = if chosen { l.up } else { l.up.opacity(0.55) };
         let menu = self.store.clone();
+        let table = cx.entity();
+        let state = if chosen { Toggled::True } else { Toggled::False };
+        let tick = kit::tick(("tick", id as usize), text::shown(&name), state, cx, move |e, w, cx| {
+            let extend = e.modifiers().shift;
+            table.update(cx, |t, cx| {
+                w.focus(&t.focus, cx);
+                let order = t.order.clone();
+                t.store.update(cx, |s, cx| match extend {
+                    true => s.choose_to(id, &order, cx),
+                    false => s.toggle(id, cx),
+                });
+            })
+        });
         Some(
             div()
                 .id(("table-row", id as usize))
@@ -732,6 +774,7 @@ impl Table {
                 .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
                     menu.update(cx, |s, cx| s.menu(id, e.position, cx));
                 })
+                .child(tick.w(px(TICK)))
                 .children(cells)
                 .into_any_element(),
         )
@@ -763,8 +806,7 @@ impl Table {
             };
             let choose = cx.listener(move |t: &mut Table, _: &ClickEvent, _, cx| {
                 t.part = part;
-                t.arrange(cx);
-                cx.notify();
+                t.refilter(cx);
             });
             Some(chip(("part", part as usize), name, on, cx, choose))
         });
@@ -781,8 +823,7 @@ impl Table {
             move |i, _, cx| {
                 table.update(cx, |t, cx| {
                     t.kind = i.checked_sub(1).map(|i| Kind::FILTERS[i]);
-                    t.arrange(cx);
-                    cx.notify();
+                    t.refilter(cx);
                 })
             },
         );
@@ -868,7 +909,7 @@ fn height(compact: bool) -> f32 {
 fn cell<E: Styled + ParentElement>(cell: E, column: Column, width: f32) -> E {
     let cell = cell.row().px(px(8.)).overflow_hidden();
     let cell = match column {
-        Column::Name if width == NAME_WIDTH => cell.flex_1().min_w(px(width)),
+        Column::Name if width == NAME_WIDTH => cell.flex_1().min_w(px(NAME_LEAST)),
         _ => cell.flex_none().w(px(width)),
     };
     if column.is_number() { cell.justify_end() } else { cell }
@@ -914,7 +955,7 @@ impl Render for Table {
                 .text_color(l.dim)
                 .child(words)
         });
-        let wide = self.others() + self.name_width(0.) + 2. * EDGE;
+        let wide = self.others() + self.name_width(0.) + 2. * EDGE + TICK;
         let content = div()
             .id("table-place")
             .size_full()

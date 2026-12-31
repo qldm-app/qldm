@@ -59,7 +59,8 @@ export function keepRegistration() {
     process.exit(3);
   }
   rmSync(note, { force: true });
-  const before = values.map((v, i) => (isTest(now(v)) ? noted[i] : now(v)) ?? null);
+  // After an interrupted run the values can be those of the test or missing.
+  const before = values.map((v, i) => (isTest(now(v)) ? noted[i] : (now(v) ?? noted[i])) ?? null);
   writeFileSync(note, JSON.stringify({ run: process.pid, before }), { flag: "wx" });
   return () => {
     values.forEach((v, i) => {

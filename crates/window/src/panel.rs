@@ -148,10 +148,7 @@ impl Render for Panel {
         let more = if flows { list.len().saturating_sub(MOST) } else { 0 };
         let limit = store.state.settings.rate_limit;
         let (number, unit) = text::speed_parts(store.state.speed());
-        let unit = match store.state.left() {
-            Some(t) => text::list([&unit, &t!("{} left", text::duration(t))]),
-            None => unit,
-        };
+        let left = store.state.left().unwrap_or_default();
         let any = store.state.downloads.values().any(crate::acts::can_pause);
         let stopped = store
             .state
@@ -165,12 +162,19 @@ impl Render for Panel {
             .collect();
         let head = if flows {
             div()
-                .row()
-                .items_end()
-                .gap(px(6.))
-                .read_as(format!("{number} {unit}"))
-                .child(div().title(34.).line_height(px(36.)).child(number))
-                .child(div().text_color(l.dim).pb(px(3.)).child(unit))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .read_as(text::list([&format!("{number} {unit}"), &left]))
+                .child(
+                    div()
+                        .row()
+                        .items_end()
+                        .gap(px(6.))
+                        .child(div().title(34.).line_height(px(36.)).child(number))
+                        .child(div().text_color(l.dim).pb(px(3.)).child(unit)),
+                )
+                .child(div().text_color(l.dim).child(left))
         } else {
             let line = if any { t!("Queued") } else { t!("No active downloads") };
             div().title(24.).line_height(px(36.)).says(line)

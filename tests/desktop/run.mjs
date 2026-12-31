@@ -898,6 +898,47 @@ async function run(group) {
         await w.key("Delete");
         await until("all of them", async () => (await rows()).length === 3);
       },
+      async "check boxes select downloads, and two buttons are for all"() {
+        await download(web.url("other.iso", { size: 40 * MB, rate: 60_000 }));
+        await rowSays("other.iso", /, 40\.0 MB, \d+ %, .+\/s, .+, Downloading$/);
+        await until("the sum of the times", async () => {
+          const line = (await w.find(/^[\d.]+ [KM]B\/s, 2 downloads, about .* left in total$/, "StatusBar"))?.name;
+          const minutes = async (name) => Number(/, (\d+) min, Downloading$/.exec(await row(name))?.[1]);
+          return line && Number(/about (\d+) min/.exec(line)?.[1]) === (await minutes("long.iso")) + (await minutes("other.iso"));
+        });
+        const box = (name) => w.click(name, { role: "CheckBox" });
+        const chosen = async () => (await w.read()).filter((e) => e.role === "CheckBox" && e.on && e.name !== "Select all").map((e) => e.name).sort();
+        const select = (want) => until(`the selection ${want}`, async () => JSON.stringify(await chosen()) === JSON.stringify(want));
+        await w.key("Escape");
+        await select([]);
+        await box("long.iso");
+        await box("beta.zip");
+        await select(["beta.zip", "long.iso"]);
+        await picture("table-boxes");
+        await w.click("Pause", { role: "Button" });
+        await inState("long.iso", "paused");
+        same(job("other.iso").state, "running");
+        await box("beta.zip");
+        await select(["long.iso"]);
+        await box("Select all");
+        await select(["alpha.mp4", "beta.zip", "long.iso", "other.iso"]);
+        // Downloads that a filter hides are not selected any more.
+        await w.click("Completed 2", { role: "RadioButton" });
+        await w.click("All", { role: "RadioButton" });
+        await select(["alpha.mp4", "beta.zip"]);
+        await box("Select all");
+        await box("Select all");
+        await select([]);
+        await w.click("Pause all", { role: "Button" });
+        await inState("other.iso", "paused");
+        await w.click("Resume all", { role: "Button" });
+        await inState("long.iso", "running");
+        await inState("other.iso", "running");
+        await w.click(/^other\.iso, /, { role: "ListItem" });
+        await w.key("Delete");
+        await w.click("Remove", { role: "Button" });
+        await w.gone(/^other\.iso, /, "ListItem");
+      },
       async "columns can be added, and the list is one click away"() {
         await w.click("Columns", { role: "Button" });
         await w.click("Folder", { role: "MenuItem" });
@@ -1017,7 +1058,8 @@ async function run(group) {
         check(!(await w.find("about", "CheckBox")), "pages are shown with the files");
         await fill("Filter", "map");
         await until("one link", async () => !(await w.find("tides.pdf", "CheckBox")));
-        await w.click("Select all", { role: "CheckBox" });
+        // The first one is that of the table behind the dialog.
+        await w.click("Select all", { role: "CheckBox", top: true });
         await picture("links");
         await w.click("Download 1 file");
         await inState("map.zip", "done");

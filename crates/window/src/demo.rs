@@ -54,6 +54,19 @@ const SERVERS: [&str; 8] = [
 ];
 
 fn address_of(host: &str, connection: usize) -> std::net::IpAddr {
+    let known = match host {
+        "releases.ubuntu.com" => Some("185.125.190.40"),
+        "archive.org" => Some("207.241.224.2"),
+        "github.com" => Some("192.30.255.112"),
+        "nodejs.org" => Some("8.8.8.8"),
+        "cdimage.debian.org" => Some("194.71.11.173"),
+        "download.qgis.org" => Some("129.132.19.216"),
+        "example.jp" => Some("133.11.93.1"),
+        _ => None,
+    };
+    if let Some(known) = known.filter(|_| connection % 3 != 2) {
+        return known.parse().expect("an address");
+    }
     let at = host.bytes().map(usize::from).sum::<usize>() % SERVERS.len();
     // A second server for some of the connections
     let at = at + usize::from(connection % 3 == 2);
@@ -148,7 +161,10 @@ impl Demo {
             download_dir: Some(dir("Downloads")),
             max_active: 3,
             queues: vec![
-                Line::default(),
+                Line {
+                    max_active: 3,
+                    ..Line::default()
+                },
                 Line {
                     id: 1,
                     name: "Night".into(),
@@ -357,7 +373,18 @@ impl Demo {
             State::Queued,
             2.2,
         );
+        for (id, ago) in [
+            (iso, 1500),
+            (film, 240),
+            (msi, 1080),
+            (survey, 2700),
+            (survey + 1, 180),
+            (survey + 2, 120),
+        ] {
+            demo.added(id, ago);
+        }
         let atlas = demo.torrent("Coast atlas 2026", State::Done);
+        demo.added(atlas, 9800);
         let made = demo.downloads.get_mut(&atlas).expect("just made");
         made.d.finished_at = Some(now - 7000);
         if let Some(torrent) = &mut made.d.torrent {
@@ -366,6 +393,19 @@ impl Demo {
         }
         demo.changed.clear();
         demo
+    }
+
+    /// Torrents only over a VPN
+    pub fn only_with_vpn(&mut self, on: bool) {
+        self.settings.torrent_vpn = on;
+    }
+
+    /// Moves the beginning of a download, 600 seconds ago by default.
+    fn added(&mut self, id: i64, ago: i64) {
+        let made = self.downloads.get_mut(&id).expect("just made");
+        let earlier = ago - 600;
+        made.d.added_at -= earlier;
+        made.events.iter_mut().for_each(|e| e.at -= earlier);
     }
 
     fn torrent(&mut self, name: &str, state: State) -> i64 {
@@ -598,7 +638,8 @@ impl Demo {
             if own > 0 { share.min(own as f64) } else { share }
         };
         let count = self.downloads.values().filter(|m| running(m)).count();
-        let (t, all) = (self.seconds, self.settings.rate_limit);
+        // At this point of the waves, the total speed rises for the first 20 seconds.
+        let (t, all) = (self.seconds + 192.0, self.settings.rate_limit);
         for (id, made) in self.downloads.iter_mut().filter(|(_, m)| running(m)) {
             let k = *id as f64;
             let wave = 1.0 + 0.22 * (t * (0.11 + 0.02 * (k % 4.0)) + k).sin() + 0.09 * (t * 0.53 + k * 2.0).sin();
@@ -1269,6 +1310,30 @@ mod tests {
                 .filter(|d| d.state == State::Done)
                 .all(|d| Some(d.done) == d.total)
         );
+    }
+
+    #[test]
+    fn plausible() {
+        let mut demo = Demo::new();
+        let mut speeds = Vec::new();
+        for _ in 0..18 {
+            demo.pass(1.0);
+            speeds.push(demo.downloads.values().map(|m| m.d.speed).sum::<u64>());
+        }
+        assert!(speeds.is_sorted(), "{speeds:?}");
+        for m in demo.downloads.values() {
+            assert!(m.d.finished_at.is_none_or(|at| at > m.d.added_at), "{:?}", m.d.file);
+            let code = |host| qldm_countries::Country::of(address_of(host, 0)).map(|c| c.code());
+            let hosts = [
+                "releases.ubuntu.com",
+                "archive.org",
+                "github.com",
+                "nodejs.org",
+                "cdimage.debian.org",
+                "download.qgis.org",
+            ];
+            assert_eq!(hosts.map(code), ["GB", "US", "US", "US", "SE", "CH"].map(Some));
+        }
     }
 
     #[test]

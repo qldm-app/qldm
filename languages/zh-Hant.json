@@ -278,7 +278,6 @@
  "{n} downloads": [
   "{n} 個下載"
  ],
- "about {} left": "剩餘約 {}",
  "uploading {}": "上傳 {}",
  "Retry {}": "第 {} 次重試",
  "Retrying": "重試中",
@@ -450,6 +449,7 @@
  "{} canceled.": "已取消 {}。",
  "The file is moved when you save.": "儲存時會移動檔案。",
  "The download continues in the background.": "下載會在背景繼續進行。",
+ "Only with VPN": "僅透過 VPN",
  "Your IP address is visible to other peers.": "其他節點可以看到您的 IP 位址。",
  "The file list is fetched when a VPN is connected.": "連線 VPN 後將取得檔案清單。",
  "Not started. {others}": "未開始。{others}",
@@ -556,7 +556,6 @@
  "Chapters and cover": "章節和封面",
  "The last selected quality is remembered.": "會記住上次選取的品質。",
  "Added to videos and audio files if the site provides them.": "如果網站提供，就會加入影片和音訊檔案。",
- "Only with VPN": "僅透過 VPN",
  "Torrents wait until a VPN is connected, and stop when it is disconnected. Other downloads are not affected.": "種子會等待 VPN 連線，並在 VPN 中斷時停止。其他下載不受影響。",
  "Connected: {}": "已連線：{}",
  "No VPN is connected. Torrents wait.": "未連線 VPN。種子正在等待。",
@@ -793,6 +792,8 @@
  "Delete {name}?": "要刪除 {name} 嗎？",
  "{} of {} completed": "已完成 {} / {}",
  "{n} failed": "{n} 個失敗",
+ "about {} left": "剩餘約 {}",
+ "about {} left in total": "總共剩餘約 {}",
  "7 days": "7 天",
  "30 days": "30 天",
  "12 months": "12 個月",

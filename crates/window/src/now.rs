@@ -20,7 +20,7 @@ use crate::settings::Section;
 use crate::side::Side as _;
 use crate::stack::{Seen, Stack};
 use crate::state::{Group, Live, REST};
-use crate::store::{Measured, Store};
+use crate::store::Store;
 use crate::strip::{bar, strip};
 use crate::table::Table;
 use crate::text::{self, Kind, Remedy};
@@ -127,23 +127,13 @@ impl Render for NowPage {
 
 struct Head {
     store: Entity<Store>,
-    speed: f64,
-    _news: [Subscription; 2],
+    _news: Subscription,
 }
 
 impl Head {
     fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
-        let measured = cx.subscribe(&store, |head: &mut Head, store, _: &Measured, cx| {
-            let speed = store.read(cx).state.speed() as f64;
-            head.speed += (speed - head.speed) * if head.speed == 0.0 || speed == 0.0 { 1.0 } else { 0.45 };
-            cx.notify();
-        });
-        let changed = cx.observe(&store, |_, _, cx| cx.notify());
-        Head {
-            store,
-            speed: 0.0,
-            _news: [measured, changed],
-        }
+        let news = cx.observe(&store, |_, _, cx| cx.notify());
+        Head { store, _news: news }
     }
 }
 
@@ -202,10 +192,10 @@ impl Render for Head {
                 .child(line)
                 .children(start);
         }
-        let (number, unit) = text::speed_parts(self.speed as u64);
+        let (number, unit) = text::speed_parts(state.speed());
         let mut line = n!(running, "1 download", "{n} downloads");
         if let Some(left) = state.left() {
-            line = text::list([&line, &t!("about {} left", text::duration(left))]);
+            line = text::list([&line, &left]);
         }
         if giving > 0 {
             line = text::list([&line, &t!("uploading {}", text::speed(giving))]);

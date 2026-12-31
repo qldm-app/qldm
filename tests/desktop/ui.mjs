@@ -58,10 +58,10 @@ export function over(help, window) {
   const fits = (e, name, role) => (!role || e.role === role) && (name instanceof RegExp ? name.test(e.name) : e.name === name);
   const find = async (name, role) => (await read()).find((e) => fits(e, name, role)) ?? null;
   const wait = (name, role) => until(`${role ?? "something"} called ${name}`, () => find(name, role));
-  const click = async (name, { role, ...how } = {}) => {
+  const click = async (name, { role, top, ...how } = {}) => {
     let last = null;
     const e = await until(`${name} to be clickable`, async () => {
-      const e = (await read()).find((e) => fits(e, name, role) && e.width > 0 && e.enabled && !e.off);
+      const e = (await read()).filter((e) => fits(e, name, role) && e.width > 0 && e.enabled && !e.off).at(top ? -1 : 0);
       // Rows of a list glide to a new place.
       const rests = role !== "ListItem" || last === e?.y;
       last = e?.y;

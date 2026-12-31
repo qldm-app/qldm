@@ -563,6 +563,48 @@ pub fn check(
         .child(one_line(name))
 }
 
+/// A check box without a visible name, for a table. The whole area can be clicked.
+pub fn tick(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    on: Toggled,
+    cx: &App,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let l = look(cx).clone();
+    let empty = on == Toggled::False;
+    turned(id, Role::CheckBox, name.into(), !empty)
+        .aria_toggled(on)
+        .group("tick")
+        .row()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h_full()
+        .on_click(move |e, w, cx| {
+            cx.stop_propagation();
+            click(e, w, cx)
+        })
+        .child(
+            div()
+                .row()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(16.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if empty { l.faint.opacity(0.55) } else { l.key })
+                .when(empty, |d| d.group_hover("tick", |s| s.border_color(l.ink)))
+                .when(!empty, |d| d.bg(l.key))
+                .map(|d| match on {
+                    Toggled::True => d.child(icon("ok", 12., l.on_key)),
+                    Toggled::Mixed => d.child(div().w(px(8.)).h(px(2.)).rounded_full().bg(l.on_key)),
+                    Toggled::False => d,
+                }),
+        )
+}
+
 /// A circle for the choice of a color
 pub fn swatch(
     name: &'static str,

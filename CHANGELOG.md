@@ -6,6 +6,7 @@
 - Opera, Vivaldi, Chromium, LibreWolf, Waterfox and Zen are detected.
 - The application and the browser extension are available in Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish and Urdu. They follow the system; *Settings → General → Language* changes it. Right-to-left languages mirror the window.
 - The downloads are shown in a table with columns that can be selected, sorted and resized. The previous view is available as *List*.
+- *Resume all* and *Pause all* are always visible at the top, and check boxes in the table select single downloads or all of them.
 - Every download can be opened in its own window with its connections, speed graph, server, limits and history. The country of the server is shown with its flag.
 - Queues with their own number of simultaneous downloads, and a schedule for queues and speed limits.
 - The computer can sleep, hibernate or shut down when a download or all downloads are completed.

@@ -194,11 +194,20 @@ impl State {
         Some(running().map(|d| d.done).sum::<u64>() * 100 / whole)
     }
 
-    pub fn left(&self) -> Option<f64> {
-        let running = || self.downloads.values().filter(|d| d.state == Doing::Running);
-        let rest: u64 = running().map(|d| d.total.map_or(0, |t| t.saturating_sub(d.done))).sum();
-        let speed = self.speed();
-        (speed > 0 && rest > 0 && running().all(|d| d.total.is_some())).then_some(rest as f64 / speed as f64)
+    /// The remaining times of all running downloads together, as in "about 12 min left".
+    pub fn left(&self) -> Option<String> {
+        let running = self.downloads.values().filter(|d| d.state == Doing::Running);
+        // Rounded like the single times, so that the sum matches the column.
+        let times: Vec<f64> = running
+            .filter_map(crate::text::left)
+            .map(crate::text::rounded)
+            .collect();
+        let sum = crate::text::duration(times.iter().sum());
+        match times.len() {
+            0 => None,
+            1 => Some(t!("about {} left", sum)),
+            _ => Some(t!("about {} left in total", sum)),
+        }
     }
 
     pub fn now(&self, now: i64) -> Now {
@@ -410,6 +419,23 @@ mod tests {
     }
 
     #[test]
+    fn the_time_left_is_the_sum_of_the_single_times() {
+        let mut s = State::default();
+        assert_eq!(s.left(), None);
+        s.take(changes(vec![download(1, "running"), download(2, "queued")]));
+        assert_eq!(s.left().unwrap(), "about 9 s left");
+        let minutes = |id, minutes: f64| Download {
+            total: Some((minutes * 600.0) as u64),
+            done: 0,
+            speed: 10,
+            ..download(id, "running")
+        };
+        // Shown as 11, 3 and 4 min
+        s.take(changes(vec![minutes(1, 11.4), minutes(2, 3.4), minutes(3, 4.4)]));
+        assert_eq!(s.left().unwrap(), "about 18 min left in total");
+    }
+
+    #[test]
     fn beyond_six_they_share_one() {
         let mut s = State::default();
         s.take(changes((1..=9).map(|i| download(i, "running")).collect()));
@@ -419,7 +445,7 @@ mod tests {
         );
         let speeds = s.speeds();
         assert_eq!((speeds.len(), speeds[6]), (7, (0, REST, 30)));
-        assert_eq!((s.speed(), s.left()), (90, Some(9.0)));
+        assert_eq!((s.speed(), s.left()), (90, Some("about 1 min left in total".into())));
         s.take(changes(vec![download(2, "done")]));
         assert_eq!([7, 8, 9].iter().filter(|i| s.colour(**i) == Some(1)).count(), 1);
     }

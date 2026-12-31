@@ -78,6 +78,14 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// The seconds as `duration` shows them.
+pub fn rounded(seconds: f64) -> f64 {
+    match seconds {
+        s if s < 59.5 => s.max(1.0).round(),
+        s => (s / 60.0).round() * 60.0,
+    }
+}
+
 /// Joins texts to a list in the direction of the language.
 pub fn list<const N: usize>(parts: [&str; N]) -> String {
     let parts = parts.into_iter().filter(|p| !p.is_empty());

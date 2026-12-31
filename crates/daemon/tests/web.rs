@@ -65,7 +65,17 @@ fn a_player_reads_a_running_download() {
     let (served, rate) = (body.clone(), Arc::new(AtomicUsize::new(3 * MB)));
     let now = rate.clone();
     let s = Server::start(move |asked, out| {
-        let rate = now.load(SeqCst);
+        // The middle arrives slowly, so the download is not finished before the player has read both ends.
+        let from = asked
+            .headers
+            .get("range")
+            .and_then(|r| r.strip_prefix("bytes=")?.split('-').next()?.parse().ok());
+        let middle = from.is_some_and(|from: usize| (8 * MB..46 * MB).contains(&from));
+        let rate = match now.load(SeqCst) {
+            0 => 0,
+            rate if middle => rate / 12,
+            rate => rate,
+        };
         let how = Serve {
             etag: Some("\"v\""),
             rate,

@@ -84,6 +84,7 @@ public static class Ui {
   static int Idle() { var last = new Input { Size = 8 }; GetLastInputInfo(ref last); return Environment.TickCount - last.Time; }
   public static void Click(long window, int x, int y, bool right, int times, int held, bool frame) {
     var w = (IntPtr)window; var at = At(window, x, y); int more = ((held & 1) != 0 ? 4 : 0) | ((held & 2) != 0 ? 8 : 0);
+    if (Idle() > 2000) Aside(w);
     SendMessage(w, 0x200, (IntPtr)more, at); Thread.Sleep(40);
     var there = (IntPtr)((y << 16) | (x & 0xffff));
     int hit = 0;
@@ -137,6 +138,13 @@ public static class Ui {
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
   public static void Move(long window, int x, int y) { PostMessage((IntPtr)window, 0x200, IntPtr.Zero, At(window, x, y)); }
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  // The real pointer would keep other entries of a menu selected.
+  static void Aside(IntPtr w) {
+    Rect r; Spot s; GetWindowRect(w, out r); GetCursorPos(out s);
+    if (s.X < r.L || s.X >= r.R || s.Y < r.T || s.Y >= r.B) return;
+    bool free = r.L > 0 || r.T > 0;
+    SetCursorPos(free ? 0 : r.R + 5, free ? 0 : r.B + 5); Thread.Sleep(60);
+  }
   // Windows sends moves without a button to the window under the real pointer, which would end up in the drag.
   public static void Drag(long window, int x, int y, int toX, int toY) {
     var w = (IntPtr)window; Rect r; Spot s;

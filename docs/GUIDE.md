@@ -68,6 +68,10 @@ settings are located in `~/.local/share/qldm`. The AppImage and the archive also
 by download. The buttons above the list select the view and its columns. Drag the border of a column to change its width, and click its title to sort. Double-click a download to
 open its window with the connections, the speed graph, the server, limits and the history.
 
+*Resume all* and *Pause all* at the top apply to all downloads. To pause, resume or remove only some of them, select them with the check boxes in front of the names and use the buttons above the list. The check box in the title row selects all downloads that are shown; `Shift` and a click select a range.
+
+The time under the speed is the sum of the remaining times of all active downloads. Downloads that run at the same time can be completed earlier.
+
 **Completed** lists all completed files by date, with filters by file type.
 
 **Queues**, **Schedule** and **Feeds** are described below. **Statistics** shows the downloaded amounts by day, site and file type. They are stored only on the computer.
