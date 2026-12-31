@@ -219,6 +219,15 @@ pub fn folder(suite: &str, test: &str) -> Folder {
     Folder(dir.canonicalize().unwrap())
 }
 
+/// Like `folder`, but it is deleted when the thread of the test ends.
+pub fn test_folder(suite: &str, test: &str) -> PathBuf {
+    thread_local!(static FOLDERS: std::cell::RefCell<Vec<Folder>> = const { std::cell::RefCell::new(Vec::new()) });
+    let new = folder(suite, test);
+    let path = new.to_path_buf();
+    FOLDERS.with_borrow_mut(|all| all.push(new));
+    path
+}
+
 pub fn send_busy(out: &mut TcpStream, retry_after: u32) {
     let _ = write!(
         out,

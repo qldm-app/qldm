@@ -68,7 +68,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b><a href="#fast-and-resumable-downloads">Several servers at once</a></b><br>Mirrors, FTP and single files from ZIP archives</td>
-<td width="33%" valign="top"><b><a href="#appearance">Themes and glass</a></b><br>Five themes, eight accent colors, 14 languages</td>
+<td width="33%" valign="top"><b><a href="#appearance">Themes and glass</a></b><br>Five themes, eight accent colors, 14 languages and more than 100 coming soon</td>
 <td width="33%" valign="top"><b><a href="#security-and-privacy">Private by design</a></b><br>Signed updates and encrypted sign-ins</td>
 </tr>
 </table>
@@ -251,7 +251,7 @@ disconnected separately.
 
 - **Five themes** (Light, Paper, Dark, Midnight and Black) or that of the system, and **eight accent colors**.
 - **Glass effect** with adjustable transparency.
-- **14 languages:** Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish (Spain and Latin America) and Urdu. More are planned.
+- **14 languages:** Arabic, Bengali, Chinese (simplified and traditional), English, French, German, Hindi, Japanese, Portuguese (Brazil), Russian, Spanish (Spain and Latin America) and Urdu. More than 100 languages are coming soon.
 - **Compact rows** and **reduced motion**, if you prefer.
 
 <p align="center"><img src="docs/images/appearance.webp" alt="Settings for theme, accent color, glass effect and transparency" width="640"></p>
@@ -302,8 +302,9 @@ request to the finished file. Both programs ran in the tray.
 | Open source | ✅ MIT License | ❌ |
 | Windows | ✅ | ✅ |
 | Linux | ✅ | ❌ |
-| macOS | 🕓 Planned | ❌ |
-| Android | 🕓 Planned | ❌ |
+| macOS | 🕓 Coming soon | ❌ |
+| Android | 🕓 Coming soon | ❌ |
+| iPhone and iPad | 🕓 Coming soon | ❌ |
 | Several connections per file | ✅ | ✅ |
 | Resumes after a restart or crash | ✅ | ✅ |
 | New address for an expired link | ✅ | ✅ |
@@ -328,11 +329,11 @@ request to the finished file. Both programs ran in the tray.
 | Undo for a cancelled download | ✅ | ❌ |
 | Glass effect with adjustable transparency | ✅ | ❌ |
 | Commands in the search field | ✅ | ❌ |
-| Extension in the browser stores | 🕓 Planned | ✅ |
-| Download of whole websites | 🕓 Planned | ✅ |
-| Virus scan after the download | 🕓 Planned | ✅ |
-| Download quotas | 🕓 Planned | ✅ |
-| Languages | 14, more planned | More than 30 |
+| Extension in the browser stores | 🕓 Coming soon | ✅ |
+| Download of whole websites | 🕓 Coming soon | ✅ |
+| Virus scan after the download | 🕓 Coming soon | ✅ |
+| Download quotas | 🕓 Coming soon | ✅ |
+| Languages | 14 available, more than 100 🕓 coming soon | More than 30 |
 
 According to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
 [FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM, December 2026. ❌ means that the documentation of IDM does
@@ -420,10 +421,11 @@ The programs are written to `target/release` and the packages to `target/package
 - [ ] Browser extension in the extension stores
 - [ ] macOS version
 - [ ] Android app
+- [ ] iPhone and iPad app
 - [ ] Download of whole websites
 - [ ] Virus scan after the download
 - [ ] Download quotas
-- [ ] More languages
+- [ ] More than 100 languages
 
 ## License
 

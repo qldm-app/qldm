@@ -81,9 +81,9 @@ export function over(help, window) {
     click,
     gone: (name, role) => until(`${name} to go`, async () => !(await find(name, role))),
     key: (key, how) => help.ask("key", { window, key: KEYS[key] ?? key.toUpperCase().charCodeAt(0), held: held(how) }),
-    // Turns the mouse wheel down over an element, or to the right.
+    // Turns the mouse wheel down over an element, or to the right. `name` can also be an element that was read before.
     scroll: async (name, steps, across = false) => {
-      const e = await wait(name);
+      const e = Number.isInteger(name.x) ? name : await wait(name);
       await help.ask("wheel", { window, x: e.x + 10, y: e.y + 10, by: (across ? 120 : -120) * steps, across });
       await sleep(400);
     },

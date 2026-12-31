@@ -190,12 +190,7 @@ fn answer(conn: TcpStream, body: &[u8], rules: &Rules, sent: &AtomicU64, answers
 }
 
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir()
-        .join("qldm-engine-tests")
-        .join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+    testkit::test_folder("engine", name)
 }
 
 fn url(s: &Server, path: &str) -> String {

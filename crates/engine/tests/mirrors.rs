@@ -14,10 +14,7 @@ use testkit::{Serve, Server, noise, send_file, send_status};
 const MB: usize = 1 << 20;
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("qldm-mirrors-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    testkit::test_folder("mirrors", name)
 }
 
 /// Serves one file with a limited speed for each connection.

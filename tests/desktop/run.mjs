@@ -906,12 +906,22 @@ async function run(group) {
         const sort = JSON.stringify(JSON.parse(readFileSync(prefsFile)).sort);
         const saved = (column) => JSON.parse(readFileSync(prefsFile)).columns.find((c) => c.column === column)?.width;
         for (const [name, column, by] of [["Size", "size", 90], ["Size", "size", -60], ["Name", "name", -80], ["Status", "status", 70]]) {
-          const before = await title(name);
+          // The last pixels of the drag before may still follow.
+          let before;
+          await until("the columns to rest", async () => {
+            const last = before;
+            await sleep(120);
+            before = await title(name);
+            return last?.x === before.x && last.width === before.width;
+          });
           const [x, y] = [before.x + before.width - 4, before.y + (before.height >> 1)];
           await help.ask("drag", { window: w.window, x, y, toX: x + by, toY: y });
+          let now;
           await until(`${name} to change by ${by}`, async () => {
-            const now = await title(name);
+            now = await title(name);
             return now.x === before.x && Math.abs(now.width - before.width - by) <= 3;
+          }).catch((e) => {
+            throw new Error(`${e.message}, ${[before.x, before.width]} became ${[now.x, now.width]}`);
           });
           const width = (await title(name)).width / scale;
           await until("the width to be kept", () => Math.abs(saved(column) - width) <= 2);
@@ -931,10 +941,12 @@ async function run(group) {
           const before = await left();
           await w.scroll(/^long\.iso, /, 3);
           same(await left(), before);
-          await w.scroll(/^long\.iso, /, 3, true);
+          // Title and rows leave the table when it scrolls, so the pointer stays where it was.
+          const row = await w.find(/^long\.iso, /);
+          await w.scroll(row, 30, true);
           await until("the columns to move", async () => (await left()) < before);
           await picture("table-across");
-          await w.scroll(size, -30, true);
+          await w.scroll(row, -60, true);
           await until("the columns to move back", async () => (await left()) === before);
         } finally {
           await w.size(1200, 760);
