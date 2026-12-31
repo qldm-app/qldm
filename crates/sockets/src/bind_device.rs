@@ -131,10 +131,8 @@ impl FromStr for BindDevice {
 #[cfg(test)]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-    use std::time::Duration;
 
     use super::*;
-    use crate::{BindOpts, ConnectOpts, tcp_connect};
 
     /// The address of this computer in its network, and an adapter that does not lead there.
     fn network() -> Option<(IpAddr, BindDevice)> {
@@ -160,8 +158,43 @@ mod tests {
         assert!(BindDevice::new_from_name("").is_err());
     }
 
+    /// The system chooses the adapter when a socket connects, and with it the address of the socket.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_leaves_through_another_adapter() {
+        use socket2::{Domain, Socket, Type};
+        let Some((own, device)) = network() else {
+            println!("skipped: needs a network and a second adapter");
+            return;
+        };
+        println!("{own}, other adapter: {}", device.name());
+        // An address of the documentation range, only reachable through the default route.
+        let far: SocketAddr = (Ipv4Addr::new(192, 0, 2, 1), 9).into();
+        for kind in [Type::STREAM, Type::DGRAM] {
+            let connect = |device: Option<&BindDevice>| {
+                let socket = Socket::new(Domain::IPV4, kind, None).unwrap();
+                socket.set_nonblocking(true).unwrap();
+                if let Some(device) = device {
+                    device.bind_sref(&socket, false).unwrap();
+                }
+                match socket.connect(&far.into()) {
+                    Err(e) if e.raw_os_error() != Some(libc::EINPROGRESS) => Err(e),
+                    _ => Ok(socket.local_addr().unwrap().as_socket().unwrap().ip()),
+                }
+            };
+            assert_eq!(connect(None).unwrap(), own, "the default route");
+            let bound = connect(Some(&device));
+            println!("{kind:?}: {bound:?}");
+            assert_ne!(bound.ok(), Some(own), "it uses the default route");
+        }
+    }
+
+    /// Windows reports an error, while other systems try to reach the address through the adapter.
+    #[cfg(windows)]
     #[tokio::test]
     async fn nothing_leaves_through_another_adapter() {
+        use crate::{BindOpts, ConnectOpts, tcp_connect};
+        use std::time::Duration;
         let Some((own, device)) = network() else {
             println!("skipped: needs a network and a second adapter");
             return;
