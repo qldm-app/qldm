@@ -162,6 +162,7 @@ jobs:
           sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Rust tests
+        shell: bash # with pipefail
         run: |
           cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
             text=$(sed -n '/^failures:$/,/^test result/p; /^error/p' "$RUNNER_TEMP/tests.log" | head -c 20000)
