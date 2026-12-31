@@ -148,11 +148,17 @@ async function run(group) {
     });
   };
   const give = async (text) => {
-    await fill(LINE, text);
-    return until("the suggestions", async () => {
-      const list = (await w.read()).filter((e) => e.role === "ListItem" && /^(Download|Find videos|Limit|No speed|Pause|Resume|New download|Already in)/.test(e.name));
-      return list.length && list.map((e) => e.name);
-    });
+    // A window that has just been closed can take the focus back to the list, which hides the suggestions.
+    for (let i = 0; ; i++) {
+      await fill(LINE, text);
+      const list = until("the suggestions", async () => {
+        const list = (await w.read()).filter((e) => e.role === "ListItem" && /^(Download|Find videos|Limit|No speed|Pause|Resume|New download|Already in)/.test(e.name));
+        return list.length && list.map((e) => e.name);
+      }, i < 2 ? 4000 : undefined);
+      const [found, why] = await list.then((l) => [l], (e) => [null, e]);
+      if (found) return found;
+      if (i === 2) throw why;
+    }
   };
   const take = async (text, act) => {
     for (let i = 0; ; i++) {
@@ -448,6 +454,7 @@ async function run(group) {
         await w.type("b");
         await w.key("Enter");
         await until("the file", () => job("locked.bin").state === "done");
+        await w.gone(/^Sign in to 127/, "Window");
         check(has("locked.bin"), "the file is wrong");
       },
       async "a link that has expired gets a new one, and nothing is fetched twice"() {
