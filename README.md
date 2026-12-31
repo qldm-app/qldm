@@ -38,8 +38,8 @@
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=Lw4Tb-3bbD4"><img src="docs/images/film.webp" alt="Play the video about QLDM, 1 minute 29 seconds" width="640"></a><br>
-  <sub>Watch the video on <a href="https://www.youtube.com/watch?v=Lw4Tb-3bbD4">YouTube</a> or on the <a href="https://qldm-app.github.io/#film">website</a> (1:29, with sound and English captions)</sub>
+  <a href="https://qldm-app.github.io/#film"><img src="docs/images/film.webp" alt="Play the video about QLDM, 2 minutes 6 seconds" width="640"></a><br>
+  <sub>Watch the video on the <a href="https://qldm-app.github.io/#film">website</a> (2:06, with sound and English captions)</sub>
 </p>
 
 > [!WARNING]

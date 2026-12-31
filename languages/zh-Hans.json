@@ -817,6 +817,8 @@
  "Sources": "来源",
  "File types": "文件类型",
  "What you downloaded. The numbers stay on this computer.": "您的下载情况。这些数据仅保存在此计算机上。",
+ "Speed (down)": "速度（下载）",
+ "Speed (up)": "速度（上传）",
  "Type": "类型",
  "Playlist": "播放列表",
  "Active": "活动",

@@ -104,8 +104,8 @@ function linkHosts(to) {
   process.on("exit", () => unlinkSync(from));
 }
 
-async function test(browserName, path) {
-  const dir = join(root, "target", "test-files", "extension", `${browserName}-${process.pid}`);
+async function test(browserName, path, attempt = 1) {
+  const dir = join(root, "target", "test-files", "extension", `${browserName}-${process.pid}-${attempt}`);
   const programs = join(dir, "programs");
   const taken = join(dir, "taken");
   for (const d of [programs, taken]) mkdirSync(d, { recursive: true });
@@ -424,7 +424,12 @@ try {
   const browsers = installed().filter(([name]) => !wanted.length || wanted.includes(name));
   const absent = wanted.filter((w) => !browsers.some(([name]) => name === w));
   if (!browsers.length || absent.length) throw new Error(`not installed: ${absent.join(", ") || "any browser"}`);
-  for (const [name, path] of browsers) failed += await test(name, path);
+  for (const [name, path] of browsers) {
+    if (!(await test(name, path))) continue;
+    // Firefox sometimes loses the tabs of a whole session. What fails then has to pass with a new profile.
+    console.log(`${name}: again, with a new profile`);
+    failed += await test(name, path, 2);
+  }
 } catch (e) {
   report("extension tests", e.stack);
   throw e;

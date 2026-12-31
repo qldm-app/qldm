@@ -846,6 +846,8 @@
  "Sources": "स्रोत",
  "File types": "फ़ाइल प्रकार",
  "What you downloaded. The numbers stay on this computer.": "आपने क्या डाउनलोड किया। ये आँकड़े इसी कंप्यूटर पर रहते हैं।",
+ "Speed (down)": "गति (डाउनलोड)",
+ "Speed (up)": "गति (अपलोड)",
  "Type": "प्रकार",
  "Playlist": "प्लेलिस्ट",
  "Active": "सक्रिय",

@@ -117,9 +117,9 @@ export function talk(send) {
     heard(text) {
       const m = JSON.parse(text);
       if (m.id === undefined || m.id === null) return events.forEach((e) => e(m));
-      const { done, failed } = waiting.get(m.id) ?? {};
+      const { done, failed, method } = waiting.get(m.id) ?? {};
       waiting.delete(m.id);
-      if (m.error) failed?.(new Error(typeof m.error === "string" ? `${m.error}: ${m.message}` : m.error.message));
+      if (m.error) failed?.(new Error(`${method}: ${typeof m.error === "string" ? `${m.error}: ${m.message}` : m.error.message}`));
       else done?.(m.result);
     },
     lost(why = "") {
@@ -132,7 +132,7 @@ export function talk(send) {
       const id = ++last;
       send(JSON.stringify({ id, method, params, ...more }));
       return new Promise((done, failed) => {
-        waiting.set(id, { done, failed });
+        waiting.set(id, { done, failed, method });
         setTimeout(() => waiting.delete(id) && failed(new Error(`no answer to ${method}`)), 90_000).unref();
       });
     },

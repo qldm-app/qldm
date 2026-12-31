@@ -32,6 +32,7 @@ pub enum Column {
     Size,
     Progress,
     Speed,
+    Upload,
     Left,
     Status,
     Connections,
@@ -46,11 +47,12 @@ pub enum Column {
 }
 
 impl Column {
-    pub const ALL: [Column; 15] = [
+    pub const ALL: [Column; 16] = [
         Column::Name,
         Column::Size,
         Column::Progress,
         Column::Speed,
+        Column::Upload,
         Column::Left,
         Column::Status,
         Column::Connections,
@@ -64,11 +66,12 @@ impl Column {
         Column::List,
     ];
 
-    const USUAL: [Column; 8] = [
+    const USUAL: [Column; 9] = [
         Column::Name,
         Column::Size,
         Column::Progress,
         Column::Speed,
+        Column::Upload,
         Column::Left,
         Column::Status,
         Column::Server,
@@ -81,7 +84,8 @@ impl Column {
             Column::Name => "name",
             Column::Size => "size",
             Column::Progress => "progress",
-            Column::Speed => "speed",
+            Column::Speed => "download",
+            Column::Upload => "upload",
             Column::Left => "left",
             Column::Status => "status",
             Column::Connections => "connections",
@@ -105,7 +109,8 @@ impl Column {
             Column::Name => t!("Name"),
             Column::Size => t!("Size"),
             Column::Progress => t!("Progress"),
-            Column::Speed => t!("Speed"),
+            Column::Speed => t!("Speed (down)"),
+            Column::Upload => t!("Speed (up)"),
             Column::Left => t!("Time left"),
             Column::Status => t!("Status"),
             Column::Connections => t!("Connections"),
@@ -123,19 +128,24 @@ impl Column {
     fn usual_width(self) -> f32 {
         match self {
             Column::Name => NAME_WIDTH,
-            Column::Size | Column::Speed => 92.,
-            Column::Progress => 160.,
-            Column::Left => 96.,
+            Column::Size | Column::Left => 84.,
+            Column::Speed => 102.,
+            Column::Upload => 88.,
+            Column::Progress => 132.,
             Column::Connections => 104.,
             Column::Kind => 110.,
-            Column::Status | Column::Added | Column::Finished | Column::Queue => 130.,
-            Column::Server | Column::Source | Column::List => 170.,
+            Column::Status => 130.,
+            Column::Added | Column::Finished | Column::Queue => 120.,
+            Column::Server | Column::Source | Column::List => 156.,
             Column::Folder => 200.,
         }
     }
 
     fn is_number(self) -> bool {
-        matches!(self, Column::Size | Column::Speed | Column::Left | Column::Connections)
+        matches!(
+            self,
+            Column::Size | Column::Speed | Column::Upload | Column::Left | Column::Connections
+        )
     }
 }
 
@@ -196,6 +206,11 @@ const HEAD: f32 = 32.;
 /// Space for the horizontal scroll bar.
 const BAR: f32 = 16.;
 
+/// The upload speed of a torrent
+fn giving(d: &Download) -> u64 {
+    d.torrent.as_ref().map_or(0, |t| t.giving)
+}
+
 /// What a column shows for a download, in a form that can be compared.
 fn compare(column: Column, a: &Download, b: &Download, state: &State) -> Ordering {
     let speed = |d: &Download| if d.state == Doing::Running { d.speed } else { 0 };
@@ -208,6 +223,7 @@ fn compare(column: Column, a: &Download, b: &Download, state: &State) -> Orderin
             part(a).total_cmp(&part(b))
         }
         Column::Speed => speed(a).cmp(&speed(b)),
+        Column::Upload => giving(a).cmp(&giving(b)),
         Column::Left => {
             let left = |d: &Download| text::left(d).unwrap_or(f64::INFINITY);
             left(a).total_cmp(&left(b))
@@ -669,7 +685,8 @@ impl Table {
                 Column::Progress => text::percent(d).unwrap_or_default(),
                 Column::Speed if running && d.speed > 0 => text::speed(d.speed),
                 Column::Left if running => text::left(d).map(text::duration).unwrap_or_default(),
-                Column::Speed | Column::Left => String::new(),
+                Column::Upload if giving(d) > 0 => text::speed(giving(d)),
+                Column::Speed | Column::Upload | Column::Left => String::new(),
                 Column::Status => words.clone(),
                 Column::Connections if d.connections > 0 => d.connections.to_string(),
                 Column::Connections => String::new(),
@@ -721,7 +738,7 @@ impl Table {
                             .children(country.map(|c| flag(c, 18., window)))
                             .child(one_line(value).text_color(l.dim))
                     }
-                    Column::Speed => cell.child(one_line(value)),
+                    Column::Speed | Column::Upload => cell.child(one_line(value)),
                     _ => cell.child(one_line(value).text_color(l.dim)),
                 }
                 .into_any_element()
@@ -1035,6 +1052,14 @@ mod tests {
         assert!(!done.is_empty() && of(&done).iter().all(|d| d.state == Doing::Done));
         let found = arranged(&state, Part::All, Some(Kind::Video), "harbour", None);
         assert!(!found.is_empty() && of(&found).iter().all(|d| text::name(d).contains("Harbour")));
+    }
+
+    #[test]
+    fn torrents_show_what_they_upload() {
+        let mut state = State::default();
+        state.take(Demo::new().changes(true));
+        let order = arranged(&state, Part::All, None, "", Some((Column::Upload, true)));
+        assert!(giving(&state.downloads[&order[0]]) > 0 && giving(&state.downloads[&order[1]]) == 0);
     }
 
     #[test]

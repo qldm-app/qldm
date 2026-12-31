@@ -977,7 +977,7 @@ async function run(group) {
         await picture("table-widths");
         const size = await title("Size");
         await help.ask("click", { window: w.window, x: size.x + size.width - 4, y: size.y + (size.height >> 1), held: 0, times: 2 });
-        await until("the usual width", () => saved("size") === 92);
+        await until("the usual width", () => saved("size") === 84);
         same(JSON.stringify(JSON.parse(readFileSync(prefsFile)).sort), sort);
       },
       async "the wheel moves the rows or the columns, never both"() {

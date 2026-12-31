@@ -846,6 +846,8 @@
  "Sources": "Sources",
  "File types": "Types de fichiers",
  "What you downloaded. The numbers stay on this computer.": "Ce que vous avez téléchargé. Les chiffres restent sur cet ordinateur.",
+ "Speed (down)": "Débit (réc.)",
+ "Speed (up)": "Débit (envoi)",
  "Type": "Type",
  "Playlist": "Playlist",
  "Active": "Actif",

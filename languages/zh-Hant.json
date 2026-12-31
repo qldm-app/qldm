@@ -817,6 +817,8 @@
  "Sources": "來源",
  "File types": "檔案類型",
  "What you downloaded. The numbers stay on this computer.": "您下載的內容。這些數據只保留在此電腦上。",
+ "Speed (down)": "速度（下載）",
+ "Speed (up)": "速度（上傳）",
  "Type": "類型",
  "Playlist": "播放清單",
  "Active": "進行中",

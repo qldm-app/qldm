@@ -817,6 +817,8 @@
  "Sources": "ダウンロード元",
  "File types": "ファイルの種類",
  "What you downloaded. The numbers stay on this computer.": "ダウンロードした内容です。数値はこのコンピューターにのみ保存されます。",
+ "Speed (down)": "速度 (下り)",
+ "Speed (up)": "速度 (上り)",
  "Type": "種類",
  "Playlist": "再生リスト",
  "Active": "実行中",
