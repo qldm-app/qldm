@@ -28,10 +28,14 @@ fn body(i: usize) -> Vec<u8> {
 #[test]
 fn ten_downloads_survive_being_killed_again_and_again() {
     let (rate, era) = (Arc::new(AtomicUsize::new(MB / 5)), Arc::new(AtomicUsize::new(0)));
-    let (r, e) = (rate.clone(), era.clone());
+    let held = Arc::new(AtomicBool::new(false));
+    let (r, e, h) = (rate.clone(), era.clone(), held.clone());
     let bodies: Vec<Vec<u8>> = (0..TEN.len()).map(body).collect();
     let served = bodies.clone();
     let s = Server::start(move |asked, out| {
+        while h.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let era = e.load(SeqCst);
         let mut path = asked.path.clone();
         if let Some(rest) = path.strip_prefix("/cdn/") {
@@ -93,8 +97,11 @@ fn ten_downloads_survive_being_killed_again_and_again() {
         std::thread::sleep(Duration::from_millis(run));
         d.kill();
         era.fetch_add(1, SeqCst);
+        // Without new data, the list shows what was saved.
+        held.store(true, SeqCst);
         d = start(&data, None);
         let all = d.list();
+        held.store(false, SeqCst);
         assert_eq!(all.len(), 11, "an entry was lost or doubled");
         for (i, id) in ids.iter().enumerate() {
             let x = all.iter().find(|x| x.id == *id).unwrap();
