@@ -1796,7 +1796,15 @@ const inTurn = async () => {
 };
 await Promise.all(Array.from({ length: Math.max(2, availableParallelism() >> 1) }, inTurn));
 for (const g of alone.filter((g) => groups.includes(g))) results.push(await one(g));
+// A window of another group that comes to the front closes menus and ends input. What fails then has to pass alone.
+const failed = [];
+for (const [g] of results.filter(([, code]) => code)) {
+  if (!alone.includes(g) && groups.length > 1) {
+    console.log(`${g}: again, without other windows`);
+    if (!(await one(g))[1]) continue;
+  }
+  failed.push(g);
+}
 putBack();
-const failed = results.filter(([, code]) => code).map(([g]) => g);
 console.log(failed.length ? `failed: ${failed.join(", ")}` : `all passed (${basename(PICTURES)} in target has the pictures)`);
 process.exit(failed.length ? 1 : 0);

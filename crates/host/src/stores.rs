@@ -27,6 +27,12 @@ pub const STORES: Stores = Stores {
     firefox: None,
 };
 
+/// IDs of extensions that wait for the approval of a store. They may use the host, but are not offered yet.
+pub const IN_REVIEW: &[&str] = &[
+    // Chrome Web Store
+    "ghlifgbdhkmfchhljihgakigiafiemih",
+];
+
 const CHROME_UPDATES: &str = "https://clients2.google.com/service/update2/crx";
 const EDGE_UPDATES: &str = "https://edge.microsoft.com/extensionwebstorebase/v1/crx";
 
@@ -46,8 +52,10 @@ impl Stores {
         }
     }
 
+    /// IDs in the stores for Chromium-based browsers, also before the extension is published.
     pub fn chromium_ids(&self) -> impl Iterator<Item = &'static str> + use<> {
-        [self.chrome, self.edge].into_iter().flatten()
+        let published = [self.chrome, self.edge].into_iter().flatten();
+        published.chain(IN_REVIEW.iter().copied())
     }
 
     /// Registry key, ID and update address of each offer. Brave and other browsers based on Chromium read the key of
@@ -154,6 +162,15 @@ mod tests {
         let one = Stores { edge: None, ..BOTH };
         assert!(one.page("Edge").unwrap().contains("chromewebstore"));
         assert_eq!(Stores::default().page("Chrome"), None);
+    }
+
+    #[test]
+    fn an_extension_in_review_may_connect_but_is_not_offered() {
+        for id in IN_REVIEW {
+            assert!(id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)), "{id}");
+            assert!(crate::chromium_ids().any(|ours| ours == *id));
+            assert!(STORES.offers().iter().all(|(_, offered, _)| offered != id));
+        }
     }
 
     #[test]

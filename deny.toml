@@ -18,6 +18,8 @@ exceptions = [
     { crate = "option-ext", allow = ["MPL-2.0"] },
     # File-level copyleft. An optional dependency that is not part of the programs.
     { crate = "dwrote", allow = ["MPL-2.0"] },
+    # File-level copyleft. Used only while building for macOS, not part of the programs.
+    { crate = "cbindgen", allow = ["MPL-2.0"] },
     # Permissive. Used only to build GTK, which is not part of the programs.
     { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
