@@ -267,24 +267,76 @@ disconnected separately.
 
 ## Comparison with Internet Download Manager
 
+### Speed
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-speed-dark.svg">
+  <img src="docs/images/compare-speed-light.svg" alt="Download speed of QLDM and IDM. Limited per connection: 31.5 and 14.8 MB/s. Distant server: 49.9 and 22.5 MB/s. Unstable connection: 41.3 and 21.5 MB/s. No limit: 568 and 312 MB/s." width="100%">
+</picture>
+
+Very small files finish in under a quarter of a second in both programs; IDM is slightly quicker there (256 KB:
+0.07 s, QLDM 0.23 s). Results depend on the server and the connection.
+
+### Memory and processor
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-load-dark.svg">
+  <img src="docs/images/compare-load-light.svg" alt="Memory in the tray, idle: QLDM 8 MB, IDM 26 MB. Memory while downloading, highest value, in the tray: QLDM 20 MB, IDM 34 MB. Processor time, 100 MB from a distant server: QLDM 0.16 s, IDM 0.86 s." width="100%">
+</picture>
+
+<details>
+<summary>How this was measured</summary>
+
+Measured on December 31, 2026, with a pre-release build of QLDM 0.7.0 and IDM 6.43 build 21 on Windows 11 (Intel Core
+Ultra 7 155H), with a test server on the same computer. Default settings: up to 16 connections in QLDM, 8 in IDM. Each
+value is the median of 7 downloads, and every file was checked by its SHA-256 checksum. The time runs from the first
+request to the finished file. Both programs ran in the tray.
+
+</details>
+
+### Features
+
 | | QLDM | IDM |
 |---|---|---|
-| Price | Free | 30-day trial, then a license |
-| Source code | Open, MIT License | Closed |
-| Systems | Windows, Linux | Windows |
-| Torrents and magnet links | Yes | No |
-| Torrents only with a VPN | Yes | No |
-| Several connections per file | Yes | Yes |
-| Resumes after a restart | Yes | Yes |
-| Browser integration | Yes | Yes |
-| Queues and scheduler | Yes | Yes |
-| Download of several files of a page | Yes | Yes |
-| Control from a phone | Yes | No |
-| RSS and Atom feeds | Yes | No |
+| Free, no registration | ✅ | ❌ 30-day trial, then a license |
+| Open source | ✅ MIT License | ❌ |
+| Windows | ✅ | ✅ |
+| Linux | ✅ | ❌ |
+| macOS | 🕓 Planned | ❌ |
+| Android | 🕓 Planned | ❌ |
+| Several connections per file | ✅ | ✅ |
+| Resumes after a restart or crash | ✅ | ✅ |
+| New address for an expired link | ✅ | ✅ |
+| Queues and scheduler | ✅ | ✅ |
+| Speed limits and categories | ✅ | ✅ |
+| Browser integration and video button | ✅ | ✅ |
+| Links and images of a page | ✅ | ✅ |
+| Proxy, FTP and command line | ✅ | ✅ |
+| Dark theme | ✅ | ✅ |
+| Import of `.ef2` lists | ✅ | ✅ |
+| Torrents and magnet links | ✅ | ❌ |
+| Torrents only with a VPN | ✅ | ❌ |
+| Several mirrors for one file | ✅ | ❌ |
+| Playlists and seasons | ✅ | ❌ |
+| Part of a video, chapters as files | ✅ | ❌ |
+| Podcast, video and torrent feeds | ✅ | ❌ |
+| Control from a phone | ✅ | ❌ |
+| Statistics | ✅ | ❌ |
+| Country of the server | ✅ | ❌ |
+| Portable version | ✅ | ❌ |
+| Speed limit by time of the week | ✅ | ❌ |
+| Undo for a cancelled download | ✅ | ❌ |
+| Glass effect with adjustable transparency | ✅ | ❌ |
+| Commands in the search field | ✅ | ❌ |
+| Extension in the browser stores | 🕓 Planned | ✅ |
+| Download of whole websites | 🕓 Planned | ✅ |
+| Virus scan after the download | 🕓 Planned | ✅ |
+| Download quotas | 🕓 Planned | ✅ |
 | Languages | 14, more planned | More than 30 |
 
-As of December 2026, according to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
-[FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM. Internet Download Manager is a product of Tonec.
+According to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
+[FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM, December 2026. ❌ means that the documentation of IDM does
+not mention the feature. Internet Download Manager is a product of Tonec.
 
 ## Installation
 
@@ -366,8 +418,12 @@ The programs are written to `target/release` and the packages to `target/package
 
 - [ ] Code signing
 - [ ] Browser extension in the extension stores
-
-Under consideration: macOS support.
+- [ ] macOS version
+- [ ] Android app
+- [ ] Download of whole websites
+- [ ] Virus scan after the download
+- [ ] Download quotas
+- [ ] More languages
 
 ## License
 
