@@ -2221,7 +2221,7 @@ impl Queue {
         });
     }
 
-    pub fn look_up(&self, mut page: Page) -> Answer<ipc::video::Found> {
+    pub fn look_up(self: &Arc<Self>, mut page: Page) -> Answer<ipc::video::Found> {
         let host = check_page(&page)?;
         if !page.entries.is_empty() {
             for url in &page.entries {
@@ -2240,12 +2240,20 @@ impl Queue {
                 return Err(Problem::new(Code::Failed, NOT_THERE));
             }
             let looker = self.looker.clone();
-            std::thread::spawn(move || drop(looker.find(page, &|| false)));
+            std::thread::spawn(move || {
+                if looker.find(page.clone(), &|| false).is_ok() {
+                    looker.check(page, &|| false);
+                }
+            });
             self.log
                 .write(format!("video formats provided by the player on {host}"));
             return Ok(choose::found(&video));
         }
-        let found = self.looker.find(page, &|| self.lock().stopping);
+        let found = self.looker.find(page.clone(), &|| self.lock().stopping);
+        if found.is_ok() {
+            let queue = self.clone();
+            std::thread::spawn(move || queue.looker.check(page, &|| queue.lock().stopping));
+        }
         let result = if found.is_ok() {
             "found something"
         } else {

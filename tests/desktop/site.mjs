@@ -18,7 +18,7 @@ export function content(name, size) {
   return known.get(key);
 }
 const FILMS = { picture: "h264.mp4", sound: "aac.mp4" };
-function film(kind, name, size) {
+export function film(kind, name, size) {
   const real = readFileSync(new URL(`../../crates/mux/tests/files/${FILMS[kind]}`, import.meta.url));
   const head = Buffer.from("....free");
   head.writeUInt32BE(size - real.length);

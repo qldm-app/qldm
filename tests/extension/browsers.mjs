@@ -179,7 +179,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     rest = parts.pop();
     parts.forEach(heard);
   });
-  const { id } = await ask("Extensions.loadUnpacked", { path: extension });
+  const { id } = extension ? await ask("Extensions.loadUnpacked", { path: extension }) : {};
 
   const targets = async () => (await ask("Target.getTargets")).targetInfos;
   const evaluate = async (targetId, code) => {
@@ -244,7 +244,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     }
   };
   const popup = `chrome-extension://${id}/popup.html`;
-  if (!/(msedge(\.exe)?|Microsoft Edge)$/.test(path)) {
+  if (extension && !/(msedge(\.exe)?|Microsoft Edge)$/.test(path)) {
     const page = await open("chrome://extensions/");
     await page.run("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
     await page.close();

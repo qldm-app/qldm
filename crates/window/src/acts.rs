@@ -1,10 +1,11 @@
 //! Actions for downloads, used by menus, buttons and shortcuts.
 
-use gpui::{App, ClipboardItem, Context, EventEmitter, Pixels, Point, Window};
+use gpui::{App, ClipboardItem, Context, Entity, EventEmitter, Pixels, Point, Window};
 use qldm_ipc::torrent::Sharing;
 use qldm_ipc::{Download, Place, Reply, Request, State as Doing, Which};
 use qldm_language::t;
 
+use crate::kit::Button;
 use crate::state::State;
 use crate::store::Store;
 use crate::text;
@@ -148,6 +149,23 @@ pub fn offered(state: &State, ids: &[i64]) -> Vec<Vec<Act>> {
 
 pub fn sharing(d: &Download) -> Option<Sharing> {
     d.torrent.as_ref().and_then(|t| t.sharing)
+}
+
+/// The icon and name of the button that shows or hides the downloads of a playlist
+pub fn unfolding(is_open: bool) -> (&'static str, &'static str) {
+    match is_open {
+        true => ("up", t!("Hide videos")),
+        false => ("down", t!("Show videos")),
+    }
+}
+
+/// Shows or hides the downloads of the playlist with this address.
+pub fn unfold(store: &Entity<Store>, url: &str, first: i64, is_open: bool) -> Button {
+    let (arrow, label) = unfolding(is_open);
+    let (store, url) = (store.clone(), url.to_owned());
+    Button::icon_only(("unfold", first as usize), arrow, label)
+        .height(28.)
+        .on_click(move |_, _, cx| store.update(cx, |s, cx| s.unfold(&url, cx)))
 }
 
 pub fn can_pause(d: &Download) -> bool {

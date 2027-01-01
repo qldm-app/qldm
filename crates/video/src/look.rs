@@ -25,6 +25,8 @@ pub struct Video {
     pub subtitles: Vec<Track>,
     pub entries: Vec<Entry>,
     pub partial: bool,
+    /// Whether the server accepts the addresses is not known yet.
+    pub unchecked: bool,
     pub season: Option<u32>,
     pub episode: Option<u32>,
     pub artist: Option<String>,
@@ -284,7 +286,7 @@ impl Looker {
 
     pub fn find(&self, page: Page, stopped: &dyn Fn() -> bool) -> Result<Arc<Video>, Unfound> {
         let page = self.completed(page);
-        let video = self.look(&page, RECENT, &[], stopped)?;
+        let video = self.look_for(&page, RECENT, &[], false, stopped)?;
         if page.cookie.is_some() {
             let origin = |u: &str| Url::parse(u).map(|u| u.origin()).ok();
             let here = origin(&page.url);
@@ -301,11 +303,42 @@ impl Looker {
         Ok(video)
     }
 
+    /// Checks whether the server accepts the addresses of a video that `find` returned, and replaces them if not.
+    /// The user can choose a quality in the meantime.
+    pub fn check(&self, page: Page, stopped: &dyn Fn() -> bool) {
+        let page = self.completed(page);
+        let key = (page.url.clone(), page.list);
+        let known = self.known.lock().unwrap();
+        let video = known
+            .iter()
+            .find(|(k, _, v)| *k == key && v.unchecked)
+            .map(|(.., v)| v.clone());
+        drop(known);
+        if let Some(video) = video
+            && refused(&video, stopped)
+            && !stopped()
+        {
+            self.known.lock().unwrap().retain(|(.., v)| !Arc::ptr_eq(v, &video));
+            let _ = self.look(&page, Duration::ZERO, &[], stopped);
+        }
+    }
+
     pub fn look(
         &self,
         page: &Page,
         age: Duration,
         wanted: &[String],
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Arc<Video>, Unfound> {
+        self.look_for(page, age, wanted, true, stopped)
+    }
+
+    fn look_for(
+        &self,
+        page: &Page,
+        age: Duration,
+        wanted: &[String],
+        check: bool,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Arc<Video>, Unfound> {
         let key = (page.url.clone(), page.list);
@@ -326,7 +359,7 @@ impl Looker {
             return Ok(video);
         }
         let quick = !age.is_zero();
-        let video = Arc::new(self.look_with(page, wanted, quick, stopped)?);
+        let video = Arc::new(self.look_with(page, wanted, quick, check, stopped)?);
         let mut known = self.known.lock().unwrap();
         known.retain(|(k, ..)| *k != key);
         known.push((key, Instant::now(), video.clone()));
@@ -352,6 +385,7 @@ impl Looker {
         asked: &Page,
         wanted: &[String],
         quick: bool,
+        check: bool,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Video, Unfound> {
         let are_there = self.programs.are_there();
@@ -378,8 +412,15 @@ impl Looker {
         let has_quick = is_careful && !asked.list && !asked.url.contains(ITEM);
         if has_quick && quick {
             match ask(&self.programs, page, true, stopped) {
-                Ok(video) if video.formats.is_empty() || !video.has(wanted) || refused(&video, stopped) => {}
-                Ok(video) => return Ok(Video { partial: true, ..video }),
+                Ok(video) if video.formats.is_empty() || !video.has(wanted) => {}
+                Ok(video) if check && refused(&video, stopped) => {}
+                Ok(video) => {
+                    return Ok(Video {
+                        partial: true,
+                        unchecked: !check,
+                        ..video
+                    });
+                }
                 Err(e) if stopped() => return Err(e),
                 Err(e) if e.why == TOO_MANY && asked.cookie.is_some() => page = asked,
                 Err(_) => {}
@@ -555,6 +596,7 @@ fn refused(video: &Video, stopped: &dyn Fn() -> bool) -> bool {
 struct How {
     /// Only lists the entries of a playlist.
     flat: bool,
+    /// Without the scripts of YouTube, which take most of the time
     quick: bool,
     items: String,
     some_may_fail: bool,
@@ -611,7 +653,10 @@ fn output(
         command.arg("--ignore-errors");
     }
     if how.quick {
-        command.args(["--extractor-args", "youtube:player_skip=js"]);
+        // Other clients give no addresses without scripts.
+        command.args(["--extractor-args", "youtube:player_skip=js;player_client=visionos"]);
+    } else if let Some(folder) = programs.plugins() {
+        command.arg("--plugin-dirs").arg(folder);
     }
     command
         .arg("--cache-dir")
@@ -635,7 +680,11 @@ fn output(
         option("--user-agent", &page.user_agent);
         option("--add-headers", &Some(format!("Cookie:{cookie}")));
     }
-    let output = match run(&mut command, options.as_bytes(), PATIENCE, LONGEST, stopped) {
+    let output = run(&mut command, options.as_bytes(), PATIENCE, LONGEST, stopped);
+    if !how.quick {
+        programs.remove_old_scripts();
+    }
+    let output = match output {
         Ok(o) => o,
         Err(Broken::Stopped) => return Err(no("stopped", true)),
         Err(Broken::TooLong) => return Err(no("the site did not respond in time", true)),

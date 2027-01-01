@@ -23,3 +23,23 @@ fn the_real_programs() {
         "{video:?}"
     );
 }
+
+#[test]
+#[ignore = "needs the network and the real programs"]
+fn the_prepared_player_script_is_kept() {
+    let data = folder("video-real", "scripts");
+    let looker = Looker::new(Programs::new(&programs::folder(), &data));
+    let page = qldm_ipc::video::Page {
+        url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ".into(),
+        ..Default::default()
+    };
+    let times = [(); 2].map(|_| {
+        let began = std::time::Instant::now();
+        let video = looker.look(&page, Duration::ZERO, &[], &|| false).unwrap();
+        assert!(!video.partial && !video.formats.is_empty());
+        began.elapsed()
+    });
+    let kept = std::fs::read_dir(looker.programs.cache.join("challenge-solver")).unwrap();
+    assert_eq!(kept.count(), 1);
+    println!("first {:?}, then {:?}", times[0], times[1]);
+}

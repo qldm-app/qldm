@@ -12,20 +12,40 @@ use gpui::{
 use gpui_component::scroll::ScrollableElement;
 use qldm_ipc::Download;
 
+use crate::acts::unfold;
 use crate::kit::{self, Button, Says, chip, icon, one_line};
 use crate::look::{SIDE, TITLE, Type, look};
 use crate::side::Side as _;
 use crate::stack::Stack;
-use crate::state::Order;
+use crate::state::{Line, Order, Pack};
 use crate::store::{Page, Store};
 use crate::text::{self, Kind};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Row {
     Day(String),
-    Tiles(Vec<i64>),
+    Tiles(Vec<Tile>),
     Line(i64),
+    Inside(i64),
+    Pack(Pack),
+    Season(String, u32),
     Space,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Tile {
+    File(i64),
+    Pack(Pack),
+}
+
+impl Tile {
+    /// The download with the picture
+    fn id(&self) -> i64 {
+        match self {
+            Tile::File(id) => *id,
+            Tile::Pack(pack) => pack.first,
+        }
+    }
 }
 
 pub struct Library {
@@ -33,7 +53,10 @@ pub struct Library {
     pub focus: FocusHandle,
     scroll: ScrollHandle,
     rows: Stack<Row>,
+    /// The downloads that are visible when scrolling
     order: Vec<i64>,
+    /// Also those of closed playlists
+    all: Vec<i64>,
     kind: Option<Kind>,
     sorted: Order,
     dense: bool,
@@ -70,6 +93,7 @@ impl Library {
             scroll: ScrollHandle::new(),
             rows: Stack::default(),
             order: Vec::new(),
+            all: Vec::new(),
             kind: None,
             sorted: Order::Newest,
             dense: false,
@@ -82,28 +106,60 @@ impl Library {
     }
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
-        let days = self
-            .store
-            .read(cx)
-            .state
-            .library(self.kind, "", self.sorted, text::now());
+        let store = self.store.read(cx);
+        let days = store.state.library(self.kind, "", self.sorted, text::now());
+        let compact = store.prefs.compact;
+        let (high, line) = if compact { (40., 32.) } else { (48., 40.) };
+        let ids: Vec<i64> = days.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
+        let lines = store.state.gathered(&ids, false, |url| store.open.contains(url));
+        self.order = lines.iter().filter_map(Line::id).collect();
+        self.all = Line::all(&lines);
+        // A playlist is shown on the day of its last download.
+        let day_of: HashMap<i64, &String> = days
+            .iter()
+            .flat_map(|(day, ids)| ids.iter().map(move |id| (*id, day)))
+            .collect();
         let mut rows = Vec::new();
-        let compact = self.store.read(cx).prefs.compact;
-        self.order = days.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
-        for (day, ids) in days {
-            if !day.is_empty() {
-                rows.push((Row::Day(day), if compact { 40. } else { 48. }));
+        let mut tiles: Vec<Tile> = Vec::new();
+        let columns = self.columns;
+        let flush = |rows: &mut Vec<(Row, f32)>, tiles: &mut Vec<Tile>| {
+            rows.extend(tiles.chunks(columns).map(|c| (Row::Tiles(c.to_vec()), PICTURE + 72.)));
+            tiles.clear();
+        };
+        let (mut last, mut is_inside) = ("", false);
+        for one in lines {
+            let first = match &one {
+                Line::One(id) => Some(*id),
+                Line::Group(pack) => Some(pack.first),
+                _ => None,
+            };
+            if let Some(day) = first.and_then(|id| day_of.get(&id)) {
+                if is_inside || *day != last {
+                    flush(&mut rows, &mut tiles);
+                }
+                is_inside = false;
+                if *day != last {
+                    rows.push((Row::Day((*day).clone()), high));
+                    last = day;
+                }
             }
-            if self.dense {
-                let line = if compact { 32. } else { 40. };
-                rows.extend(ids.iter().map(|id| (Row::Line(*id), line)));
-            } else {
-                rows.extend(
-                    ids.chunks(self.columns)
-                        .map(|c| (Row::Tiles(c.to_vec()), PICTURE + 72.)),
-                );
+            match one {
+                Line::One(id) if self.dense => rows.push((Row::Line(id), line)),
+                Line::Member(id) if self.dense => rows.push((Row::Inside(id), line)),
+                Line::One(id) | Line::Member(id) => tiles.push(Tile::File(id)),
+                Line::Group(pack) if !self.dense && !pack.is_open => tiles.push(Tile::Pack(pack)),
+                Line::Group(pack) => {
+                    flush(&mut rows, &mut tiles);
+                    is_inside = pack.is_open;
+                    rows.push((Row::Pack(pack), if self.dense { line } else { high }));
+                }
+                Line::Season(url, season) => {
+                    flush(&mut rows, &mut tiles);
+                    rows.push((Row::Season(url, season), line));
+                }
             }
         }
+        flush(&mut rows, &mut tiles);
         rows.push((Row::Space, 24.));
         self.rows.set(rows, false);
     }
@@ -177,14 +233,18 @@ impl Library {
         let Some(id) = self.store.update(cx, |s, cx| s.step(by, extend, &self.order, cx)) else {
             return;
         };
-        let line = self.rows.place(&Row::Line(id));
+        let line = self
+            .rows
+            .place(&Row::Line(id))
+            .or_else(|| self.rows.place(&Row::Inside(id)));
         if let Some(place) = line.or_else(|| self.tiles_with(id)) {
             kit::reveal(&self.scroll, place);
         }
     }
 
     fn tiles_with(&self, id: i64) -> Option<(f32, f32)> {
-        self.rows.find(|r| matches!(r, Row::Tiles(ids) if ids.contains(&id)))
+        self.rows
+            .find(|r| matches!(r, Row::Tiles(tiles) if tiles.contains(&Tile::File(id))))
     }
 
     fn file(&self, d: &Download, said: String, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -260,6 +320,148 @@ impl Library {
             )
             .child(one_line(text::shown(&name)).strong().mt(px(9.)))
             .child(div().truncate().text_color(l.dim).child(text::shown(&below)))
+            .into_any_element()
+    }
+
+    /// A playlist, as a tile or as a line
+    fn pack(&self, pack: &Pack, said: String, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let chosen = pack.ids.iter().all(|id| self.store.read(cx).chosen.contains(id));
+        let (menu, ids) = (self.store.clone(), pack.ids.clone());
+        let pack = pack.clone();
+        div()
+            .id(("playlist", pack.first as usize))
+            .group("file")
+            .role(Role::ListItem)
+            .aria_label(said)
+            .aria_selected(chosen)
+            .aria_expanded(pack.is_open)
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                w.focus(&this.focus, cx);
+                this.store.update(cx, |s, cx| s.click_list(&pack.url, &pack.ids, e, cx));
+            }))
+            .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
+                menu.update(cx, |s, cx| s.menu_of(&ids, e.position, cx));
+            })
+    }
+
+    /// The title, and the number and size of the downloads
+    fn about(&self, pack: &Pack, cx: &App) -> (String, String) {
+        let state = &self.store.read(cx).state;
+        let Some(g) = state.group_of(pack.first) else {
+            return Default::default();
+        };
+        let ids = pack.ids.iter();
+        let size = ids.filter_map(|id| state.downloads.get(id)).map(|d| d.done).sum();
+        (text::shown(&g.title), text::list([&g.amount(), &text::size(size)]))
+    }
+
+    fn unfold(&self, pack: &Pack) -> Button {
+        unfold(&self.store, &pack.url, pack.first, pack.is_open)
+    }
+
+    fn pack_tile(&self, pack: &Pack, cx: &mut Context<Self>) -> AnyElement {
+        let l = look(cx).clone();
+        let chosen = pack.ids.iter().all(|id| self.store.read(cx).chosen.contains(id));
+        let (title, about) = self.about(pack, cx);
+        let picture = self.pictures.of.get(&pack.first).cloned().flatten();
+        let edge = if chosen { l.ink } else { l.line };
+        // The edges of two more files behind the picture
+        let behind = |top: f32, side: f32| {
+            let part = div()
+                .absolute()
+                .top(px(top))
+                .start(px(side))
+                .end(px(side))
+                .h(px(5.))
+                .overflow_hidden();
+            part.child(
+                div()
+                    .h(px(24.))
+                    .rounded(l.round(12.))
+                    .border_1()
+                    .border_color(l.line)
+                    .bg(l.up2),
+            )
+        };
+        self.pack(pack, format!("{title}, {about}"), cx)
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .relative()
+                    .h(px(PICTURE))
+                    .w_full()
+                    .child(behind(0., 16.))
+                    .child(behind(5., 8.))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .top(px(10.))
+                            .rounded(l.round(12.))
+                            .rim(&l)
+                            .border(px(if chosen { 2. } else { 1. }))
+                            .border_color(edge)
+                            .bg(l.up)
+                            .row()
+                            .items_center()
+                            .justify_center()
+                            .group_hover("file", |s| s.bg(l.up2))
+                            .map(|d| match picture {
+                                Some(p) => d.child(
+                                    img(p)
+                                        .size_full()
+                                        .rounded(l.round(if chosen { 10. } else { 11. }))
+                                        .object_fit(ObjectFit::Cover),
+                                ),
+                                None => d.child(icon("list", 26., l.dim)),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(18.))
+                            .end(px(8.))
+                            .rounded(l.round(8.))
+                            .bg(l.sheet)
+                            .child(self.unfold(pack)),
+                    ),
+            )
+            .child(one_line(title).strong().mt(px(9.)))
+            .child(div().truncate().text_color(l.dim).child(about))
+            .into_any_element()
+    }
+
+    fn pack_line(&self, pack: &Pack, cx: &mut Context<Self>) -> AnyElement {
+        let l = look(cx).clone();
+        let store = self.store.read(cx);
+        let chosen = pack.ids.iter().all(|id| store.chosen.contains(id));
+        let first = store.state.downloads.get(&pack.first);
+        let time = first.map(|d| text::time(d.finished_at.unwrap_or(d.added_at)));
+        let (title, about) = self.about(pack, cx);
+        self.pack(pack, format!("{title}, {about}"), cx)
+            .size_full()
+            .mx(px(-14.))
+            .px(px(14.))
+            .row()
+            .items_center()
+            .gap(px(14.))
+            .rounded(px(10.))
+            .when(chosen, |r| r.bg(l.up))
+            .hover(|s| s.bg(l.up.opacity(0.7)))
+            .child(icon("list", 20., l.dim))
+            .child(
+                div()
+                    .row()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(one_line(title).font_weight(gpui::FontWeight::MEDIUM))
+                    .child(self.unfold(pack)),
+            )
+            .child(div().flex_none().text_color(l.dim).child(about))
+            .child(div().w(px(52.)).flex_none().text_end().text_color(l.dim).children(time))
             .into_any_element()
     }
 
@@ -412,7 +614,7 @@ impl Render for Library {
         let all = self.rows.seen(from - 200., from + f32::from(view) + 200.);
         if self.store.read(cx).page == Page::Library {
             let tiles = all.iter().filter_map(|s| match &s.key {
-                Row::Tiles(ids) => Some(ids.iter().copied()),
+                Row::Tiles(tiles) => Some(tiles.iter().map(Tile::id)),
                 _ => None,
             });
             let ids: Vec<i64> = tiles.flatten().collect();
@@ -429,15 +631,34 @@ impl Render for Library {
                     .name()
                     .child(day)
                     .into_any_element(),
-                Row::Tiles(ids) => {
-                    let empty = self.columns - ids.len();
-                    let tiles: Vec<AnyElement> = ids.into_iter().map(|id| self.tile(id, cx)).collect();
+                Row::Tiles(tiles) => {
+                    let empty = self.columns - tiles.len();
+                    let tile = |tile: &Tile| match tile {
+                        Tile::File(id) => self.tile(*id, cx),
+                        Tile::Pack(pack) => self.pack_tile(pack, cx),
+                    };
+                    let tiles: Vec<AnyElement> = tiles.iter().map(tile).collect();
                     let tiles = div().size_full().row().gap(px(GAP)).children(tiles);
                     tiles
                         .children((0..empty).map(|_| div().flex_1().min_w_0()))
                         .into_any_element()
                 }
                 Row::Line(id) => self.line(id, cx),
+                Row::Inside(id) => div()
+                    .size_full()
+                    .ps(px(24.))
+                    .child(self.line(id, cx))
+                    .into_any_element(),
+                Row::Pack(pack) => self.pack_line(&pack, cx),
+                Row::Season(_, season) => div()
+                    .size_full()
+                    .row()
+                    .items_end()
+                    .ps(px(if self.dense { 24. } else { 0. }))
+                    .pb(px(8.))
+                    .text_color(l.dim)
+                    .says(t!("Season {season}"))
+                    .into_any_element(),
                 Row::Space => continue,
             };
             rows.push(
@@ -450,7 +671,7 @@ impl Render for Library {
                     .child(row),
             );
         }
-        let nothing = self.order.is_empty();
+        let nothing = self.all.is_empty();
         let list = div()
             .id("library-list")
             .role(Role::List)
@@ -476,7 +697,7 @@ impl Render for Library {
             .on_action(cx.listener(|t, _: &crate::keys::MoreUp, _, cx| t.step(-1, true, cx)))
             .on_action(cx.listener(|t, _: &crate::keys::MoreDown, _, cx| t.step(1, true, cx)))
             .on_action(cx.listener(|t, _: &crate::keys::All, _, cx| {
-                let all = t.order.iter().copied().collect();
+                let all = t.all.iter().copied().collect();
                 t.store.update(cx, |s, cx| {
                     s.chosen = all;
                     cx.notify();

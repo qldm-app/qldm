@@ -256,8 +256,9 @@ playlists and series on other sites, paste the address into the main window.
 | *Folder for the playlist* | Saves the files in a folder with the name of the playlist, and series in a folder for each season |
 | *Number the files* | Adds the number to the file name: `01 - Title.mp4`, or `S01E03 - Title.mp4` for series |
 
-The downloads of a playlist are shown as one row with the total progress. Click the arrow, or double-click the row, to show the individual videos.
-Active videos and those paused halfway are always shown.
+The downloads of a playlist are shown as one row with the total progress and the number of completed videos, in the list, in the table, on the page
+*Completed* and on other devices. Click the arrow, or double-click the row, to show the individual videos, sorted by season. Selecting the row selects all
+of them. A search in the table shows only the matching videos. In the list, active videos and those paused halfway are always shown.
 
 Seasons and episodes are detected if the site states them. Playlists are limited to 1,000 videos.
 

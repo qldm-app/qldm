@@ -12,14 +12,14 @@ use gpui_component::scroll::ScrollableElement;
 use qldm_ipc::{Decision, Destination, Download, Request, video::Step};
 use qldm_system::prefs::View;
 
-use crate::acts::{Act, can_pause, doing, page_of};
+use crate::acts::{Act, can_pause, doing, page_of, unfold};
 use crate::current::Current;
 use crate::kit::{self, Button, Says, heading, icon, one_line, still, tile};
 use crate::look::{SIDE, Type, look};
 use crate::settings::Section;
 use crate::side::Side as _;
 use crate::stack::{Seen, Stack};
-use crate::state::{Group, Live, REST};
+use crate::state::{Group, Line, Live, Pack, REST};
 use crate::store::Store;
 use crate::strip::{bar, strip};
 use crate::table::Table;
@@ -41,6 +41,11 @@ enum Row {
     Shared(i64),
     Finished(bool),
     Done(i64),
+    /// A completed playlist, with one of its downloads
+    Whole(i64),
+    Season(SharedString, u32),
+    /// A completed download of a playlist
+    Kept(i64),
     Space(u8),
 }
 
@@ -53,6 +58,7 @@ impl Row {
             | Row::Waiting(id)
             | Row::Paused(id)
             | Row::Shared(id)
+            | Row::Kept(id)
             | Row::Done(id) => Some(*id),
             _ => None,
         }
@@ -268,7 +274,8 @@ struct List {
     rows: Stack<Row>,
     order: Vec<i64>,
     groups: Vec<Group>,
-    open: HashSet<String>,
+    /// The downloads of all playlists, also of closed ones
+    inside: Vec<i64>,
     carried: Option<Carried>,
     _news: Subscription,
 }
@@ -287,7 +294,7 @@ impl List {
             rows: Stack::default(),
             order: Vec::new(),
             groups: Vec::new(),
-            open: HashSet::new(),
+            inside: Vec::new(),
             carried: None,
             _news: news,
         };
@@ -313,10 +320,16 @@ impl List {
             rows.push((Row::Need(*id), high.need));
         }
         let mut lists: Vec<(Row, f32)> = Vec::new();
-        let state = &self.store.read(cx).state;
+        let store = self.store.read(cx);
+        let state = &store.state;
+        let mut inside = Vec::new();
         for g in &now.lists {
             lists.push((Row::Group(g.url.clone().into()), high.lane));
-            let is_open = self.open.contains(&g.url);
+            let is_open = store.open.contains(&g.url);
+            inside.extend(g.completed.iter().chain(&g.ids));
+            if is_open {
+                lists.extend(g.completed.iter().map(|id| (Row::Kept(*id), high.quiet)));
+            }
             lists.extend(g.ids.iter().filter_map(|id| {
                 let d = state.downloads.get(id)?;
                 match d.state {
@@ -344,10 +357,28 @@ impl List {
         part(&mut rows, Row::Next, &now.next, Row::Waiting, high.quiet);
         part(&mut rows, Row::PausedOnes, &now.paused, Row::Paused, high.quiet);
         part(&mut rows, Row::Sharing, &now.sharing, Row::Shared, high.quiet);
-        let (today, earlier) = now.finished.split_at(now.today);
-        for (is_today, ids) in [(true, today), (false, earlier)] {
-            part(&mut rows, Row::Finished(is_today), ids, Row::Done, high.quiet);
+        let today: HashSet<i64> = now.finished.iter().take(now.today).copied().collect();
+        let mut last = None;
+        for line in state.gathered(&now.finished, false, |url| store.open.contains(url)) {
+            if let Line::One(id) | Line::Group(Pack { first: id, .. }) = &line {
+                let is_today = today.contains(id);
+                if last != Some(is_today) {
+                    rows.push((Row::Finished(is_today), high.heading));
+                    last = Some(is_today);
+                }
+            }
+            let row = match line {
+                Line::One(id) => Row::Done(id),
+                Line::Member(id) => Row::Kept(id),
+                Line::Season(url, season) => Row::Season(url.into(), season),
+                Line::Group(pack) => {
+                    inside.extend(pack.ids);
+                    Row::Whole(pack.first)
+                }
+            };
+            rows.push((row, high.quiet));
         }
+        self.inside = inside;
         rows.push((Row::Space(0), 28.));
         self.groups = std::mem::take(&mut now.lists);
         self.order.clear();
@@ -419,6 +450,7 @@ impl List {
             Row::Paused,
             Row::Shared,
             Row::Done,
+            Row::Kept,
             Row::Need,
         ];
         if let Some(place) = kinds.iter().find_map(|k| self.rows.place(&k(id))) {
@@ -499,6 +531,23 @@ impl List {
                 .into_any_element()
             }
             (Row::Done(_), Some(d)) => self.done(&d, cx),
+            (Row::Kept(_), Some(d)) => {
+                let line = div().size_full().ps(px(24.));
+                line.child(self.done(&d, cx)).into_any_element()
+            }
+            (Row::Whole(first), _) => {
+                let group = state.group_of(*first)?;
+                self.whole(&group, cx)
+            }
+            (Row::Season(_, season), _) => div()
+                .size_full()
+                .row()
+                .items_end()
+                .ps(px(38.))
+                .pb(px(6.))
+                .text_color(look(cx).dim)
+                .says(t!("Season {season}"))
+                .into_any_element(),
             (Row::Running, _) => {
                 let limit = state.settings.rate_limit;
                 let limit = if limit == 0 {
@@ -713,28 +762,14 @@ impl List {
         };
         let amount = g.amount();
         let active = g.running + g.queued > 0;
-        let is_open = self.open.contains(&g.url);
-        let chosen = g.ids.iter().all(|id| store.chosen.contains(id));
+        let is_open = store.open.contains(&g.url);
+        let all: Vec<i64> = g.completed.iter().chain(&g.ids).copied().collect();
+        let chosen = all.iter().all(|id| store.chosen.contains(id));
         let first = g.ids[0] as usize;
         let act = if active { Act::Pause } else { Act::Resume };
         let doing = |act: Act, ids: Vec<i64>| {
             let store = self.store.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| store.update(cx, |s, cx| s.act(act, ids.clone(), cx))
-        };
-        let (url, me) = (g.url.clone(), cx.entity().downgrade());
-        let unfold = move |cx: &mut App| {
-            let _ = me.update(cx, |list, cx| {
-                if !list.open.remove(&url) {
-                    list.open.insert(url.clone());
-                }
-                list.arrange(cx);
-                cx.notify();
-            });
-        };
-        let unfold_too = unfold.clone();
-        let (arrow, label) = match is_open {
-            true => ("up", t!("Hide videos")),
-            false => ("down", t!("Show videos")),
         };
         let button = |key: &'static str, icon, label| Button::icon_only((key, first), icon, label).height(28.);
         let folder = g.last_done.map(|id| {
@@ -746,7 +781,7 @@ impl List {
             .gap(px(2.))
             .children(folder)
             .child(button("group-go", act.icon(), act.label()).on_click(doing(act, g.ids.clone())))
-            .child(button("group-open", arrow, label).on_click(move |_, _, cx| unfold(cx)));
+            .child(unfold(&self.store, &g.url, g.ids[0], is_open));
         let (number, unit) = match (g.running, active) {
             (1.., _) => text::speed_parts(g.speed),
             (0, true) => (t!("Queued").into(), "".into()),
@@ -754,36 +789,8 @@ impl List {
         };
         let colour = if g.running > 0 { l.key } else { l.dim };
         let percent = format!("{:.0} %", (g.progress * 100.).floor());
-        let (ids, menu_ids) = (g.ids.clone(), g.ids.clone());
-        let (choose, menu) = (self.store.clone(), self.store.clone());
-        let ground = if chosen { l.up } else { gpui::transparent_black() };
-        let over = if chosen { l.up } else { l.up.opacity(0.6) };
         let said = format!("{}, {amount}, {number} {unit}", g.title);
-        div()
-            .id(("group", first))
-            .role(Role::ListItem)
-            .aria_label(said.trim_end().to_owned())
-            .aria_selected(chosen)
-            .aria_expanded(is_open)
-            .size_full()
-            .px(px(14.))
-            .rounded(px(12.))
-            .bg(ground)
-            .hover(move |s| s.bg(over))
-            .on_click(cx.listener(move |list, e: &ClickEvent, w, cx| {
-                w.focus(&list.focus, cx);
-                choose.update(cx, |s, cx| s.choose_all(&ids, cx));
-                if e.click_count() == 2 {
-                    let unfold = unfold_too.clone();
-                    cx.defer(move |cx| unfold(cx));
-                }
-            }))
-            .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
-                menu.update(cx, |s, cx| {
-                    s.choose_all(&menu_ids, cx);
-                    cx.emit(crate::acts::Wish::Menu(e.position, menu_ids.clone()));
-                });
-            })
+        self.pack(g, all, said.trim_end().to_owned(), (chosen, is_open), cx)
             .row()
             .items_center()
             .gap(px(14.))
@@ -836,6 +843,78 @@ impl List {
                             .child(percent),
                     ),
             )
+            .into_any_element()
+    }
+
+    /// The frame of the row of a playlist
+    fn pack(
+        &self,
+        g: &Group,
+        ids: Vec<i64>,
+        said: String,
+        (chosen, is_open): (bool, bool),
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let l = look(cx);
+        let ground = if chosen { l.up } else { gpui::transparent_black() };
+        let over = if chosen { l.up } else { l.up.opacity(0.6) };
+        let (menu, menu_ids, url) = (self.store.clone(), ids.clone(), g.url.clone());
+        div()
+            .id(("group", ids[0] as usize))
+            .group("row")
+            .role(Role::ListItem)
+            .aria_label(said)
+            .aria_selected(chosen)
+            .aria_expanded(is_open)
+            .size_full()
+            .px(px(14.))
+            .rounded(px(12.))
+            .bg(ground)
+            .hover(move |s| s.bg(over))
+            .on_click(cx.listener(move |list, e: &ClickEvent, w, cx| {
+                w.focus(&list.focus, cx);
+                list.store.update(cx, |s, cx| s.click_list(&url, &ids, e, cx));
+            }))
+            .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
+                menu.update(cx, |s, cx| s.menu_of(&menu_ids, e.position, cx));
+            })
+    }
+
+    /// The row of a completed playlist
+    fn whole(&self, g: &Group, cx: &mut Context<Self>) -> AnyElement {
+        let l = look(cx).clone();
+        let store = self.store.read(cx);
+        let is_open = store.open.contains(&g.url);
+        let chosen = g.completed.iter().all(|id| store.chosen.contains(id));
+        let of = |id: &i64| store.state.downloads.get(id);
+        let size = text::size(g.completed.iter().filter_map(of).map(|d| d.done).sum());
+        let middle = text::list([&g.amount(), &size]);
+        let last = g.last_done.as_ref().and_then(of);
+        let time = last.map(|d| text::when(d.finished_at.unwrap_or(d.added_at), text::now()));
+        let time = time.unwrap_or_default();
+        let first = g.completed[0];
+        let folder = g.last_done.map(|id| {
+            Button::icon_only(
+                ("group-folder", first as usize),
+                Act::Reveal.icon(),
+                Act::Reveal.label(),
+            )
+            .height(28.)
+            .on_click(doing(&self.store, Act::Reveal, id))
+        });
+        let buttons = div().row().flex_none().gap(px(2.)).children(folder);
+        let buttons = buttons.child(unfold(&self.store, &g.url, first, is_open));
+        let said = format!("{}, {middle}, {time}", g.title);
+        self.pack(g, g.completed.clone(), said, (chosen, is_open), cx)
+            .row()
+            .items_center()
+            .gap(px(14.))
+            .text_color(l.dim)
+            .child(icon("list", 20., l.dim))
+            .child(one_line(text::shown(&g.title)).flex_1())
+            .child(buttons)
+            .child(div().flex_none().whitespace_nowrap().child(middle))
+            .child(div().flex_none().w(px(104.)).text_end().whitespace_nowrap().child(time))
             .into_any_element()
     }
 
@@ -1092,6 +1171,9 @@ impl Render for List {
                     | Row::Paused(_)
                     | Row::Shared(_)
                     | Row::Done(_)
+                    | Row::Kept(_)
+                    | Row::Whole(_)
+                    | Row::Season(..)
             );
             if let Some(row) = self.row(&seen, cx) {
                 let side = if wide { SIDE - px(14.) } else { SIDE };
@@ -1131,8 +1213,7 @@ impl Render for List {
             .on_action(cx.listener(|l, _: &crate::keys::MoreUp, _, cx| l.step(-1, true, cx)))
             .on_action(cx.listener(|l, _: &crate::keys::MoreDown, _, cx| l.step(1, true, cx)))
             .on_action(cx.listener(|l, _: &crate::keys::All, _, cx| {
-                let hidden = l.groups.iter().flat_map(|g| &g.ids);
-                let all = l.order.iter().chain(hidden).copied().collect();
+                let all = l.order.iter().chain(&l.inside).copied().collect();
                 l.store.update(cx, |s, cx| {
                     s.chosen = all;
                     cx.notify();

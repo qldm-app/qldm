@@ -1,6 +1,6 @@
 mod common;
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -289,6 +289,42 @@ fn other_devices_control_the_list_after_a_pin() {
     ask(&key, "limit", Some(json!({ "limit": MB })));
     assert_eq!(settings(&mut d).rate_limit, MB as u32);
 
+    // The downloads of a playlist say that they belong together.
+    let member = |name: &str, number: u32, list: &str| qldm_ipc::NewDownload {
+        url: s.url(name),
+        paused: true,
+        video: Some(qldm_ipc::video::Wish::default()),
+        list: Some(qldm_ipc::video::InList {
+            url: format!("https://example.org/{list}"),
+            title: list.into(),
+            number,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let members = [
+        member("/1.mp3", 1, "Waves"),
+        member("/2.mp3", 2, "Waves"),
+        member("/3.mp3", 1, "Alone"),
+    ];
+    let members = members.map(|new| d.add_as(new));
+    let list = ask(&key, "list", None).1;
+    let of = |id: i64| {
+        &list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["list"]
+    };
+    assert_eq!(
+        (&of(members[1])["title"], &of(members[1])["count"]),
+        (&json!("Waves"), &json!(2))
+    );
+    assert_eq!(of(members[0])["completed"], 0);
+    assert!(of(members[2]).is_null(), "a single one has no row of its own");
+    ask(&key, "remove", Some(json!({ "ids": members })));
+
     let asked = request();
     let pin = visitor(&mut d).unwrap().pin;
     let second = ask("", "connect", with(&asked, &pin)).1["key"]
@@ -325,4 +361,24 @@ fn other_devices_control_the_list_after_a_pin() {
     assert!(status.remote_error.unwrap().contains("used by another program"));
     d.settings(json!({ "remote": false }));
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
+fn a_slow_request_ends() {
+    let mut d = start(&folder("web", "slow-data"), None);
+    let port = free_port();
+    d.settings(json!({ "remote": true, "remote_port": port }));
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    client.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+    let began = Instant::now();
+    client.write_all(b"GET / HTTP/1.1\r\nX: ").unwrap();
+    // A client that always sends something would otherwise stay connected.
+    let is_open = |client: &mut TcpStream| match client.read(&mut [0; 16]) {
+        Ok(n) => n > 0,
+        Err(e) => matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+    };
+    while is_open(&mut client) && client.write_all(b"x").is_ok() {
+        assert!(began.elapsed() < Duration::from_secs(25));
+    }
+    assert!(began.elapsed() > Duration::from_secs(10));
 }

@@ -388,6 +388,29 @@ fn a_site_with_slow_scripts_is_asked_without_them_first() {
 }
 
 #[test]
+fn a_video_is_shown_before_its_addresses_are_checked() {
+    let p = Place::new("unchecked");
+    let looker = careful(&p);
+    let page = p.order("/watch/scripts", Wish::default()).page;
+    let find = || {
+        let video = looker.find(page.clone(), &|| false).unwrap();
+        (video.formats.len(), video.unchecked, p.trouble.looks.load(SeqCst))
+    };
+    assert_eq!(find(), (2, true, 1));
+    // The server refuses the addresses, so the other ones replace them.
+    looker.check(page.clone(), &|| false);
+    assert_eq!(find(), (3, false, 2));
+    looker.check(page.clone(), &|| false);
+    assert_eq!(find(), (3, false, 2), "checked only once");
+
+    let looker = careful(&p);
+    p.trouble.quick_allowed.store(100, SeqCst);
+    looker.find(page.clone(), &|| false).unwrap();
+    looker.check(page.clone(), &|| false);
+    assert_eq!(looker.find(page.clone(), &|| false).unwrap().formats.len(), 2);
+}
+
+#[test]
 fn refused_addresses_of_the_quick_look_lead_to_the_thorough_one() {
     let mut p = Place::new("refused");
     let looker = careful(&p);

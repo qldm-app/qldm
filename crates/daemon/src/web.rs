@@ -4,6 +4,7 @@
 //! device asks to connect and sends the PIN that is then shown on this computer. The browser does not send the key with
 //! requests of other web sites.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -21,6 +22,8 @@ use crate::store::now;
 const MOST_CLIENTS: usize = 64;
 const LONGEST_HEAD: usize = 16 * 1024;
 const LONGEST_BODY: usize = 256 * 1024;
+/// How long a client may take to send its request
+const PATIENCE: Duration = Duration::from_secs(15);
 /// The control page lists only this many completed downloads.
 const MOST_DONE: usize = 100;
 const MOST_OPEN: usize = 300;
@@ -164,7 +167,6 @@ pub struct Web {
     remote: Mutex<(Option<Server>, Option<String>)>,
     door: Mutex<Door>,
     connected: Mutex<Vec<Connected>>,
-    clients: Arc<AtomicUsize>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,7 +183,6 @@ impl Web {
             remote: Mutex::default(),
             door: Mutex::default(),
             connected: Mutex::default(),
-            clients: Arc::default(),
         };
         for (device, key) in devices {
             web.add_device(device, key)?;
@@ -314,7 +315,7 @@ impl Web {
     pub fn address(&self, queue: &Arc<Queue>, id: i64, file: Option<usize>, name: &str) -> io::Result<String> {
         let mut player = self.player.lock().unwrap();
         if player.is_none() {
-            *player = Some(self.listen(queue, For::Player, Ipv4Addr::LOCALHOST, 0)?);
+            *player = Some(Self::listen(queue, For::Player, Ipv4Addr::LOCALHOST, 0)?);
         }
         let port = player.as_ref().map_or(0, |p| p.port);
         Ok(format!(
@@ -339,7 +340,7 @@ impl Web {
             let address = address.unwrap_or(Ipv4Addr::UNSPECIFIED);
             // The previous server may not have closed the port yet.
             for wait in [100, 400, 0] {
-                *remote = match self.listen(queue, For::Remote, address, port) {
+                *remote = match Self::listen(queue, For::Remote, address, port) {
                     Ok(server) => return *remote = (Some(server), None),
                     Err(e) if is_used(&e) => (None, Some(format!("port {port} is used by another program"))),
                     Err(e) => (None, Some(e.to_string())),
@@ -353,11 +354,13 @@ impl Web {
         self.remote.lock().unwrap().1.clone()
     }
 
-    fn listen(&self, queue: &Arc<Queue>, whom: For, address: Ipv4Addr, port: u16) -> io::Result<Server> {
+    fn listen(queue: &Arc<Queue>, whom: For, address: Ipv4Addr, port: u16) -> io::Result<Server> {
         let listener = TcpListener::bind((address, port))?;
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
-        let (queue, clients, stopped) = (Arc::downgrade(queue), self.clients.clone(), stop.clone());
+        // Each server counts its own, so that other devices cannot keep the players of this computer out.
+        let clients = Arc::new(AtomicUsize::new(0));
+        let (queue, stopped) = (Arc::downgrade(queue), stop.clone());
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let Some(queue) = queue.upgrade().filter(|_| !stopped.load(SeqCst)) else {
@@ -455,7 +458,7 @@ struct Client {
 
 impl Client {
     fn read(&mut self) -> io::Result<Option<Asked>> {
-        self.client.set_read_timeout(Some(Duration::from_secs(15)))?;
+        let began = Instant::now();
         let mut got = Vec::new();
         let mut buffer = [0; 4096];
         let end = loop {
@@ -466,7 +469,7 @@ impl Client {
                 self.say(431, "text/plain", b"")?;
                 return Ok(None);
             }
-            match self.client.read(&mut buffer)? {
+            match self.read_until(began + PATIENCE, &mut buffer)? {
                 0 => return Ok(None),
                 n => got.extend(&buffer[..n]),
             }
@@ -511,12 +514,22 @@ impl Client {
             return Ok(None);
         }
         while asked.body.len() < length {
-            match self.client.read(&mut buffer)? {
+            match self.read_until(began + PATIENCE, &mut buffer)? {
                 0 => return Ok(None),
                 n => asked.body.extend(&buffer[..n]),
             }
         }
         Ok(Some(asked))
+    }
+
+    /// Clients that send a request slowly would otherwise keep others out.
+    fn read_until(&mut self, end: Instant, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.client.set_read_timeout(Some(left))?;
+        self.client.read(buffer)
     }
 
     fn head(&mut self, status: u16, headers: &str) -> io::Result<()> {
@@ -663,6 +676,26 @@ impl Client {
             let since = if done { -d.finished_at.unwrap_or(d.added_at) } else { 0 };
             (done, d.state != State::Running, since, -d.priority, d.position)
         });
+        // The playlists with several downloads, which the page shows as one row
+        let mut lists: HashMap<&str, (HashSet<u32>, usize, usize)> = HashMap::new();
+        for d in &all {
+            if let Some(list) = &d.list {
+                let (numbers, count, completed) = lists.entry(&list.url).or_default();
+                numbers.insert(list.number);
+                *count += 1;
+                *completed += usize::from(d.state == State::Done);
+            }
+        }
+        let list_of = |d: &qldm_ipc::Download| {
+            let list = d.list.as_ref()?;
+            let (numbers, count, completed) = lists.get(list.url.as_str())?;
+            (numbers.len() > 1).then(|| {
+                json!({
+                    "url": list.url, "title": list.title, "number": list.number, "season": list.season,
+                    "count": count, "completed": completed,
+                })
+            })
+        };
         let open = all.iter().filter(|d| d.state != State::Done);
         let done = all.iter().filter(|d| d.state == State::Done);
         let shown = |d: &qldm_ipc::Download| {
@@ -679,7 +712,7 @@ impl Client {
             json!({
                 "id": d.id, "name": name, "state": d.state, "done": d.done, "total": d.total, "speed": d.speed,
                 "error": d.error, "host": crate::queue::site_of(None, &d.url), "folder": is_folder,
-                "at": d.finished_at, "step": d.step,
+                "at": d.finished_at, "step": d.step, "list": list_of(d),
                 "play": can_play.then(|| play_path(token, d.id, None, &name)),
                 "get": is_file.then(|| play_path(token, d.id, None, &name) + "/save"),
             })

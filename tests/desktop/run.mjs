@@ -9,7 +9,8 @@ import { createServer } from "node:http";
 import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { alive, keepRegistration, report, sleep, until } from "../extension/browsers.mjs";
+import { alive, chromium, installed, keepRegistration, report, sleep, until } from "../extension/browsers.mjs";
+import { giver } from "./give.mjs";
 import { content, digest, site, zip } from "./site.mjs";
 import { helper, over, processOf, windows } from "./ui.mjs";
 import { native, setUp, start } from "./window.mjs";
@@ -61,27 +62,13 @@ async function releases(place) {
   return server;
 }
 
-async function giver(place, name, sizes, rate) {
-  const target = join(fileURLToPath(new URL("../..", import.meta.url)), "target");
-  const program = [process.env.PROFILE ?? "debug", "debug"].map((p) => join(target, p, "examples", "give.exe")).find(existsSync);
-  check(program, "give.exe is missing: cargo build --workspace --examples");
-  const dir = join(place.dir, "given");
-  mkdirSync(dir, { recursive: true });
-  const child = spawn(program, [dir, name, ...sizes.map(String)], { env: { ...process.env, GIVE_RATE: String(rate) }, stdio: ["pipe", "pipe", "inherit"] });
-  let said = "";
-  child.stdout.on("data", (b) => (said += b));
-  const [file, link, address] = await until(`the one who gives ${name}`, () => (said.split("\n").length > 3 && said.trim().split(/\r?\n/)));
-  const same = (there, part) => digest(readFileSync(join(there, "Data", part))) === digest(readFileSync(join(dir, name, "Data", part)));
-  return { file, link, address, same, end: () => new Promise((done) => (child.once("exit", done), child.stdin.end())) };
-}
-
 async function run(group) {
   const { fresh, prefs, tray } = GROUPS[group];
   const place = setUp(group);
   const web = await site();
   const help = helper();
   const { qldm } = place;
-  const givers = group === "torrents" ? await Promise.all([giver(place, "Coast atlas", [1, 2, 3], 0.75 * MB), giver(place, "Tide tables", [1, 1], 0)]) : [];
+  const givers = group === "torrents" ? await Promise.all([giver(join(place.dir, "given"), "Coast atlas", [1, 2, 3], 0.75 * MB), giver(join(place.dir, "given"), "Tide tables", [1, 1], 0)]) : [];
   place.env.QLDM_TORRENT_PEERS = givers.map((g) => g.address).join();
   const newer = group === "update" ? await releases(place) : null;
   const daemonStatus = () => spawnSync(join(place.programs, "qldm.exe"), ["daemon", "status"], { env: place.env, encoding: "utf8" }).stdout;
@@ -650,12 +637,77 @@ async function run(group) {
         await w.click("Resume", { role: "MenuItem" });
         const mine = () => place.list().filter((d) => d.list?.title === "Lighthouses");
         await until("all three", () => mine().every((d) => d.state === "done"));
-        await w.gone(/^Lighthouses/, "ListItem");
+        await w.wait(/^Lighthouses, 3 of 3 completed/, "ListItem");
+        same(await w.find(/The light of part 1\.2/, "ListItem"), null);
+        await w.click(/^Lighthouses, 3 of 3/, { role: "ListItem", times: 2 });
+        await w.wait("Season 2");
+        await w.wait(/The light of part 2\.1/, "ListItem");
+        await picture("playlist-completed");
+        await w.click("Show as table", { role: "Button" });
+        await w.wait(/^Lighthouses, 3 of 3 completed/, "ListItem");
+        await w.wait(/The light of part 1\.2/, "ListItem");
+        await picture("playlist-table");
+        await w.click("Hide videos", { role: "Button" });
+        await w.gone(/The light of part 1\.2/, "ListItem");
+        // A search opens it, and shows what matches.
+        await w.click("Search the downloads", { role: "Edit" });
+        await w.type("part 2.1");
+        await w.wait(/The light of part 2\.1/, "ListItem");
+        same(await w.find(/The light of part 1\.2/, "ListItem"), null);
+        await picture("playlist-search");
+        await w.click("Search the downloads", { role: "Edit" });
+        await w.type("");
+        await w.click("Show as list", { role: "Button" });
+        await go("Completed");
+        await w.wait(/^Lighthouses, 3 of 3 completed/, "ListItem");
+        await picture("playlist-library");
+        await w.click("Show videos", { role: "Button" });
+        await w.wait(/The light of part 1\.2/, "ListItem");
+        await picture("playlist-library-open");
+        await w.click("Hide videos", { role: "Button" });
+        await go("Downloads");
         same(mine().map((d) => d.file.slice(place.files.length)).sort(), [
           "\\Lighthouses\\Season 01\\S01E02 - The light of part 1.2.mp4",
           "\\Lighthouses\\Season 01\\S01E03 - The light of part 1.3.mp4",
           "\\Lighthouses\\Season 02\\S02E01 - The light of part 2.1.mp4",
         ]);
+      },
+      async "the page for other devices shows a playlist as one row"() {
+        const [, path] = installed().find(([name]) => name !== "firefox");
+        const dir = join(place.dir, "browser");
+        mkdirSync(dir);
+        const port = 20_000 + (process.pid % 20_000);
+        place.qldm("queue", "settings", "remote_port", String(port));
+        place.qldm("queue", "settings", "remote", "true");
+        const browser = await chromium(path, { dir, env: place.env });
+        try {
+          const at = `http://127.0.0.1:${port}/`;
+          await until("the page", () => fetch(at).then((r) => r.ok, () => false));
+          const page = await browser.open(at);
+          const rows = () => page.run(`[...document.querySelectorAll("#list li")].map((li) => [...li.querySelectorAll(".name, .about")].map((n) => n.textContent.replace(/[\\u2066\\u2069]/g, "")).join(", "))`);
+          const show = async (name) => flag("pictures") && writeFileSync(join(PICTURES, `${name}.png`), await page.picture());
+          await until("the button", () => page.run(`!document.querySelector("#connect").hidden && document.querySelector("#pin").hidden`));
+          await page.run(`document.querySelector("#connect").requestSubmit()`);
+          const v = await opened("Connect a device");
+          const pin = (await v.wait(/^PIN: \d{6}$/)).name.slice(5);
+          await until("the field", () => page.run(`!document.querySelector("#pin").hidden`));
+          await page.run(`document.querySelector("#pin").value = "${pin}"; document.querySelector("#connect").requestSubmit()`);
+          await closed("Connect a device");
+          await until("the unfinished one", async () => (await rows()).some((r) => r.startsWith("The course, 0 of 2 completed")));
+          check(!(await rows()).some((r) => r.includes("Lesson")), (await rows()).join("\n"));
+          await page.click("#list .playlist [aria-expanded]");
+          await until("its videos", async () => (await rows()).filter((r) => /^Lesson [13].*, Paused/.test(r)).length === 2);
+          await show("control-playlist");
+          await page.click("#done");
+          await until("the completed one", async () => (await rows()).some((r) => r.startsWith("Lighthouses, 3 of 3 completed")));
+          await page.run(`[...document.querySelectorAll("#list .playlist")].find((li) => li.textContent.includes("Lighthouses")).querySelector("[aria-expanded]").click()`);
+          const names = ["S01E02", "S01E03", "S02E01"];
+          await until("its videos in order", async () => (await rows()).filter((r) => /^S\d/.test(r)).map((r) => r.slice(0, 6)).join() === names.join());
+          await show("control-playlist-completed");
+        } finally {
+          await browser.close();
+          place.qldm("queue", "settings", "remote", "false");
+        }
       },
       async "a video of a playlist that is paused halfway stays in view"() {
         const slow = { format_id: "1", url: web.url("slow.mp4", { size: 20 * MB, rate: 400_000, hold: 1 }), ext: "mp4", protocol: "http", height: 720, vcodec: "avc1", acodec: "mp4a" };

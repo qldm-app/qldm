@@ -1,6 +1,7 @@
 //! The downloads as a table with columns that the user chooses.
 
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
@@ -18,12 +19,12 @@ use qldm_system::prefs::{ColumnWidth, Sort, View};
 
 use crate::acts::{Act, offered};
 use crate::flags::flag;
-use crate::kit::{self, Button, chip, icon, one_line};
+use crate::kit::{self, Button, Says, chip, icon, one_line};
 use crate::look::{SIDE, Type, look};
 use crate::side::Side as _;
-use crate::state::{REST, State, fits};
+use crate::state::{Line, Pack, REST, State, fits, whole};
 use crate::store::Store;
-use crate::strip::strip;
+use crate::strip::{bar, strip};
 use crate::text::{self, Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -200,6 +201,8 @@ const NAME_WIDTH: f32 = 220.;
 const EDGE: f32 = 14.;
 /// The check boxes at the start of the rows.
 const TICK: f32 = 28.;
+/// The downloads of a playlist begin further inside.
+const INSET: f32 = 22.;
 /// The names take the space that is left, but at least this.
 const NAME_LEAST: f32 = NAME_WIDTH - TICK;
 const HEAD: f32 = 32.;
@@ -287,16 +290,25 @@ fn arranged(state: &State, part: Part, kind: Option<Kind>, words: &str, sort: Op
         .values()
         .filter(|d| part.has(d) && kind.is_none_or(|k| k.covers(Kind::of_download(d))) && fits(d, words))
         .collect();
+    // The downloads of a playlist take the place of the whole playlist.
+    let playlists = state.playlists();
+    let wholes: HashMap<&str, Download> = playlists.iter().map(|(url, all)| (*url, whole(all))).collect();
+    let of = |d: &Download| d.list.as_ref().and_then(|l| wholes.get(l.url.as_str()));
     // Active ones first, then the queue, and the newest of the completed ones.
-    let usual = |d: &&Download| match d.state {
+    let usual = |d: &Download| match d.state {
         Doing::Done => (rank(d), -d.finished_at.unwrap_or(d.added_at), 0),
         _ => (rank(d), -i64::from(d.priority), d.position),
     };
-    all.sort_by_key(usual);
+    all.sort_by_key(|d| (usual(of(d).unwrap_or(d)), usual(d)));
     if let Some((column, down)) = sort {
-        all.sort_by(|a, b| match compare(column, a, b, state) {
-            order if down => order.reverse(),
-            order => order,
+        let turned = |order: Ordering| if down { order.reverse() } else { order };
+        let list = |d: &Download| of(d).and(d.list.as_ref()).map(|l| l.url.clone());
+        all.sort_by(|a, b| {
+            let (one, other) = (of(a).unwrap_or(a), of(b).unwrap_or(b));
+            turned(compare(column, one, other, state))
+                .then_with(|| usual(one).cmp(&usual(other)))
+                .then_with(|| list(a).cmp(&list(b)))
+                .then_with(|| turned(compare(column, a, b, state)))
         });
     }
     all.into_iter().map(|d| d.id).collect()
@@ -375,7 +387,11 @@ pub struct Table {
     across: ScrollHandle,
     /// How far `across` can scroll, known after the layout.
     reach: Pixels,
+    /// All downloads that match the filter, also those in closed playlists.
     order: Rc<Vec<i64>>,
+    lines: Rc<Vec<Line>>,
+    /// Playlists that were closed during a search, which opens all.
+    closed: HashSet<String>,
     columns: Vec<(Column, f32)>,
     part: Part,
     kind: Option<Kind>,
@@ -389,6 +405,7 @@ impl Table {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search")));
         let typed = cx.subscribe(&search, |table: &mut Table, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
+                table.closed.clear();
                 table.refilter(cx);
             }
         });
@@ -408,6 +425,8 @@ impl Table {
             across: ScrollHandle::new(),
             reach: px(0.),
             order: Rc::default(),
+            lines: Rc::default(),
+            closed: HashSet::new(),
             columns,
             part: Part::All,
             kind: None,
@@ -426,8 +445,28 @@ impl Table {
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
         let words = self.search.read(cx).value();
-        let state = &self.store.read(cx).state;
-        self.order = Rc::new(arranged(state, self.part, self.kind, &words, self.sort(cx)));
+        let store = self.store.read(cx);
+        let (state, sort) = (&store.state, self.sort(cx));
+        let ids = arranged(state, self.part, self.kind, &words, sort);
+        let is_open = |url: &str| match words.trim().is_empty() {
+            true => store.open.contains(url),
+            false => !self.closed.contains(url),
+        };
+        let lines = state.gathered(&ids, sort.is_some(), is_open);
+        self.order = Rc::new(Line::all(&lines));
+        self.lines = Rc::new(lines);
+    }
+
+    /// Shows or hides the downloads of a playlist.
+    fn unfold(&mut self, url: &str, cx: &mut Context<Self>) {
+        if self.search.read(cx).value().trim().is_empty() {
+            return self.store.update(cx, |s, cx| s.unfold(url, cx));
+        }
+        if !self.closed.remove(url) {
+            self.closed.insert(url.into());
+        }
+        self.arrange(cx);
+        cx.notify();
     }
 
     /// After a change of the filter. Downloads that are not shown any more are not selected any more.
@@ -572,9 +611,9 @@ impl Table {
     }
 
     fn step(&mut self, by: isize, extend: bool, cx: &mut Context<Self>) {
-        let order = self.order.clone();
+        let order: Vec<i64> = self.lines.iter().filter_map(Line::id).collect();
         if let Some(id) = self.store.update(cx, |s, cx| s.step(by, extend, &order, cx)) {
-            if let Some(at) = order.iter().position(|o| *o == id) {
+            if let Some(at) = self.lines.iter().position(|line| line.id() == Some(id)) {
                 self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
             }
             cx.notify();
@@ -667,7 +706,183 @@ impl Table {
             .children(cells)
     }
 
-    fn row(&self, id: i64, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn line(&self, line: &Line, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        match line {
+            Line::One(id) => self.row(*id, false, window, cx),
+            Line::Member(id) => self.row(*id, true, window, cx),
+            Line::Group(pack) => self.group(pack, cx),
+            Line::Season(_, season) => {
+                let l = look(cx);
+                let line = div()
+                    .row()
+                    .items_end()
+                    .w_full()
+                    .h(px(height(self.store.read(cx).prefs.compact)));
+                let line = line.ps(px(EDGE + TICK + INSET + 8.)).pb(px(7.)).text_color(l.dim);
+                Some(line.says(t!("Season {season}")).into_any_element())
+            }
+        }
+    }
+
+    /// The row of a playlist, for all its downloads.
+    fn group(&self, pack: &Pack, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let store = self.store.read(cx);
+        let l = look(cx);
+        let state = &store.state;
+        let g = state.group_of(pack.first)?;
+        let members = state.playlists().remove(pack.url.as_str())?;
+        let d = whole(&members);
+        let (words, ink) = status(&d, state, l);
+        let running = d.state == Doing::Running;
+        let colour = if running { l.key } else { l.dim };
+        let amount = g.amount();
+        let same = |of: &dyn Fn(&Download) -> String| {
+            let first = of(members[0]);
+            if members.iter().all(|d| of(d) == first) {
+                first
+            } else {
+                String::new()
+            }
+        };
+        let percent = format!("{:.0} %", (g.progress * 100.).floor());
+        let shown = |c: Column| -> String {
+            match c {
+                Column::Name | Column::List => text::shown(&g.title),
+                Column::Size => size_of(&d).map(text::size).unwrap_or_default(),
+                Column::Progress if d.state == Doing::Done => String::new(),
+                Column::Progress => percent.clone(),
+                Column::Speed if d.speed > 0 => text::speed(d.speed),
+                Column::Left if running => text::left(&d).map(text::duration).unwrap_or_default(),
+                Column::Speed | Column::Upload | Column::Left => String::new(),
+                Column::Status => words.clone(),
+                Column::Connections if d.connections > 0 => d.connections.to_string(),
+                Column::Connections => String::new(),
+                Column::Server => text::shown(&same(&server_host)),
+                Column::Source => same(&text::source),
+                Column::Kind => t!("Playlist").into(),
+                Column::Added => text::when(d.added_at, text::now()),
+                Column::Finished => d.finished_at.map(|at| text::when(at, text::now())).unwrap_or_default(),
+                Column::Folder => text::shown(&same(&|d| d.dir.display().to_string())),
+                Column::Queue => same(&|d| queue_name(d, state)),
+            }
+        };
+        let (table, url) = (cx.entity(), pack.url.clone());
+        let (arrow, label) = crate::acts::unfolding(pack.is_open);
+        let arrow = Button::icon_only(("unfold", pack.first as usize), arrow, label)
+            .height(24.)
+            .on_click(move |_, _, cx| table.update(cx, |t, cx| t.unfold(&url, cx)));
+        let mut arrow = Some(arrow);
+        let cells: Vec<AnyElement> =
+            self.columns
+                .iter()
+                .map(|(column, width)| {
+                    let value = shown(*column);
+                    let cell = cell(div(), *column, *width).items_center().h_full();
+                    match column {
+                        Column::Name => cell
+                            .gap(px(9.))
+                            .child(icon("list", 17., colour))
+                            .child(one_line(value).font_weight(gpui::FontWeight::MEDIUM))
+                            .children(arrow.take())
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(if g.failed > 0 { l.warn } else { l.dim })
+                                    .child(format!("{}/{}", g.done, g.all())),
+                            ),
+                        Column::Progress if d.state == Doing::Done => cell.child(icon("ok", 15., l.dim)),
+                        Column::Progress => cell
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().child(bar(
+                                g.progress,
+                                g.speed > 0,
+                                (colour, l.track, l.ink),
+                                6.,
+                            )))
+                            .child(div().flex_none().w(px(36.)).text_end().text_color(l.dim).child(value)),
+                        Column::Status => {
+                            cell.gap(px(7.))
+                                .child(div().flex_none().size(px(7.)).rounded_full().bg(if running {
+                                    colour
+                                } else {
+                                    ink
+                                }))
+                                .child(one_line(value).pr(px(6.)).mr(px(-6.)).text_color(ink))
+                        }
+                        Column::Speed => cell.child(one_line(value)),
+                        _ => cell.child(one_line(value).text_color(l.dim)),
+                    }
+                    .into_any_element()
+                })
+                .collect();
+        let count = pack.ids.iter().filter(|id| store.chosen.contains(id)).count();
+        let chosen = count == pack.ids.len();
+        let state = match count {
+            0 => Toggled::False,
+            _ if chosen => Toggled::True,
+            _ => Toggled::Mixed,
+        };
+        let said = [
+            Column::Size,
+            Column::Progress,
+            Column::Speed,
+            Column::Left,
+            Column::Status,
+        ];
+        let said = said.into_iter().map(shown).filter(|s| !s.is_empty());
+        let said: Vec<String> = [text::shown(&g.title), amount.clone()]
+            .into_iter()
+            .chain(said)
+            .collect();
+        let ground = if chosen { l.up } else { gpui::transparent_black() };
+        let over = if chosen { l.up } else { l.up.opacity(0.55) };
+        let (table, ids) = (cx.entity(), pack.ids.clone());
+        let tick = kit::tick(
+            ("tick-list", pack.first as usize),
+            text::shown(&g.title),
+            state,
+            cx,
+            move |_, w, cx| {
+                table.update(cx, |t, cx| {
+                    w.focus(&t.focus, cx);
+                    t.store.update(cx, |s, cx| s.toggle_all(&ids, cx));
+                })
+            },
+        );
+        let (menu, menu_ids) = (self.store.clone(), pack.ids.clone());
+        let pack = pack.clone();
+        Some(
+            div()
+                .id(("table-list", pack.first as usize))
+                .role(Role::ListItem)
+                .aria_label(SharedString::from(said.join(", ")))
+                .aria_selected(chosen)
+                .aria_expanded(pack.is_open)
+                .row()
+                .w_full()
+                .h(px(height(store.prefs.compact)))
+                .px(px(EDGE))
+                .bg(ground)
+                .hover(move |s| s.bg(over))
+                .border_b_1()
+                .border_color(l.line.opacity(0.45))
+                .on_click(cx.listener(move |t, e: &ClickEvent, w, cx| {
+                    w.focus(&t.focus, cx);
+                    if e.click_count() == 2 {
+                        return t.unfold(&pack.url, cx);
+                    }
+                    t.store.update(cx, |s, cx| s.click_list(&pack.url, &pack.ids, e, cx));
+                }))
+                .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
+                    menu.update(cx, |s, cx| s.menu_of(&menu_ids, e.position, cx));
+                })
+                .child(tick.w(px(TICK)))
+                .children(cells)
+                .into_any_element(),
+        )
+    }
+
+    fn row(&self, id: i64, is_inside: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let store = self.store.read(cx);
         let l = look(cx);
         let d = store.state.downloads.get(&id)?;
@@ -709,6 +924,7 @@ impl Table {
                 match column {
                     Column::Name => cell
                         .gap(px(9.))
+                        .when(is_inside, |c| c.ps(px(8. + INSET)))
                         .child(icon(
                             Kind::of_download(d).icon(),
                             17.,
@@ -942,13 +1158,13 @@ impl Render for Table {
             self.held = None;
             cx.defer_in(window, |table, _, cx| table.keep(cx));
         }
-        let count = self.order.len();
+        let count = self.lines.len();
         let table = cx.entity();
         let mut rows = uniform_list("table-rows", count, move |range, window, cx| {
             table.update(cx, |t, cx| {
-                let ids: Vec<i64> = t.order.get(range).unwrap_or_default().to_vec();
-                let rows = ids.into_iter();
-                rows.map(|id| t.row(id, window, cx).unwrap_or_else(|| div().into_any_element()))
+                let lines = t.lines.clone();
+                let rows = lines.get(range).unwrap_or_default().iter();
+                rows.map(|line| t.line(line, window, cx).unwrap_or_else(|| div().into_any_element()))
                     .collect::<Vec<_>>()
             })
         })
@@ -1052,6 +1268,24 @@ mod tests {
         assert!(!done.is_empty() && of(&done).iter().all(|d| d.state == Doing::Done));
         let found = arranged(&state, Part::All, Some(Kind::Video), "harbour", None);
         assert!(!found.is_empty() && of(&found).iter().all(|d| text::name(d).contains("Harbour")));
+    }
+
+    #[test]
+    fn a_playlist_is_sorted_like_one_download() {
+        let list = |d: &Download| d.list.as_ref().map(|l| l.url.clone());
+        let mut state = State::default();
+        let mut demo = Demo::new();
+        demo.playlist();
+        state.take(demo.changes(true));
+        for column in Column::ALL {
+            for down in [false, true] {
+                let order = arranged(&state, Part::All, None, "", Some((column, down)));
+                let of = order.iter().map(|id| list(&state.downloads[id]).is_some());
+                let places: Vec<usize> = of.enumerate().filter_map(|(i, is)| is.then_some(i)).collect();
+                assert_eq!(places.len(), 12);
+                assert_eq!(places[11] - places[0], 11, "{column:?} {down}");
+            }
+        }
     }
 
     #[test]

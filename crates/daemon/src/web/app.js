@@ -7,10 +7,15 @@ const ICONS = {
   play: "M7 4.5v15l12-7.5z",
   save: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   more: "M12 5h.01M12 12h.01M12 19h.01",
+  down: "M7 10l5 5 5-5",
+  up: "M7 14l5-5 5 5",
 };
 
 let words = {};
-const t = (text, values = {}) => (words[text] ?? text.split("|")[0]).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+const t = (text, values = {}) => {
+  let next = 0;
+  return (words[text] ?? text.split("|")[0]).replace(/\{(\w*)\}/g, (_, name) => values[name || next++] ?? "");
+};
 
 /** The file with the texts for a language of the browser, such as "zh-TW" */
 function file(tag) {
@@ -95,16 +100,25 @@ function about(d) {
 
 let shown = { items: [] };
 let onlyDone = false;
+/** Addresses of the playlists whose downloads are shown */
+const opened = new Set();
 
 const send = (what, order) => ask(what, order).then(refresh, (e) => say(e.message));
 
 function draw() {
   const items = shown.items.filter((d) => (d.state === "done") === onlyDone);
   const has = new Map([...$("list").children].map((li) => [li.dataset.is, li]));
-  const all = items.map((d) => {
-    const is = `${d.id} ${d.state} ${d.name} ${d.play} ${d.get}`;
-    const li = has.get(is) ?? item(d, is);
+  const all = together(items).map((d) => {
+    const is = d.inside ? `${d.list.url} ${opened.has(d.list.url)} ${isActive(d.inside)}` : `${d.id} ${d.state} ${d.name} ${d.play} ${d.get}`;
+    const li = has.get(is) ?? (d.inside ? playlist(d, is) : item(d, is));
     li.now = d;
+    li.classList.toggle("member", Boolean(d.list && !d.inside));
+    if (d.inside) {
+      li.querySelector(".about").textContent = [t("{} of {} completed", [d.list.completed, d.list.count]), d.speed ? speed(d.speed) : ""].filter(Boolean).join(" · ");
+      const bar = li.querySelector("progress");
+      if (bar) (bar.max = d.list.count), (bar.value = d.list.completed + d.part);
+      return li;
+    }
     const line = li.querySelector(".about");
     line.textContent = about(d);
     line.classList.toggle("bad", Boolean(d.error) && d.state !== "running");
@@ -117,13 +131,52 @@ function draw() {
   $("empty").textContent = onlyDone ? t("No completed downloads") : t("No active downloads");
   $("open").setAttribute("aria-pressed", !onlyDone);
   $("done").setAttribute("aria-pressed", onlyDone);
-  const running = items.some((d) => d.state === "running" || d.state === "queued");
+  const running = isActive(items);
   $("all").hidden = onlyDone || !items.length;
   $("all").textContent = running ? t("Pause all") : t("Resume all");
   $("all").onclick = () => send(running ? "pause" : "resume", { all: true });
   $("speed").textContent = shown.speed ? speed(shown.speed) : "";
   document.title = shown.speed ? `${speed(shown.speed)} · QLDM` : "QLDM";
   limits(shown.limit);
+}
+
+const isActive = (items) => items.some((d) => d.state === "running" || d.state === "queued");
+
+/** Puts a row for each playlist at the place of its first download. Its downloads follow if it is open. */
+function together(items) {
+  const lists = new Map();
+  for (const d of items) if (d.list) lists.set(d.list.url, [...(lists.get(d.list.url) ?? []), d]);
+  return items.flatMap((d) => {
+    if (!d.list) return d;
+    const inside = lists.get(d.list.url);
+    if (!inside) return [];
+    lists.delete(d.list.url);
+    const part = inside.reduce((sum, one) => sum + (one.state !== "done" && one.total ? one.done / one.total : 0), 0);
+    const row = { list: d.list, inside, part, speed: inside.reduce((sum, one) => sum + one.speed, 0) };
+    if (!opened.has(d.list.url)) return row;
+    return [row, ...inside.sort((a, b) => (a.list.season ?? 0) - (b.list.season ?? 0) || a.list.number - b.list.number)];
+  });
+}
+
+/** The row of a playlist */
+function playlist(d, is) {
+  const { url, title } = d.list;
+  const isOpen = opened.has(url);
+  const li = make("li", { className: "playlist" }, make("div", { className: "name", textContent: title, dir: "auto" }));
+  li.dataset.is = is;
+  const tools = make("div", { className: "tools" });
+  const ids = () => li.now.inside.filter((one) => one.state !== "done").map((one) => one.id);
+  if (isActive(d.inside)) tools.append(button("pause", t("Pause"), () => send("pause", { ids: ids() })));
+  else if (!onlyDone) tools.append(button("play", t("Resume"), () => send("resume", { ids: ids() })));
+  const unfold = button(isOpen ? "up" : "down", isOpen ? t("Hide videos") : t("Show videos"), () => {
+    if (!opened.delete(url)) opened.add(url);
+    draw();
+  });
+  unfold.setAttribute("aria-expanded", isOpen);
+  tools.append(unfold);
+  li.append(tools, make("div", { className: "about" }));
+  if (!onlyDone) li.append(make("progress"));
+  return li;
 }
 
 function item(d, is) {
@@ -239,7 +292,7 @@ $("open").onclick = () => ((onlyDone = false), draw());
 $("done").onclick = () => ((onlyDone = true), draw());
 $("limit").onchange = () => (send("limit", { limit: Number($("limit").value) }), $("limit").blur());
 
-/** The request to connect. The computer shows a PIN for it. */
+/** The request to connect. QLDM shows a PIN for it. */
 let request = null;
 
 /** Shows the form for the PIN of a request, or the button to ask for one. */
@@ -247,7 +300,7 @@ function begin(asked = null, trouble = "") {
   request = asked;
   $("pin").hidden = $("back").hidden = !asked;
   $("pin").value = "";
-  $("connect").querySelector("label").textContent = asked ? t("Enter the PIN that the computer shows.") : t("Select Connect. The computer then shows a PIN for this device.");
+  $("connect").querySelector("label").textContent = asked ? t("Enter the PIN that QLDM shows.") : t("Select Connect. QLDM then shows a PIN for this device.");
   complain(trouble);
   if (asked) $("pin").focus();
 }
@@ -266,10 +319,10 @@ async function connect() {
     begin();
     await refresh();
   } catch (e) {
-    if (e.status === 429) begin(null, t("The computer does not accept requests from this device at the moment. Try again later."));
+    if (e.status === 429) begin(null, t("QLDM does not accept requests from this device at the moment. Try again later."));
     else if (e.status === 410) begin(null, t("The PIN is no longer valid. Select Connect to get a new one."));
     else if (e.status === 403) complain(t("The PIN is wrong.")), $("pin").select();
-    else say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
+    else say(t("QLDM cannot be reached. Is it open, and are both devices in the same network?"));
   }
 }
 $("connect").onsubmit = async (e) => {
@@ -301,7 +354,7 @@ async function refresh() {
         $("connect").hidden = false;
         begin();
       }
-    } else say(t("QLDM cannot be reached. Is the computer on, and is this device in the same network?"));
+    } else say(t("QLDM cannot be reached. Is it open, and are both devices in the same network?"));
   }
   if (!document.hidden) next = setTimeout(refresh, wait);
 }

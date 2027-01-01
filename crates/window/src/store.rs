@@ -1,6 +1,6 @@
 //! Application state shared by all views.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
-use gpui::{App, AppContext, AsyncApp, ClickEvent, Context, Entity, EventEmitter, WeakEntity};
+use gpui::{App, AppContext, AsyncApp, ClickEvent, Context, Entity, EventEmitter, Pixels, Point, WeakEntity};
 use qldm_ipc::{Changes, Event as Happening, Folder, Reply, Request, Settings, Why};
 use qldm_system::prefs::Prefs;
 
@@ -54,6 +54,8 @@ pub struct Store {
     pub page: Page,
     pub section: Option<Section>,
     pub chosen: BTreeSet<i64>,
+    /// Addresses of the playlists whose downloads are shown
+    pub open: HashSet<String>,
     pub focus: Option<i64>,
     anchor: Option<i64>,
     pub details: bool,
@@ -121,6 +123,7 @@ impl Store {
             page: Page::Now,
             section: None,
             chosen: BTreeSet::new(),
+            open: HashSet::new(),
             focus: None,
             anchor: None,
             details: false,
@@ -570,6 +573,43 @@ impl Store {
     pub fn choose_all(&mut self, ids: &[i64], cx: &mut Context<Self>) {
         self.chosen = ids.iter().copied().collect();
         (self.anchor, self.focus) = (None, None);
+        cx.notify();
+    }
+
+    /// Selects all, or none if all are selected.
+    pub fn toggle_all(&mut self, ids: &[i64], cx: &mut Context<Self>) {
+        if ids.iter().all(|id| self.chosen.contains(id)) {
+            self.chosen.retain(|id| !ids.contains(id));
+        } else {
+            self.chosen.extend(ids);
+        }
+        cx.notify();
+    }
+
+    /// A click on the row of a playlist
+    pub fn click_list(&mut self, url: &str, ids: &[i64], e: &ClickEvent, cx: &mut Context<Self>) {
+        if e.click_count() == 2 {
+            self.unfold(url, cx);
+        } else if e.modifiers().secondary(cx) {
+            self.toggle_all(ids, cx);
+        } else {
+            self.choose_all(ids, cx);
+        }
+    }
+
+    /// The menu of a playlist
+    pub fn menu_of(&mut self, ids: &[i64], at: Point<Pixels>, cx: &mut Context<Self>) {
+        if !ids.iter().all(|id| self.chosen.contains(id)) {
+            self.choose_all(ids, cx);
+        }
+        cx.emit(Wish::Menu(at, self.chosen.iter().copied().collect()));
+    }
+
+    /// Shows or hides the downloads of a playlist.
+    pub fn unfold(&mut self, url: &str, cx: &mut Context<Self>) {
+        if !self.open.remove(url) {
+            self.open.insert(url.into());
+        }
         cx.notify();
     }
 
