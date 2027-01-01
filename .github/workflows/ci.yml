@@ -116,7 +116,7 @@ jobs:
           QLDM_UPDATES: https://github.com/${{ github.repository }}/releases/latest/download
       - name: Test yt-dlp and QuickJS
         shell: bash
-        run: QLDM_COMPONENTS="$PWD/target/package/files/video" cargo test --release --locked -p qldm-video --test real -- --ignored
+        run: QLDM_COMPONENTS="$PWD/target/package/files/video" cargo test --release --locked -p qldm-video --test real -- --ignored the_real_programs
       # test programs for the desktop tests
       - run: cargo build --release --locked --workspace --examples
       - name: Desktop tests
@@ -205,7 +205,7 @@ jobs:
       - name: Check that release builds contain no fault injection
         run: if grep -l QLDM_FAULT target/package/files/qldm*; then exit 1; fi
       - name: Test yt-dlp and QuickJS
-        run: QLDM_COMPONENTS="$PWD/target/package/files/video" cargo test --release --locked -p qldm-video --test real -- --ignored
+        run: QLDM_COMPONENTS="$PWD/target/package/files/video" cargo test --release --locked -p qldm-video --test real -- --ignored the_real_programs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
@@ -302,7 +302,7 @@ jobs:
       - name: Check that release builds contain no fault injection
         run: if grep -l QLDM_FAULT target/package/image/QLDM.app/Contents/MacOS/*; then exit 1; fi
       - name: Test yt-dlp and QuickJS
-        run: QLDM_COMPONENTS="$PWD/target/package/image/QLDM.app/Contents/Resources/video" cargo test --release --locked --target aarch64-apple-darwin -p qldm-video --test real -- --ignored
+        run: QLDM_COMPONENTS="$PWD/target/package/image/QLDM.app/Contents/Resources/video" cargo test --release --locked --target aarch64-apple-darwin -p qldm-video --test real -- --ignored the_real_programs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos

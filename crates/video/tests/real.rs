@@ -1,5 +1,3 @@
-#![cfg(windows)]
-
 use std::time::Duration;
 
 use qldm_video::{Looker, Programs, programs};
@@ -24,6 +22,7 @@ fn the_real_programs() {
     );
 }
 
+/// Not part of the continuous integration, because the site often refuses servers and frequent requests.
 #[test]
 #[ignore = "needs the network and the real programs"]
 fn the_prepared_player_script_is_kept() {
