@@ -44,6 +44,10 @@ jobs:
           said() { sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1; }
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [ "v$(said)" = "$GITHUB_REF_NAME" ] || { echo "::error::Version $(said) in Cargo.toml does not match the tag $GITHUB_REF_NAME"; exit 1; }
+            if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+              echo "::notice::$GITHUB_REF_NAME is already published."
+              exit
+            fi
             node tools/release.mjs notes
             { echo "ref=$GITHUB_REF_NAME"; echo "version=$(said)"; echo "changed=false"; } >> "$GITHUB_OUTPUT"
             exit

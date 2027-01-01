@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `ci/` is for changes to test before they are added to main
+    branches: [main, "ci/**"]
   pull_request:
   schedule:
     # check for new security advisories
