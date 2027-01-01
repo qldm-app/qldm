@@ -6551,7 +6551,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "qldm-cli"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "clap",
  "ctrlc",
@@ -6565,7 +6565,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-countries"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "flate2",
  "qldm-language",
@@ -6573,7 +6573,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-daemon"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aws-lc-rs",
  "ctrlc",
@@ -6595,7 +6595,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-desktop"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "block2 0.6.2",
  "ksni",
@@ -6615,7 +6615,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-engine"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aws-lc-rs",
  "libc",
@@ -6631,7 +6631,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-host"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "libc",
  "objc2-core-foundation",
@@ -6651,7 +6651,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-ipc"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "libc",
  "serde",
@@ -6662,7 +6662,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-language"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "flate2",
  "qldm-language-macro",
@@ -6672,18 +6672,18 @@ dependencies = [
 
 [[package]]
 name = "qldm-language-macro"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "qldm-mux"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "testkit",
 ]
 
 [[package]]
 name = "qldm-system"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "image",
  "libc",
@@ -6711,7 +6711,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-torrent"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "getrandom 0.4.4",
@@ -6733,7 +6733,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-video"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "flate2",
  "libc",
@@ -6751,7 +6751,7 @@ dependencies = [
 
 [[package]]
 name = "qldm-window"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -8434,7 +8434,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aws-lc-rs",
  "qldm-ipc",

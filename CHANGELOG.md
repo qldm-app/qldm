@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- The available qualities of a video are shown sooner.
+- Playlists and series are one row in the table, on the page *Completed* and on other devices, too. The row shows the total progress and opens the list of its videos.
+- Linux: Updated the D-Bus libraries `zbus` and `zgvariant` because of security vulnerabilities (RUSTSEC-2026-0751, RUSTSEC-2026-0752).
+
 ## 0.7.0
 
 - Added support for macOS 12 and later on Apple silicon and Intel processors (`.dmg`). The application is not notarized by Apple, so macOS asks for confirmation at the first start; see the guide.

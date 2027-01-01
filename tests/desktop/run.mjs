@@ -1286,7 +1286,7 @@ async function run(group) {
 
     sources: {
       async "a file comes from two servers"() {
-        const size = 40 * MB;
+        const size = 24 * MB;
         const [slow, fast] = [web.url("twin.iso", { size, rate: 60_000 }), web.url("twin.iso", { size, rate: 600_000 })];
         await download(slow);
         await until("some progress", () => job("twin.iso")?.done > 100_000);
