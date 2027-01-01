@@ -940,7 +940,10 @@ async function run(group) {
         await w.gone(/^other\.iso, /, "ListItem");
       },
       async "columns can be added, and the list is one click away"() {
+        // The window of the test before may still be closing and take the click.
+        await w.gone("Remove", "Button");
         await w.click("Columns", { role: "Button" });
+        await until("the menu", () => w.find("Folder", "MenuItem"), 3000).catch(() => w.click("Columns", { role: "Button" }));
         await w.click("Folder", { role: "MenuItem" });
         await until("the column", () => JSON.parse(readFileSync(prefsFile)).columns.some((c) => c.column === "folder"));
         await w.key("Escape");

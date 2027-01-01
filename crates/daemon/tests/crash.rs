@@ -421,7 +421,7 @@ fn killed_between_the_two_places_that_keep_a_new_address() {
         }
         let how = Serve {
             etag: Some("\"v\""),
-            rate: 2 * MB,
+            rate: MB,
             ..Default::default()
         };
         send_file(asked, out, &served, how);
@@ -431,7 +431,7 @@ fn killed_between_the_two_places_that_keep_a_new_address() {
         folder("daemon", "readdressed-files"),
     );
     let mut d = start(&data, Some("readdressed"));
-    d.settings(serde_json::json!({ "retries": 0 }));
+    d.settings(serde_json::json!({ "retries": 0, "connections": 1 }));
     let id = d.add(s.url("/old/x.bin"), &dir);
     d.until("some of it", |all| all[0].done > MB as u64);
     d.call(Request::Pause(Which::All));
