@@ -513,9 +513,10 @@ impl Place {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             let mut byte = [0];
-            if head.len() > 2048 || stream.read(&mut byte)? == 0 {
+            if head.len() > 2048 {
                 return Err(wrong("the other device gave no valid answer"));
             }
+            stream.read_exact(&mut byte)?;
             head.push(byte[0]);
         }
         if head.starts_with(b"HTTP/1.1 404") {
@@ -666,7 +667,9 @@ impl Help {
                     since = Instant::now();
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Helping::Over,
-                Err(e) if e.kind() == io::ErrorKind::InvalidData || e.kind() == io::ErrorKind::Other => {
+                Err(e) if e.kind() == io::ErrorKind::Other => return Helping::Failed(e.to_string()),
+                // After a change of the network, another device can have the old address.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData && self.peer.lock().unwrap().is_empty() => {
                     return Helping::Failed(e.to_string());
                 }
                 Err(e) if since.elapsed() > TRIES_FOR => return Helping::Failed(e.to_string()),
@@ -1022,6 +1025,7 @@ mod tests {
         cuts: Arc<AtomicUsize>,
         /// Connections from before it do not deliver anymore, but nobody is told.
         freezes: Arc<AtomicUsize>,
+        /// New connections are closed without an answer.
         is_gone: Arc<AtomicBool>,
     }
 
@@ -1035,7 +1039,12 @@ mod tests {
         let is_gone = Arc::new(AtomicBool::new(false));
         let gone = is_gone.clone();
         thread::spawn(move || {
-            for near in listener.incoming().flatten().filter(|_| !gone.load(SeqCst)) {
+            for mut near in listener.incoming().flatten() {
+                if gone.load(SeqCst) {
+                    // Read first, so that the connection is closed and not reset.
+                    let _ = near.read(&mut [0; 1024]);
+                    continue;
+                }
                 let far = TcpStream::connect((Ipv4Addr::LOCALHOST, to)).unwrap();
                 for (mut from, mut into) in [(near.try_clone().unwrap(), far.try_clone().unwrap()), (far, near)] {
                     let (stop, cut, before) = (stop.clone(), cut.clone(), cut.load(SeqCst));

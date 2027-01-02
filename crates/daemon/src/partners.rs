@@ -132,8 +132,9 @@ fn received(channel: &mut Channel) -> io::Result<Option<Word>> {
     }
 }
 
-/// Connects to several addresses at once, as a device is only at one of them. The fastest connection comes first.
-fn reached(places: &[String]) -> Vec<(String, TcpStream)> {
+/// Connects to several addresses at once, as a device is only at one of them. The fastest connection comes first. Another
+/// device can have an old address by now, so the others follow.
+fn reached(places: &[String]) -> impl Iterator<Item = (String, TcpStream)> + use<> {
     let (found, all) = std::sync::mpsc::channel();
     for place in places.iter().cloned() {
         let found = found.clone();
@@ -145,13 +146,7 @@ fn reached(places: &[String]) -> Vec<(String, TcpStream)> {
             let _ = found.send(stream.map(|s| (place, s)));
         });
     }
-    drop(found);
-    // Another device can have an old address by now, so the others are kept for a moment.
-    let Some(first) = all.iter().flatten().next() else {
-        return Vec::new();
-    };
-    let others = all.try_iter().flatten();
-    std::iter::once(first).chain(others).collect()
+    all.into_iter().flatten()
 }
 
 fn limited(text: &str) -> String {
@@ -646,7 +641,7 @@ impl Partners {
             let first = received(&mut channel)?;
             Ok::<_, io::Error>((address, channel, first))
         };
-        let known = reached(&bond.places).into_iter().find_map(|(a, s)| enter(a, s).ok());
+        let known = reached(&bond.places).find_map(|(a, s)| enter(a, s).ok());
         let found = known.or_else(|| {
             let port = |place: &String| place.rsplit_once(':')?.1.parse::<u16>().ok();
             let mut ports: Vec<u16> = bond.places.iter().filter_map(port).collect();
