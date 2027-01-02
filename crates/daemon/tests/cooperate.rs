@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{Daemon, start, start_at};
+use common::{Daemon, start};
 use qldm_ipc::{Cooperation, HelpState, Invited, NewDownload, Partner, Reply, Request, Standing, State, Which};
 use serde_json::json;
 use testkit::{MB, Serve, Server, folder, noise, send_file};
@@ -351,7 +351,7 @@ fn a_known_device_is_found_at_another_address() {
 
     for address in ["127.0.0.2", "127.0.0.3", "127.0.0.1"] {
         drop((main, other));
-        (main, other) = (start_at(&data, address), start_at(&others, address));
+        (main, other) = (common::start_at(&data, address), common::start_at(&others, address));
         let place = Some(format!("{address}:{port}"));
         until("the connection at another address", || {
             partners(&mut main)[0].online && partners(&mut other)[0].address == place
