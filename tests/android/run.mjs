@@ -70,12 +70,12 @@ const find = async (text) => {
   }
   await tap(text);
 };
-/** Types a text. A slow device can lose characters or show them late. */
+/** Types a text in short parts, because Android drops the keys of a command after 10 seconds. A slow device can show them late. */
 const type = async (field, text) => {
   const isThere = () => read().some((e) => e.text === text || /^•+$/.test(e.text));
   for (let i = 0; i < 3; i++) {
     await tap(field);
-    shell(`input text '${text}'`);
+    shell(text.match(/.{1,8}/g).map((part) => `input text '${part}'`).join("; "));
     try {
       return await until("the text", isThere, 15_000);
     } catch {
