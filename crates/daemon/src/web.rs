@@ -89,6 +89,7 @@ fn device_name(user_agent: &str) -> String {
         ("Linux", "Linux"),
     ]);
     let browser = first(&[
+        ("QLDM", "QLDM"),
         ("Edg", "Edge"),
         ("OPR/", "Opera"),
         ("SamsungBrowser/", "Samsung Internet"),
@@ -99,6 +100,26 @@ fn device_name(user_agent: &str) -> String {
         ("Safari/", "Safari"),
     ]);
     system.into_iter().chain(browser).collect::<Vec<_>>().join(", ")
+}
+
+/// Name of this device, which connected devices show
+fn own_name() -> Option<String> {
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok()?;
+    #[cfg(unix)]
+    let name = {
+        let mut name = [0u8; 256];
+        // SAFETY: both functions write at most the size of the buffer. Its last byte stays 0.
+        unsafe {
+            #[cfg(target_os = "android")]
+            libc::__system_property_get(c"ro.product.model".as_ptr(), name.as_mut_ptr().cast());
+            #[cfg(not(target_os = "android"))]
+            libc::gethostname(name.as_mut_ptr().cast(), name.len() - 1);
+        }
+        let name = name.split(|b| *b == 0).next()?;
+        String::from_utf8_lossy(name).trim_end_matches(".local").to_owned()
+    };
+    (!name.is_empty()).then_some(name)
 }
 
 fn is_same(a: &str, b: &str) -> bool {
@@ -283,6 +304,13 @@ impl Web {
             saved_at,
         });
         Ok(())
+    }
+
+    pub fn rename_device(&self, id: i64, name: &str) {
+        let mut all = self.connected.lock().unwrap();
+        if let Some(c) = all.iter_mut().find(|c| c.device.id == id) {
+            c.device.name = name.into();
+        }
     }
 
     pub fn forget_devices(&self, id: Option<i64>) {
@@ -718,7 +746,7 @@ impl Client {
             })
         };
         let items: Vec<Value> = open.take(MOST_OPEN).chain(done.take(MOST_DONE)).map(shown).collect();
-        json!({ "items": items, "speed": status.speed, "limit": self.queue.settings().rate_limit })
+        json!({ "items": items, "speed": status.speed, "limit": self.queue.settings().rate_limit, "name": own_name() })
     }
 
     fn act(&self, what: &str, order: Order) -> Result<Value, Problem> {
@@ -984,6 +1012,7 @@ mod tests {
         assert_eq!(device_name(iphone), "iPhone, Safari");
         assert_eq!(device_name(edge), "Windows, Edge");
         assert_eq!(device_name(android), "Android, Chrome");
+        assert_eq!(device_name("QLDM (Android)"), "Android, QLDM");
         assert_eq!(device_name("<b>"), "");
     }
 

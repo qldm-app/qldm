@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="storage" path="." />
+    <!-- SD cards and USB drives. Only the files that the user opens or shares are made available. -->
+    <root-path name="cards" path="storage/" />
+    <files-path name="log" path="queue/qldmd.log" />
+</paths>

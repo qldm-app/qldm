@@ -2,7 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use qldm_torrent::{Info, Job, Options, Order, Share, Torrents};
+use testkit::Folder;
 
 use qldm_ipc::{Client, Download, Error, NewDownload, Reply, Request, State, pipe_name};
 
@@ -145,4 +149,65 @@ pub fn files(dir: &Path) -> Vec<PathBuf> {
     let mut all: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     all.sort();
     all
+}
+
+/// A torrent that is shared on this computer
+pub struct Giver {
+    pub torrents: Arc<Torrents>,
+    pub job: Job,
+    pub info: Info,
+    pub peers: String,
+    /// The torrent file
+    pub file: PathBuf,
+}
+
+pub fn link(info: &Info) -> String {
+    format!("magnet:?xt=urn:btih:{}", info.hash)
+}
+
+/// Shares files, whose torrent is `bytes`.
+pub fn give(dir: &Folder, all: &[(&[&str], &[u8])], bytes: Vec<u8>) -> Giver {
+    let file = dir.join("given.torrent");
+    std::fs::write(&file, &bytes).unwrap();
+    let options = Options {
+        listen: Some("127.0.0.1:0".parse().unwrap()),
+        search: false,
+        ..Default::default()
+    };
+    let torrents = Torrents::new(&dir.join("giver"), options);
+    let info = torrents.remember(&bytes).unwrap();
+    let root = dir.join("given");
+    for (path, content) in all {
+        let file = root.join(path.iter().collect::<PathBuf>());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+    let share = Share { on: true, ratio: 0. };
+    let order = Order {
+        link: link(&info),
+        chosen: None,
+        dir: dir.to_path_buf(),
+        name: None,
+        ledger: None,
+        share,
+        given: 0,
+        only_look: false,
+    };
+    let job = Job::finished(&root, order, &torrents).unwrap();
+    job.share(share);
+    let began = Instant::now();
+    let address = loop {
+        if let Some(a) = torrents.address() {
+            break a;
+        }
+        assert!(began.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    Giver {
+        torrents,
+        job,
+        info,
+        peers: address.to_string(),
+        file,
+    }
 }

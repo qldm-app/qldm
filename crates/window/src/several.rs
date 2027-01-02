@@ -177,17 +177,7 @@ impl Several {
     }
 
     fn empty(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (by_type, usual, folders) = {
-            let s = store.read(cx);
-            (!s.state.settings.categories.is_empty(), s.usual_folder(), s.folders())
-        };
-        let folder = cx.new(|cx| FolderField::new(store.clone(), &usual, folders, window, cx));
-        folder.update(cx, |f, cx| {
-            f.keep();
-            if by_type {
-                f.leave_open(t!("Category folders"), window, cx);
-            }
-        });
+        let folder = FolderField::by_type(&store, t!("Category folders"), window, cx);
         let words = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter by name")));
         let typed = cx.subscribe(&words, |this: &mut Self, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {

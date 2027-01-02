@@ -103,9 +103,11 @@ const SETUP: &str = "setup.exe";
 const SETUP: &str = "QLDM.dmg";
 #[cfg(target_os = "linux")]
 const SETUP: &str = "QLDM.AppImage";
+#[cfg(target_os = "android")]
+const SETUP: &str = "QLDM.apk";
 
 /// The AppImage or the application bundle, if its folder is writable. Other packages are updated by the system or the user.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 fn installed_in() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     #[cfg(target_os = "macos")]
@@ -115,6 +117,12 @@ fn installed_in() -> Option<PathBuf> {
     let folder = std::ffi::CString::new(image.parent()?.as_os_str().as_bytes()).ok()?;
     // SAFETY: `folder` is a zero-terminated string.
     (unsafe { libc::access(folder.as_ptr(), libc::W_OK) } == 0).then_some(image)
+}
+
+/// Android installs updates itself after the user confirms.
+#[cfg(target_os = "android")]
+fn installed_in() -> Option<PathBuf> {
+    None
 }
 
 /// Folder of the program if the installer placed it there.
@@ -355,6 +363,11 @@ fn run(new: &Path, bundle: &Path, home: &Path) -> io::Result<std::process::Child
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
+}
+
+#[cfg(target_os = "android")]
+fn run(_: &Path, _: &Path, _: &Path) -> io::Result<std::process::Child> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Replaces the AppImage and starts the new one, which ends this version. The old file stays valid while it runs.

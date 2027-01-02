@@ -232,7 +232,8 @@ fn all(video: &Video) -> Vec<(Choice, Plan)> {
             .rfind(|f| size(f).is_some_and(|h| h <= 480))
             .or_else(|| whole().next())
     });
-    if let Some(f) = source.filter(|_| !seen.contains(&"MP3")) {
+    // Android has no encoder for MP3.
+    if let Some(f) = source.filter(|_| !seen.contains(&"MP3") && cfg!(not(target_os = "android"))) {
         found.push(only_sound(video, f, "mp3", "MP3", false));
     }
     found

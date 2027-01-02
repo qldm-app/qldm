@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, MouseButton, MouseDownEvent,
-    Render, Role, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, DragMoveEvent, Entity, FocusHandle, IntoElement, MouseButton,
+    MouseDownEvent, Render, Role, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 use gpui_component::scroll::ScrollableElement;
 use qldm_ipc::{Decision, Destination, Download, Request, video::Step};
@@ -15,7 +15,7 @@ use qldm_system::prefs::View;
 use crate::acts::{Act, can_pause, doing, page_of, unfold};
 use crate::current::Current;
 use crate::kit::{self, Button, Says, heading, icon, one_line, still, tile};
-use crate::look::{SIDE, Type, look};
+use crate::look::{Look, SIDE, Type, look};
 use crate::settings::Section;
 use crate::side::Side as _;
 use crate::stack::{Seen, Stack};
@@ -71,6 +71,36 @@ pub struct NowPage {
     head: Entity<Head>,
     list: Entity<List>,
     table: Entity<Table>,
+}
+
+/// The speed of a row, with the size of the text and the height of the line
+fn speed(number: String, unit: String, (big, row): (f32, f32), l: &Look) -> Div {
+    div()
+        .row()
+        .items_baseline()
+        .gap(px(4.))
+        .child(div().title(big).line_height(px(row)).child(number))
+        .child(div().text_size(px(12.)).text_color(l.dim).child(unit))
+}
+
+/// The end of a row, with the speed and a second line
+fn at_end(first: Div, second: String, (big, row): (f32, f32), l: &Look) -> Div {
+    div()
+        .flex_none()
+        .w(px(104.))
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap(px(1.))
+        .child(first)
+        .child(
+            div()
+                .line_height(px(row - 2.))
+                .text_size(px(big - 3.))
+                .text_color(l.dim)
+                .whitespace_nowrap()
+                .child(second),
+        )
 }
 
 impl NowPage {
@@ -724,31 +754,7 @@ impl List {
                     )
                     .child(strip),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(104.))
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(1.))
-                    .child(
-                        div()
-                            .row()
-                            .items_baseline()
-                            .gap(px(4.))
-                            .child(div().title(big).line_height(px(row)).child(number))
-                            .child(div().text_size(px(12.)).text_color(l.dim).child(unit)),
-                    )
-                    .child(
-                        div()
-                            .line_height(px(row - 2.))
-                            .text_size(px(big - 3.))
-                            .text_color(l.dim)
-                            .whitespace_nowrap()
-                            .child(left),
-                    ),
-            )
+            .child(at_end(speed(number, unit, (big, row), &l), left, (big, row), &l))
             .into_any_element()
     }
 
@@ -818,31 +824,15 @@ impl List {
                     .child(bar(g.progress, g.speed > 0, (colour, l.track, l.ink), height)),
             )
             .child(buttons)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(104.))
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(1.))
-                    .child(match g.running {
-                        0 => div().line_height(px(row)).child(number),
-                        _ => div()
-                            .row()
-                            .items_baseline()
-                            .gap(px(4.))
-                            .child(div().title(big).line_height(px(row)).child(number))
-                            .child(div().text_size(px(12.)).text_color(l.dim).child(unit)),
-                    })
-                    .child(
-                        div()
-                            .line_height(px(row - 2.))
-                            .text_size(px(big - 3.))
-                            .text_color(l.dim)
-                            .child(percent),
-                    ),
-            )
+            .child(at_end(
+                match g.running {
+                    0 => div().line_height(px(row)).child(number),
+                    _ => speed(number, unit, (big, row), &l),
+                },
+                percent,
+                (big, row),
+                &l,
+            ))
             .into_any_element()
     }
 

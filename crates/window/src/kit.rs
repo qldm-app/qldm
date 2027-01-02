@@ -486,6 +486,43 @@ pub fn label(text: impl Into<SharedString>, cx: &App) -> Div {
     div().text_color(look(cx).dim).pb(px(6.)).child(text.into())
 }
 
+/// The bar for several `tab`s
+pub fn tabs(l: &Look) -> Stateful<Div> {
+    div()
+        .id("tabs")
+        .role(Role::TabList)
+        .row()
+        .flex_none()
+        .gap(px(4.))
+        .p(px(3.))
+        .rounded(l.capsule(9.))
+        .rim(l)
+        .bg(l.up2)
+}
+
+pub fn tab(name: &'static str, on: bool, l: &Look) -> Stateful<Div> {
+    let ring = l.ink;
+    div()
+        .id(name)
+        .role(Role::Tab)
+        .aria_label(name)
+        .aria_selected(on)
+        .focusable()
+        .tab_index(0)
+        .flex_1()
+        .row()
+        .justify_center()
+        .rounded(l.capsule(7.))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .text_color(if on { l.ink } else { l.dim })
+        .when(on, |d| d.bg(if l.glass { l.up3 } else { l.bg }).strong())
+        .focus_visible(move |s| s.border_color(ring))
+        .child(name)
+}
+
 fn turned(id: impl Into<ElementId>, role: Role, name: SharedString, on: bool) -> Stateful<Div> {
     div()
         .id(id.into())

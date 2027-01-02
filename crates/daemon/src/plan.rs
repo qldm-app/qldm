@@ -203,6 +203,12 @@ fn power(what: Then) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::other(done.to_string()))
 }
 
+/// Apps cannot switch the device off.
+#[cfg(target_os = "android")]
+fn power(_: Then) -> std::io::Result<()> {
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn power(what: Then) -> std::io::Result<()> {
     let word = match what {

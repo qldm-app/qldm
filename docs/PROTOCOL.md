@@ -89,6 +89,7 @@ methods return `unknown_method`.
 | `take_items` | `id` of the feed, `urls` of the items | `done`. Downloads the items |
 | `devices` | – | `devices`: the connected devices with `id`, `name`, `added_at` and `seen_at` |
 | `reject` | `id` of the `visitor` in `status` | `done`. Refuses a device that wants to connect |
+| `rename_device` | `id`, `name` | `done`. Changes the name that is shown for a connected device |
 | `disconnect` | optional `id` | `done`. Ends the access of a device, or of all without `id` |
 | `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |
 | `export` | `path`; optional `prefs` (any JSON) | `count`: number of downloads in the file |

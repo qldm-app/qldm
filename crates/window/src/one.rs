@@ -320,40 +320,12 @@ impl One {
     fn tabs(&self, d: &Download, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = look(cx).clone();
         let tabs = Tab::of(d.torrent.is_some()).iter().map(|tab| {
-            let (tab, on, ring) = (*tab, *tab == self.tab, l.ink);
-            div()
-                .id(tab.name())
-                .role(Role::Tab)
-                .aria_label(tab.name())
-                .aria_selected(on)
-                .focusable()
-                .tab_index(0)
-                .flex_1()
-                .row()
-                .justify_center()
+            let tab = *tab;
+            kit::tab(tab.name(), tab == self.tab, &l)
                 .py(px(4.))
-                .rounded(l.capsule(7.))
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .cursor_pointer()
-                .whitespace_nowrap()
-                .text_color(if on { l.ink } else { l.dim })
-                .when(on, |d| d.bg(if l.glass { l.up3 } else { l.bg }).strong())
-                .focus_visible(move |s| s.border_color(ring))
                 .on_click(cx.listener(move |one, _, _, cx| one.show(tab, cx)))
-                .child(tab.name())
         });
-        div()
-            .id("tabs")
-            .role(Role::TabList)
-            .row()
-            .flex_none()
-            .gap(px(4.))
-            .p(px(3.))
-            .rounded(l.capsule(9.))
-            .rim(&l)
-            .bg(l.up2)
-            .children(tabs)
+        kit::tabs(&l).children(tabs)
     }
 
     fn head(&self, d: &Download, colour: Hsla, l: &Look, cx: &App) -> Div {

@@ -73,17 +73,7 @@ impl EventEmitter<Closed> for Options {}
 
 impl Options {
     pub fn new(store: Entity<Store>, link: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (by_type, usual, folders) = {
-            let s = store.read(cx);
-            (!s.state.settings.categories.is_empty(), s.usual_folder(), s.folders())
-        };
-        let folder = cx.new(|cx| FolderField::new(store.clone(), &usual, folders, window, cx));
-        folder.update(cx, |f, cx| {
-            f.keep();
-            if by_type {
-                f.leave_open(t!("Category folder"), window, cx);
-            }
-        });
+        let folder = FolderField::by_type(&store, t!("Category folder"), window, cx);
         let mut input = |hint: &'static str, value: String| {
             cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value))
         };

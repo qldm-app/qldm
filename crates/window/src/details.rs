@@ -12,7 +12,7 @@ use qldm_ipc::{Download, Happened, Piece, Reply, Request, State as Doing};
 
 use crate::acts::{Act, can_pause, can_resume, doing};
 use crate::files::Files;
-use crate::kit::{Button, Says, one_line, para, tile};
+use crate::kit::{self, Button, Says, one_line, para, tile};
 use crate::look::{Look, Type, look};
 use crate::side::Side as _;
 use crate::state::REST;
@@ -122,25 +122,8 @@ impl Details {
                 false => matches!(self.tab, Tab::Files | Tab::Peers),
             };
             let on = self.tab == tab || (tab == Tab::Progress && gone);
-            let ring = l.ink;
-            div()
-                .id(name)
-                .role(Role::Tab)
-                .aria_label(name)
-                .aria_selected(on)
-                .focusable()
-                .tab_index(0)
-                .flex_1()
-                .row()
-                .justify_center()
+            kit::tab(name, on, &l)
                 .py(px(3.))
-                .rounded(l.capsule(7.))
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .cursor_pointer()
-                .text_color(if on { l.ink } else { l.dim })
-                .when(on, |d| d.bg(if l.glass { l.up3 } else { l.bg }).strong())
-                .focus_visible(move |s| s.border_color(ring))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.tab = tab;
                     let store = t.store.clone();
@@ -150,18 +133,8 @@ impl Details {
                     t.look_inside(false, cx);
                     cx.notify();
                 }))
-                .child(name)
         };
-        div()
-            .id("tabs")
-            .role(Role::TabList)
-            .row()
-            .flex_none()
-            .gap(px(4.))
-            .p(px(3.))
-            .rounded(l.capsule(9.))
-            .rim(&l)
-            .bg(l.up2)
+        kit::tabs(&l)
             .child(tab(t!("Progress"), Tab::Progress))
             .child(match torrent {
                 true => tab(t!("Files"), Tab::Files),

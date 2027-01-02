@@ -149,6 +149,11 @@ pub enum Request {
     Reject {
         id: i64,
     },
+    /// Changes the name that is shown for a connected device.
+    RenameDevice {
+        id: i64,
+        name: String,
+    },
     /// Ends the access of a device, or of all without `id`.
     Disconnect {
         #[serde(default)]
@@ -723,11 +728,13 @@ impl Default for Settings {
             ask: Ask::Always,
             ask_above: 50 << 20,
             ask_except: Vec::new(),
-            fetch_while_asking: 256 << 20,
+            // A phone may pay for its data.
+            fetch_while_asking: if cfg!(target_os = "android") { 0 } else { 256 << 20 },
             work: WorkPlace::SameDrive,
             work_dir: None,
             keep_leftovers: 30,
-            share: true,
+            // Seeding needs battery power and mobile data.
+            share: cfg!(not(target_os = "android")),
             share_ratio: 1.,
             upload_limit: 1 << 20,
             let_in: false,

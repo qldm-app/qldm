@@ -11,25 +11,8 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Where {
-    Front,
-    Corner,
-    Near(i32, i32),
-    /// The top left corner
-    At(i32, i32),
-}
-
-/// Distance from the edges of the screen.
-pub const EDGE: f32 = 14.0;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Area {
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-}
+use crate::placing::{Area, corner};
+pub use crate::placing::{EDGE, Where, is_window_in_front, window_is_in_front};
 
 pub fn has_corner() -> bool {
     true
@@ -76,35 +59,9 @@ fn work_area(at: Where) -> Option<Area> {
 }
 
 /// The free part of the screen that contains a point, or of the nearest one.
-fn nearest(screens: &[(Area, Area)], (x, y): (i32, i32)) -> Option<Area> {
-    let beyond = |v: i32, from: i32, size: i32| i64::from((from - v).max(v - (from + size - 1)).max(0));
-    let distance = |a: &Area| beyond(x, a.left, a.width).pow(2) + beyond(y, a.top, a.height).pow(2);
-    let found = screens.iter().min_by_key(|(whole, _)| distance(whole));
+fn nearest(screens: &[(Area, Area)], at: (i32, i32)) -> Option<Area> {
+    let found = screens.iter().min_by_key(|(whole, _)| whole.distance(at));
     found.map(|(_, free)| *free)
-}
-
-fn corner(at: Where, work: Area, (width, height): (i32, i32), edge: i32) -> (i32, i32) {
-    let (right, bottom) = (work.left + work.width, work.top + work.height);
-    let (x, y) = match at {
-        Where::At(x, y) => {
-            return (
-                x.min(right - width).max(work.left),
-                y.min(bottom - height).max(work.top),
-            );
-        }
-        Where::Front => (
-            work.left + (work.width - width) / 2,
-            work.top + (work.height - height) * 2 / 5,
-        ),
-        Where::Corner => (right - width - edge, bottom - height - edge),
-        // The menu bar is at the top.
-        Where::Near(x, y) if y < work.top + work.height / 2 => (x - width / 2, work.top + edge / 2),
-        Where::Near(x, _) => (x - width / 2, bottom - height - edge),
-    };
-    (
-        x.min(right - width - edge).max(work.left + edge),
-        y.min(bottom - height).max(work.top),
-    )
 }
 
 fn put(window: &NSWindow, (x, y): (i32, i32), (width, height): (f64, f64)) {
@@ -244,32 +201,6 @@ pub fn is_screen_taken() -> bool {
         }
     }
     covers
-}
-
-fn looking() -> std::io::Result<std::fs::File> {
-    let file = qldm_ipc::data_dir()?.join("window.lock");
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(file)
-}
-
-/// Whether the main window is the active one. The window holds a lock during this time, because the tray icon and the
-/// window are the same application for macOS.
-pub fn is_window_in_front() -> bool {
-    let locked = |f: std::fs::File| matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock));
-    looking().is_ok_and(locked)
-}
-
-pub fn window_is_in_front(yes: bool) {
-    static HELD: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
-    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    if !yes {
-        *held = None;
-    } else if held.is_none() {
-        *held = looking().ok().filter(|f| f.try_lock().is_ok());
-    }
 }
 
 pub fn wants_motion() -> bool {

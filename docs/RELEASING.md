@@ -1,7 +1,7 @@
 # Release process
 
 Releases are built, tested and published by GitHub Actions (`.github/workflows/release.yml`). Each release contains the Windows installer, the portable archive, the
-Linux packages (AppImage, `.deb`, `.tar.gz`), the macOS disk image, `SHA256SUMS.txt`, the source code of yt-dlp (`yt-dlp-sources.zip`) and the signed update information (`update.json`).
+Linux packages (AppImage, `.deb`, `.tar.gz`), the macOS disk image, the Android packages, `SHA256SUMS.txt`, the source code of yt-dlp (`yt-dlp-sources.zip`) and the signed update information (`update.json`).
 
 ## Versioning
 
@@ -69,6 +69,8 @@ QLDM is released under the [MIT License](../LICENSE). Allowed licenses for depen
 | Rust standard library | MIT or Apache-2.0 | Notices of the toolchain |
 | yt-dlp (Windows, Linux and macOS builds) | GPL-3.0-or-later as a whole, source under the Unlicense | License texts and complete source code |
 | QuickJS-ng | MIT | License text |
+| Python with OpenSSL, SQLite and other libraries (Android) | PSF-2.0, Apache-2.0 and other permissive licenses | License texts |
+| AndroidX and Kotlin (Android) | Apache-2.0 | License text |
 
 No dependency contains a `NOTICE` file. The MPL-2.0 applies only to the files of `option-ext`, which is an explicit exception in `deny.toml`.
 
@@ -87,6 +89,11 @@ unmodified; `installer/package.sh` defines its version and hash.
 ### macOS application
 
 The bundle has an ad-hoc signature (`codesign --sign -`). A signature that Gatekeeper accepts requires a paid Apple Developer account and notarization.
+
+### Android packages
+
+`installer/package-android.sh` creates a package for each type of processor, and the workflow signs them with the key in the secrets `QLDM_ANDROID_KEY` (Base64) and `QLDM_ANDROID_KEY_PASSWORD`.
+Android installs an update only if it has the same signature as the installed version. The app contains yt-dlp as Python files under the Unlicense, not the build that falls under the GPL.
 
 ### Libraries
 

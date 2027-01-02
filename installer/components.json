@@ -17,6 +17,21 @@
       "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos.zip",
       "sha256": "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991"
     },
+    "android": {
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp",
+      "sha256": "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf",
+      "python": {
+        "version": "3.14.11",
+        "aarch64": {
+          "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-aarch64-linux-android.tar.gz",
+          "sha256": "7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4"
+        },
+        "x86_64": {
+          "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-x86_64-linux-android.tar.gz",
+          "sha256": "01b813a6500a0408a5294883dec293ccd8aff1c8a906e4701aa097176c4b0cd0"
+        }
+      }
+    },
     "sourceSha256": "8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25"
   },
   {
@@ -39,6 +54,16 @@
       "intel": {
         "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-darwin-x86_64",
         "sha256": "e1238931b00aa6957cd47d87708d01004c316be42e35bc973e54b519f75ea0a1"
+      }
+    },
+    "android": {
+      "aarch64": {
+        "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-linux-aarch64",
+        "sha256": "c2169b136a273bd2663285eced4f6a192ed2d1786bc29e3e24b723dbd4ddbf12"
+      },
+      "x86_64": {
+        "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-linux-x86_64",
+        "sha256": "a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb"
       }
     }
   }

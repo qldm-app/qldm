@@ -6,6 +6,7 @@
 - [Several files at once](#several-files-at-once)
 - [Feeds](#feeds)
 - [Control from other devices](#control-from-other-devices)
+- [Android app](#android-app)
 - [Download confirmation](#download-confirmation)
 - [Browser integration](#browser-integration)
 - [Videos](#videos)
@@ -29,6 +30,9 @@
 | `QLDM-<version>-x86_64.AppImage` | Linux. A single file that updates itself |
 | `qldm_<version>_amd64.deb` | Debian, Ubuntu, Linux Mint and other distributions based on them |
 | `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
+| `QLDM-<version>-android-arm64-v8a.apk` | Android phones and tablets |
+| `QLDM-<version>-android-armeabi-v7a.apk` | Android devices with a 32-bit processor. Without the sites that need yt-dlp |
+| `QLDM-<version>-android-x86_64.apk` | Android on Intel and AMD processors, such as Chromebooks and emulators |
 
 ### Windows
 
@@ -166,16 +170,42 @@ downloaded. Items that were already in the feed can be downloaded one by one.
 
 Turn on *Settings → Other devices → Control from other devices*. Then connect the device:
 
-1. Scan the QR code with a phone or tablet in the same network, or open the address in its browser.
+1. Scan the QR code with a phone or tablet in the same network, or open the address in its browser. Android devices use the [app](#android-app): select *Open in the QLDM app* on the page, or scan the code under *Settings → Other devices → Control another device*.
 2. Select *Connect* on the device. The computer shows a window with the name and address of the device and a PIN.
 3. Enter the PIN on the device.
 
-The page shows the downloads, adds links, pauses and resumes. Completed videos and music can be played on the device, and the button next to *Play* saves the file there. The device stays connected until you disconnect it in the same settings.
+The page shows the downloads, adds links, pauses and resumes. Completed videos and music can be played on the device, and the button next to *Play* saves the file there. The device stays connected until you disconnect it in the same settings. The button with the pencil changes its name in the list.
+
+To use the page on Android without the app, turn on *Desktop site* in the menu of the browser.
 
 The QR code contains only the address, so it gives no access by itself. A PIN is valid for five minutes, works once, and only for the device that asked for it. If you do not know the device, select *Reject*. It
 cannot ask again for ten minutes.
 
 The connection is not encrypted, so use it only in networks that you trust. Windows may ask whether QLDM may accept connections from the network.
+
+## Android app
+
+Requires Android 8 or later.
+
+1. Open `QLDM-<version>-android-arm64-v8a.apk` on the device.
+2. Android asks whether the browser or file manager may install apps. Allow it for this installation.
+
+On Huawei phones, AppGallery can show *Threat detected* and that the app "does not meet Huawei quality and security standards". On a phone with EMUI 16, the same message appeared for empty test apps, while the virus scan of the phone found nothing in QLDM. *Install* continues the installation.
+
+The app downloads files, videos, playlists and torrents on the device itself, with the same queues, schedule, feeds and rules for sites as on a computer. To add a download, tap *+*, or use *Share* in the browser
+or another app and select QLDM. Files are saved in the folder *Download* of the device, or on an SD card with Android 11 and later.
+
+Downloads continue while the app is closed; a notification shows their progress. Some manufacturers stop apps in the background to save power. If downloads stop, allow QLDM to run in the background in the battery settings of the system.
+
+**Control another device:** The app shows and adds the downloads of QLDM on a computer, phone or tablet in the same network.
+
+1. On the other device, turn on *Settings → Other devices → Control from other devices*.
+2. In the app, select *Settings → Other devices → Control another device → Scan QR code*, or enter the address that the other device shows, such as `192.168.1.20:8130`.
+3. Enter the PIN that the other device shows.
+
+The camera app of the phone opens the same code in the browser. Select *Open in the QLDM app* there to continue in the app.
+
+After that, the button next to the search opens the connected devices. Their names can be changed under *Settings → Other devices*. *Save to this device* copies a completed file to the phone. Playlists can only be added on the device itself.
 
 ## Download confirmation
 
@@ -199,12 +229,12 @@ All other files are saved to the default folder. Under *Settings → General*, c
 
 ## Browser integration
 
-The extension works with Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and with Firefox and browsers based on it.
+The extension works with Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, LibreWolf, Waterfox and Zen. Safari is partially supported, without the extension: copy the link and paste it into QLDM.
 
-QLDM offers the extension in the window *Add QLDM to your browser* until one browser has it. The extension is not available in the extension stores yet and
-must be loaded manually. *Settings → Browsers* shows the steps for each installed browser.
+QLDM offers the extension in the window *Add QLDM to your browser* until one browser has it. The extension is on its way to the
+browser stores. Until they have reviewed it, it is loaded manually. *Settings → Browsers* shows the steps for each installed browser.
 
-**Chromium-based browsers**
+**Chrome, Edge, Brave, Opera, Vivaldi and Chromium**
 
 1. Open `chrome://extensions`.
 2. Turn on *Developer mode*.
@@ -212,7 +242,7 @@ must be loaded manually. *Settings → Browsers* shows the steps for each instal
    and `~/.local/share/qldm/extension` for the AppImage. On macOS it is `/Applications/QLDM.app/Contents/Resources/extension`; press
    <kbd>Command</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the dialog to enter it.
 
-**Firefox**
+**Firefox, LibreWolf, Waterfox and Zen**
 
 1. Open `about:debugging` and select *This Firefox*.
 2. Click *Load Temporary Add-on…* and select `extension/manifest.json`.
@@ -323,6 +353,8 @@ QLDM checks for updates once a day and shows a notification when one is availabl
 during the update and resume afterwards. To check manually or turn off automatic checks, open *Settings → About*.
 
 The portable version, the Debian package and the `.tar.gz` archive do not update themselves; they link to the download page. Downgrading is not supported.
+
+In the Android app, a dot at *Settings* shows that a new version is available, and the first row there opens the download page. Android installs the new package over the old version, and the downloads and settings are kept.
 
 ## Keyboard shortcuts
 

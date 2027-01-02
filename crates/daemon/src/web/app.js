@@ -358,9 +358,17 @@ async function refresh() {
   }
   if (!document.hidden) next = setTimeout(refresh, wait);
 }
-document.addEventListener("visibilitychange", () => document.hidden || refresh());
 
 loadTexts().then(() => {
+  // On Android, the app is used instead of the page.
+  if (/Android/.test(navigator.userAgent)) {
+    const [open, get] = $("app").children;
+    open.textContent = t("Open in the QLDM app");
+    open.href = `qldm://${location.hostname}:${location.port || 80}`;
+    get.textContent = t("Download the app");
+    $("app").hidden = false;
+    return;
+  }
   $("link").placeholder = t("Paste a link");
   $("link").setAttribute("aria-label", t("Paste a link"));
   $("limit").setAttribute("aria-label", t("Speed limit"));
@@ -370,5 +378,6 @@ loadTexts().then(() => {
   $("connect").querySelector("h2").textContent = t("Connect this device");
   $("back").textContent = t("Cancel");
   $("connect").querySelector(".key").textContent = t("Connect");
+  document.addEventListener("visibilitychange", () => document.hidden || refresh());
   refresh();
 });

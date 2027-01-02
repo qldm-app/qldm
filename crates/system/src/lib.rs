@@ -14,6 +14,8 @@ mod pictures;
 #[cfg_attr(target_os = "linux", path = "linux/places.rs")]
 #[cfg_attr(target_os = "macos", path = "mac/places.rs")]
 pub mod places;
+#[cfg(unix)]
+mod placing;
 pub mod player;
 pub mod prefs;
 #[cfg_attr(target_os = "linux", path = "linux/previews.rs")]

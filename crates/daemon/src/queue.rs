@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -140,6 +140,8 @@ pub struct Queue {
     torrents: Arc<Torrents>,
     updates: Updates,
     cut: AtomicI32,
+    /// No download may use the network, see `hold`.
+    held: AtomicBool,
     data_dir: PathBuf,
     web: Web,
     pub(crate) feeds: crate::feeds::Feeds,
@@ -200,6 +202,7 @@ impl Queue {
             noticed: Condvar::new(),
             news: Mutex::new(News::new()),
             cut: AtomicI32::new(0),
+            held: AtomicBool::new(false),
             data_dir: data_dir.to_path_buf(),
             web: Web::new(store.devices()?)?,
             feeds: Default::default(),
@@ -386,9 +389,10 @@ impl Queue {
                 ..
             } = &mut *state;
             let clock = Clock::now();
+            let held = self.held.load(SeqCst);
             let before = jobs.values().filter(|j| j.active).count();
             for job in jobs.values_mut().filter(|j| j.active) {
-                let is_open = job.forced || job.row.asks || clock.is_open(job.row.queue, settings);
+                let is_open = !held && (job.forced || job.row.asks || clock.is_open(job.row.queue, settings));
                 if let Some(d) = job.download.clone() {
                     let status = d.status();
                     count(job, &d, &status, counted, clock.day);
@@ -401,7 +405,12 @@ impl Queue {
                 self.changed.notify_all();
             }
             let sharing = jobs.values_mut().filter(|j| j.row.sharing.is_active());
-            let sharing = sharing.map(|j| self.look_after(j, settings)).filter(|s| *s).count();
+            let sharing = if held {
+                sharing.for_each(|j| self.interrupt_sharing(j));
+                0
+            } else {
+                sharing.map(|j| self.look_after(j, settings)).filter(|s| *s).count()
+            };
             self.divide(jobs, clock.limit(settings), settings.upload_limit);
             let mut in_line: HashMap<u32, usize> = HashMap::new();
             for job in jobs.values().filter(|j| j.active) {
@@ -438,7 +447,7 @@ impl Queue {
                 let in_line = in_line.entry(line.id).or_default();
                 let is_full = line.max_active > 0 && *in_line >= line.max_active as usize;
                 let may = job.forced || job.row.asks || clock.is_open(line.id, settings) && !is_full;
-                if job.at_once || may && active < settings.max_active as usize {
+                if !held && (job.at_once || may && active < settings.max_active as usize) {
                     let started = usize::from(self.start(job, settings));
                     active += started;
                     *in_line += started;
@@ -459,7 +468,9 @@ impl Queue {
             } else if sharing > 0 {
                 Duration::from_secs(1)
             } else {
-                let due = jobs.values().filter(|j| j.may_start()).filter_map(|j| j.retry_at).min();
+                // Those that are due already wait for something else.
+                let due = jobs.values().filter(|j| j.may_start()).filter_map(|j| j.retry_at);
+                let due = due.filter(|at| *at > now).min();
                 due.map_or(Duration::from_secs(3600), |at| {
                     at.saturating_duration_since(now) + Duration::from_millis(10)
                 })
@@ -514,11 +525,23 @@ impl Queue {
         false
     }
 
-    fn end_sharing(&self, job: &mut Job, then: Sharing) {
+    /// Seeding goes on when the downloads no longer wait.
+    fn interrupt_sharing(&self, job: &mut Job) {
+        if job.row.want == Want::Done && !job.active && job.row.to.is_none() {
+            self.stop_torrent(job);
+            job.download = None;
+        }
+    }
+
+    fn stop_torrent(&self, job: &mut Job) {
         if let Some(torrent) = job.download.as_ref().and_then(Work::torrent).cloned() {
             torrent.stop();
             self.note_given(job, torrent.status().given);
         }
+    }
+
+    fn end_sharing(&self, job: &mut Job, then: Sharing) {
+        self.stop_torrent(job);
         if job.row.want == Want::Done {
             job.download = None;
         }
@@ -1400,6 +1423,18 @@ impl Queue {
         Ok(segments.unwrap_or_default().into_iter().map(piece).collect())
     }
 
+    /// Lets all downloads wait in the queue until this is called with `false`, for example for an unmetered network.
+    pub fn hold(&self, on: bool) {
+        if self.held.swap(on, SeqCst) != on {
+            self.poke();
+        }
+    }
+
+    /// Whether nothing may use the network
+    pub fn is_held(&self) -> bool {
+        self.held.load(SeqCst)
+    }
+
     pub fn status(&self) -> ipc::Status {
         let state = self.lock();
         self.summary(&visible(&state), &state)
@@ -2090,6 +2125,16 @@ impl Queue {
     pub fn reject(&self, id: i64) {
         self.web.reject(id);
         self.tell_about_status();
+    }
+
+    pub fn rename_device(&self, id: i64, name: &str) -> Answer<()> {
+        let name: String = name.trim().chars().take(100).collect();
+        if name.is_empty() {
+            return Err(invalid("the name is empty"));
+        }
+        self.store.rename_device(id, &name).map_err(internal)?;
+        self.web.rename_device(id, &name);
+        Ok(())
     }
 
     /// Ends the access of a device, or of all.

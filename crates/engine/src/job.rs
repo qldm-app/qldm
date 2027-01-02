@@ -1705,11 +1705,17 @@ fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let text = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
     let (old, new) = (text(from)?, text(to)?);
+    // `renameat2` needs Android 11.
+    #[cfg(target_os = "android")]
+    let done = {
+        let _ = (old, new);
+        -1
+    };
     // SAFETY: both are zero-terminated and outlive the call.
     #[cfg(target_os = "macos")]
     let done = unsafe { libc::renamex_np(old.as_ptr(), new.as_ptr(), libc::RENAME_EXCL) };
     // SAFETY: as above.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "android")))]
     let done = unsafe {
         libc::renameat2(
             libc::AT_FDCWD,
@@ -1721,7 +1727,8 @@ fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
     };
     if done != 0 {
         let e = std::io::Error::last_os_error();
-        if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)) {
+        let is_missing = matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP));
+        if !is_missing && cfg!(not(target_os = "android")) {
             return Err(e);
         }
         // The file system cannot rename without replacing, so the name is reserved first.

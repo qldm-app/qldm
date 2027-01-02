@@ -17,7 +17,9 @@ pub fn data_dir() -> io::Result<PathBuf> {
     #[cfg(target_os = "macos")]
     return Ok(home()?.join("Library/Application Support/QLDM"));
     #[cfg(target_os = "linux")]
-    Ok(xdg("XDG_DATA_HOME", ".local/share")?.join("qldm"))
+    return Ok(xdg("XDG_DATA_HOME", ".local/share")?.join("qldm"));
+    #[cfg(target_os = "android")]
+    Err(io::Error::other("QLDM_DATA is not set"))
 }
 
 /// Creates the data folder. On Linux and macOS other users must not read it, because it tells what was downloaded.
@@ -34,7 +36,7 @@ pub fn make_data_dir(dir: &std::path::Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 fn home() -> io::Result<PathBuf> {
     std::env::home_dir().ok_or_else(|| io::Error::other("HOME is not set"))
 }
@@ -79,6 +81,13 @@ pub fn pipe_name(data_dir: &Path) -> io::Result<String> {
     path.into_os_string()
         .into_string()
         .map_err(|_| io::Error::other("the path of the socket is not valid text"))
+}
+
+/// The app names the public folder of the device.
+#[cfg(target_os = "android")]
+pub fn downloads_folder() -> io::Result<PathBuf> {
+    let folder = std::env::var_os("QLDM_DOWNLOADS").ok_or_else(|| io::Error::other("QLDM_DOWNLOADS is not set"))?;
+    Ok(folder.into())
 }
 
 #[cfg(target_os = "macos")]

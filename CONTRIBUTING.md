@@ -9,6 +9,7 @@ Please open an issue before starting work on a large change. Planned features ar
 - **Windows** 10 or later: Visual Studio C++ Build Tools with the Windows SDK, and NSIS 3 for the installer
 - **macOS:** the Xcode command line tools
 - **Linux:** a C compiler, `pkg-config`, `libfontconfig-dev`, `libxkbcommon-x11-dev` and `libxcb1-dev`, and `unzip`, `squashfs-tools` and `dpkg` for the packages
+- **Android:** JDK 17 or later, Python 3.14, and the Android SDK with the NDK version of `android/app/build.gradle.kts`
 
 If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the Windows SDK.
 
@@ -32,9 +33,11 @@ If the build cannot find `fxc.exe`, set `GPUI_FXC_PATH` to its location in the W
 | `crates/host` | Native messaging host (`qldm-host`) |
 | `crates/cli` | Command line (`qldm`) |
 | `crates/testkit` | Test servers |
+| `crates/android` | The background service as a library for the Android app |
+| `android` | Android app |
 | `extension` | Browser extension |
 | `installer`, `tools` | Packaging and release scripts |
-| `tests/desktop`, `tests/extension` | End-to-end tests |
+| `tests/desktop`, `tests/extension`, `tests/android` | End-to-end tests |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
@@ -72,6 +75,7 @@ node tests/extension/run.mjs [BROWSER ...] [--shown] [--only=TEXT]
 node tests/extension/store.mjs [BROWSER] [--shown]
 dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" node tests/desktop/linux.mjs PROGRAM [--pictures]
 node tests/desktop/mac.mjs APPLICATION [--pictures FOLDER]
+node tests/android/run.mjs PACKAGE [--only=TEXT]
 ```
 
 - `tests/desktop/run.mjs` runs on Windows and controls the interface through UI Automation. Every control needs an accessible name. `--pictures` saves screenshots to
@@ -81,7 +85,10 @@ node tests/desktop/mac.mjs APPLICATION [--pictures FOLDER]
 - `tests/desktop/mac.mjs` tests the macOS application. It uses the home folder and therefore requires `--here` outside continuous integration.
 - `tests/extension/run.mjs` tests all installed browsers with temporary profiles. `tests/extension/store.mjs` tests the version for the extension stores,
   which `node tools/stores.mjs` creates. It lacks the support for single sites in `sites.js` and `site-page.js`.
+- `tests/android/run.mjs` tests a signed package on an emulator. It removes QLDM and its downloads from the device, so do not use it with your own phone.
 - Desktop and extension tests cannot run at the same time.
+
+`installer/package-android.sh x86_64` creates the package for the emulator.
 
 Additional tests, run manually or before a release:
 

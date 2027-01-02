@@ -60,7 +60,7 @@ pub fn mark_of_the_web(path: &Path, url: &str, referer: Option<&str>) {
             unsafe { libc::setxattr(path.as_ptr(), name.as_ptr(), mark.as_ptr().cast(), mark.len(), 0, 0) };
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         let _ = (path, url, referer);
     }

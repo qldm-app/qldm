@@ -9,7 +9,7 @@ use gpui::{
     AnyElement, App, Context, Entity, IntoElement, Render, Role, ScrollHandle, SharedString, Subscription, Window, div,
     prelude::*, px,
 };
-use gpui_component::input::InputState;
+use gpui_component::input::{InputEvent, InputState};
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use qldm_ipc::video::Component;
 use qldm_ipc::{
@@ -90,6 +90,8 @@ pub struct SettingsPage {
     editing: Option<(usize, Entity<InputState>, Entity<InputState>)>,
     adapters: Vec<Adapter>,
     devices: Vec<Device>,
+    /// The connected device whose name is being changed
+    renaming: Option<(i64, Entity<InputState>, Subscription)>,
     /// The address of this computer that was chosen for other devices
     address: Option<String>,
     proxy: Option<ProxyForm>,
@@ -247,6 +249,7 @@ impl SettingsPage {
             editing: None,
             adapters: Vec::new(),
             devices: Vec::new(),
+            renaming: None,
             address: None,
             proxy: None,
             site: None,
@@ -267,6 +270,7 @@ impl SettingsPage {
         (self.section, self.looking, self.editing) = (section, false, None);
         self.proxy = None;
         self.site = None;
+        self.renaming = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         self.look_around(cx);
         cx.notify();
@@ -1864,7 +1868,7 @@ impl Render for SettingsPage {
             Section::Videos => self.videos(cx),
             Section::Torrents => self.torrents(window, cx),
             Section::Browsers => self.browsers(cx),
-            Section::Devices => self.devices(cx),
+            Section::Devices => self.devices(window, cx),
             Section::Appearance => self.appearance(cx),
             Section::Notifications => self.notifications(cx),
             Section::About => self.about(cx),

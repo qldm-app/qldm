@@ -705,6 +705,11 @@ impl Store {
             .map(drop)
     }
 
+    pub fn rename_device(&self, id: i64, name: &str) -> io::Result<()> {
+        self.with(|db| db.execute("UPDATE devices SET name = ?2 WHERE id = ?1", params![id, name]))
+            .map(drop)
+    }
+
     /// Forgets a device, or all of them.
     pub fn forget_devices(&self, id: Option<i64>) -> io::Result<()> {
         self.with(|db| db.execute("DELETE FROM devices WHERE id = ?1 OR ?1 IS NULL", [id]))

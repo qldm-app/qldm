@@ -207,6 +207,13 @@ export async function chromium(path, { dir, extension, env, shown }) {
     await ask("Page.navigate", { url }, { sessionId });
     return loaded(targetId, url);
   };
+  const openOnAndroid = async (url) => {
+    const { targetId } = await ask("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await ask("Target.attachToTarget", { targetId, flatten: true });
+    await ask("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/140.0.0.0 Mobile Safari/537.36" }, { sessionId });
+    await ask("Page.navigate", { url }, { sessionId });
+    return loaded(targetId, url);
+  };
   const loaded = async (targetId, url, ms) => {
     await until(`${url} to load`, async () => (await evaluate(targetId, "document.readyState + location.href").catch(() => "")).startsWith(`complete${url}`), ms);
     return {
@@ -254,6 +261,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     downloads,
     open,
     openAs,
+    openOnAndroid,
     load: async (path) => (await ask("Extensions.loadUnpacked", { path })).id,
     popup,
     openPrivate: async (url) => open(url, await ask("Target.createBrowserContext")),

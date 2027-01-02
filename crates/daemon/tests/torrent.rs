@@ -1,74 +1,17 @@
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::Duration;
 
-use common::{Daemon, all_done, files, start_for};
+use common::{Daemon, Giver, all_done, files, give, link, start_for};
 use qldm_ipc::torrent::{Contents, Sharing};
 use qldm_ipc::{Decision, Destination, Error, NewDownload, Reply, Request, State, Which};
-use qldm_torrent::{Info, Job, Options, Order, Share, Torrents};
 use testkit::{Folder, MB, folder, noise, torrent};
-
-struct Giver {
-    torrents: Arc<Torrents>,
-    job: Job,
-    info: Info,
-    peers: String,
-    file: PathBuf,
-}
 
 fn giver(dir: &Folder) -> Giver {
     let (a, b) = (noise(3 * MB, 1), noise(MB, 2));
     let all: &[(&[&str], &[u8])] = &[(&["a.bin"], &a), (&["sub", "b.bin"], &b), (&["c.txt"], b"text")];
-    let bytes = torrent("Three files", all, 32768);
-    let file = dir.join("three.torrent");
-    std::fs::write(&file, &bytes).unwrap();
-    let options = Options {
-        listen: Some("127.0.0.1:0".parse().unwrap()),
-        search: false,
-        ..Default::default()
-    };
-    let torrents = Torrents::new(&dir.join("giver"), options);
-    let info = torrents.remember(&bytes).unwrap();
-    let root = dir.join("given");
-    for (path, content) in all {
-        let file = root.join(path.iter().collect::<PathBuf>());
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, content).unwrap();
-    }
-    let share = Share { on: true, ratio: 0. };
-    let order = Order {
-        link: link(&info),
-        chosen: None,
-        dir: dir.to_path_buf(),
-        name: None,
-        ledger: None,
-        share,
-        given: 0,
-        only_look: false,
-    };
-    let job = Job::finished(&root, order, &torrents).unwrap();
-    job.share(share);
-    let began = Instant::now();
-    let address = loop {
-        if let Some(a) = torrents.address() {
-            break a;
-        }
-        assert!(began.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    Giver {
-        torrents,
-        job,
-        info,
-        peers: address.to_string(),
-        file,
-    }
-}
-
-fn link(info: &Info) -> String {
-    format!("magnet:?xt=urn:btih:{}", info.hash)
+    give(dir, all, torrent("Three files", all, 32768))
 }
 
 fn new(url: String, dir: &Path) -> NewDownload {

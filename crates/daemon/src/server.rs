@@ -64,21 +64,46 @@ fn talk(mut client: File, queue: &Arc<Queue>) -> io::Result<()> {
     qldm_ipc::write(&mut client, &Greeting::Welcome(welcome), MAX_ANSWER)?;
 
     while let Some(call) = qldm_ipc::read::<Loose>(&mut client, MAX_CALL)? {
-        let request = understand(&call);
-        let stop = matches!(request, Ok(Request::Shutdown));
-        let outcome = match request.and_then(|r| answer(r, queue)) {
-            Ok(reply) => Outcome::Ok(reply),
-            Err(p) => Outcome::Error(p),
-        };
+        let (answer, stop) = respond(call, queue);
         if stop {
             queue.note_end();
         }
-        qldm_ipc::write(&mut client, &Answer { id: call.id, outcome }, MAX_ANSWER)?;
+        qldm_ipc::write(&mut client, &answer, MAX_ANSWER)?;
         if stop {
             queue.stop();
         }
     }
     Ok(())
+}
+
+/// The answer, and whether the daemon has to stop after it was sent
+fn respond(call: Loose, queue: &Arc<Queue>) -> (Answer, bool) {
+    let request = understand(&call);
+    let stop = matches!(request, Ok(Request::Shutdown));
+    let outcome = match request.and_then(|r| answer(r, queue)) {
+        Ok(reply) => Outcome::Ok(reply),
+        Err(p) => Outcome::Error(p),
+    };
+    (Answer { id: call.id, outcome }, stop)
+}
+
+/// Answers a request of the same process.
+pub(crate) fn call(text: &str, queue: &Arc<Queue>) -> String {
+    let answer = match serde_json::from_str(text) {
+        Ok(call) => {
+            let (answer, stop) = respond(call, queue);
+            if stop {
+                queue.note_end();
+                queue.stop();
+            }
+            answer
+        }
+        Err(e) => Answer {
+            id: 0,
+            outcome: Outcome::Error(Problem::new(Code::Invalid, e.to_string())),
+        },
+    };
+    serde_json::to_string(&answer).unwrap_or_default()
 }
 
 fn understand(call: &Loose) -> Result<Request, Problem> {
@@ -176,6 +201,7 @@ fn answer(request: Request, queue: &Arc<Queue>) -> Result<Reply, Problem> {
         Request::Adapters => return Ok(Reply::Adapters(crate::queue::adapters())),
         Request::Devices => return Ok(Reply::Devices(queue.web().devices())),
         Request::Reject { id } => queue.reject(id),
+        Request::RenameDevice { id, name } => queue.rename_device(id, &name)?,
         Request::Disconnect { id } => queue.disconnect(id)?,
         Request::Settings => return Ok(Reply::Settings(Box::new(queue.settings()))),
         Request::ChangeSettings(changes) => {

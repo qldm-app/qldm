@@ -10,8 +10,9 @@ import { digest } from "./site.mjs";
 /** `sizes` are those of the files in MB, `rate` is the upload limit in bytes per second. */
 export async function giver(dir, name, sizes, rate) {
   const target = join(fileURLToPath(new URL("../..", import.meta.url)), "target");
-  const program = [process.env.PROFILE ?? "debug", "debug"].map((p) => join(target, p, "examples", "give.exe")).find(existsSync);
-  if (!program) throw new Error("give.exe is missing: cargo build --workspace --examples");
+  const executable = process.platform === "win32" ? "give.exe" : "give";
+  const program = [process.env.PROFILE ?? "debug", "debug"].map((p) => join(target, p, "examples", executable)).find(existsSync);
+  if (!program) throw new Error(`${executable} is missing: cargo build -p qldm-torrent --example give`);
   mkdirSync(dir, { recursive: true });
   const child = spawn(program, [dir, name, ...sizes.map(String)], { env: { ...process.env, GIVE_RATE: String(rate) }, stdio: ["pipe", "pipe", "inherit"] });
   let said = "";

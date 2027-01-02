@@ -113,6 +113,7 @@ impl Found {
 }
 
 /// Whether the name or description of an adapter is that of a VPN. Dial-up connections (PPP) can also be an internet provider, so their kind says nothing.
+#[cfg(not(target_os = "android"))]
 fn sounds_like_vpn(name: &str) -> bool {
     let name = name.to_lowercase();
     let known = [
@@ -388,10 +389,14 @@ mod system {
     use std::ffi::CStr;
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "android")))]
     use std::path::Path;
 
-    use super::{Found, sounds_like_vpn};
+    use super::Found;
+    #[cfg(not(target_os = "android"))]
+    use super::sounds_like_vpn;
+    #[cfg(target_os = "android")]
+    use sockets::android::is_vpn as is_tunnel;
 
     pub fn adapters() -> io::Result<Vec<Found>> {
         let mut first = std::ptr::null_mut();
@@ -436,7 +441,7 @@ mod system {
     }
 
     /// WireGuard, and programs that carry the data themselves (TUN), such as OpenVPN
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "android")))]
     fn is_tunnel(name: &str) -> bool {
         let about = Path::new("/sys/class/net").join(name);
         let kind = std::fs::read_to_string(about.join("uevent")).unwrap_or_default();

@@ -49,7 +49,7 @@ impl Queue {
             loop {
                 std::thread::sleep(Duration::from_secs(5));
                 for feed in queue.settings().feeds {
-                    if queue.feeds.is_due(&feed) {
+                    if !queue.is_held() && queue.feeds.is_due(&feed) {
                         queue.read_feed(&feed);
                     }
                 }

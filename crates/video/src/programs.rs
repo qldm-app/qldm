@@ -1,9 +1,15 @@
 //! Paths of the bundled programs.
 
-use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use qldm_ipc::video::Component;
+
+// Android only installs programs with names of libraries.
+const ANDROID: bool = cfg!(target_os = "android");
+const YT_DLP: &str = if ANDROID { "libytdlp" } else { "yt-dlp/yt-dlp" };
+const QUICKJS: &str = if ANDROID { "libqjs" } else { "qjs" };
+const EXTENSION: &str = if ANDROID { "so" } else { std::env::consts::EXE_EXTENSION };
 
 const MOST_SCRIPTS: usize = 4;
 
@@ -15,13 +21,17 @@ pub struct Programs {
     pub home: PathBuf,
 }
 
+#[cfg(not(target_os = "android"))]
 pub const NOT_THERE: &str = "the video component (yt-dlp) is missing; reinstall QLDM";
+/// There is no Python for other processors.
+#[cfg(target_os = "android")]
+pub const NOT_THERE: &str = "videos on web pages require a device with a 64-bit processor";
 
 impl Programs {
     pub fn new(folder: &Path, data: &Path) -> Programs {
         Programs {
-            yt_dlp: folder.join("yt-dlp").join(format!("yt-dlp{EXE_SUFFIX}")),
-            quickjs: folder.join(format!("qjs{EXE_SUFFIX}")),
+            yt_dlp: folder.join(YT_DLP).with_extension(EXTENSION),
+            quickjs: folder.join(QUICKJS).with_extension(EXTENSION),
             cache: data.join("video"),
             home: data.to_path_buf(),
         }
@@ -60,6 +70,18 @@ impl Programs {
             let _ = std::fs::remove_file(file);
         }
     }
+
+    pub fn command(&self) -> Command {
+        #[allow(unused_mut)]
+        let mut command = Command::new(&self.yt_dlp);
+        #[cfg(target_os = "android")]
+        {
+            command.env("HOME", &self.home);
+            command.envs(self.yt_dlp.parent().map(|folder| ("LD_LIBRARY_PATH", folder)));
+            command.envs(certificates(&self.cache).map(|file| ("SSL_CERT_FILE", file)));
+        }
+        command
+    }
 }
 
 pub fn folder() -> PathBuf {
@@ -69,8 +91,33 @@ pub fn folder() -> PathBuf {
     qldm_ipc::resource("video")
 }
 
+/// Writes the certificates that the system trusts to the single file that Python needs.
+#[cfg(target_os = "android")]
+fn certificates(cache: &Path) -> Option<&'static Path> {
+    static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let write = || {
+        // Since Android 14, they are updated together with the module for encryption.
+        let folders = ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"];
+        let entries = folders.iter().find_map(|folder| std::fs::read_dir(folder).ok())?;
+        let all: Vec<u8> = entries
+            .flatten()
+            .filter_map(|e| std::fs::read(e.path()).ok())
+            .flat_map(|one| [one, b"\n".to_vec()].concat())
+            .collect();
+        std::fs::create_dir_all(cache).ok()?;
+        let file = cache.join("certificates.pem");
+        std::fs::write(&file, all).ok()?;
+        Some(file)
+    };
+    FILE.get_or_init(write).as_deref()
+}
+
 pub fn list(folder: &Path) -> Vec<Component> {
-    let read = std::fs::read(folder.join("components.json")).ok();
+    let read = if ANDROID {
+        Some(include_bytes!("../../../installer/components.json").to_vec())
+    } else {
+        std::fs::read(folder.join("components.json")).ok()
+    };
     read.and_then(|json| serde_json::from_slice(&json).ok())
         .unwrap_or_default()
 }

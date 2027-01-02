@@ -343,7 +343,19 @@ fn unfinished_files_outlive_the_list() {
         all.iter()
             .all(|x| x.done > 0 && x.work.as_ref().is_some_and(|w| files(w).len() >= 3))
     });
-    std::thread::sleep(Duration::from_millis(2500));
+    // The progress is saved every two seconds, or less often on a slow drive.
+    let journals = |folder: &Path| -> Vec<_> {
+        let small = |f: &PathBuf| f.metadata().is_ok_and(|m| m.len() < 64 << 10);
+        files(folder)
+            .into_iter()
+            .filter(small)
+            .map(|f| std::fs::read(f).ok())
+            .collect()
+    };
+    let before: Vec<_> = p.work().into_iter().map(|w| (journals(&w), w)).collect();
+    d.until("the progress to be saved", |_| {
+        before.iter().all(|(old, w)| journals(w) != *old)
+    });
     d.kill();
     for file in ["qldm.db", "qldm.db-wal", "qldm.db-shm"] {
         let _ = std::fs::remove_file(p.data.join(file));

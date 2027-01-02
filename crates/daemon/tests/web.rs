@@ -2,14 +2,12 @@ mod common;
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use common::{Daemon, all_done, start, start_for};
+use common::{Daemon, all_done, give, link, start, start_for};
 use qldm_ipc::{Reply, Request, State};
-use qldm_torrent::{Job, Options, Order, Share, Torrents};
 use serde_json::{Value, json};
 use testkit::{MB, Serve, Server, folder, noise, send_file, torrent};
 
@@ -138,43 +136,11 @@ fn a_file_of_a_running_torrent_is_played() {
         (&["disc", "film.mkv"], &film),
         (&["small.mp4"], b"small"),
     ];
-    let bytes = torrent("A film", all, 32768);
-    let options = Options {
-        listen: Some("127.0.0.1:0".parse().unwrap()),
-        search: false,
-        ..Default::default()
-    };
-    let torrents = Torrents::new(&dir.join("giver"), options);
-    let info = torrents.remember(&bytes).unwrap();
-    let root = dir.join("given");
-    for (path, content) in all {
-        let file = root.join(path.iter().collect::<PathBuf>());
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, content).unwrap();
-    }
-    let share = Share { on: true, ratio: 0. };
-    let url = format!("magnet:?xt=urn:btih:{}", info.hash);
-    let order = Order {
-        link: url.clone(),
-        chosen: None,
-        dir: dir.to_path_buf(),
-        name: None,
-        ledger: None,
-        share,
-        given: 0,
-        only_look: false,
-    };
-    let job = Job::finished(&root, order, &torrents).unwrap();
-    job.share(share);
-    let began = Instant::now();
-    while torrents.address().is_none() {
-        assert!(began.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    torrents.set_limits(0, 2 * MB as u32);
+    let giver = give(&dir, all, torrent("A film", all, 32768));
+    giver.torrents.set_limits(0, 2 * MB as u32);
 
-    let mut d = start_for(&dir.join("data"), None, &torrents.address().unwrap().to_string());
-    let id = d.add(url, &dir.join("taken"));
+    let mut d = start_for(&dir.join("data"), None, &giver.peers);
+    let id = d.add(link(&giver.info), &dir.join("taken"));
     d.until("some data", |all| all[0].done > 0);
     let address = play(&mut d, id, None);
     let tail = get(&address, &format!("{}-", 5 * MB));
@@ -183,7 +149,7 @@ fn a_file_of_a_running_torrent_is_played() {
     assert_eq!(d.get(id).state, State::Running, "it was read while it was downloaded");
     let small = play(&mut d, id, Some(2));
     assert_eq!(ask_with(&small, "GET", "", "", usize::MAX).body, b"small");
-    torrents.set_limits(0, 0);
+    giver.torrents.set_limits(0, 0);
     d.until("the end", all_done);
     assert!(ask_with(&address, "GET", "", "", usize::MAX).body == film);
 }
@@ -287,6 +253,10 @@ fn other_devices_control_the_list_after_a_pin() {
     assert_eq!(ask(&key, "remove", Some(ids)).0, 200);
     assert!(!dir.join("Music/song.mp3").exists() && d.list().len() == 1);
     ask(&key, "limit", Some(json!({ "limit": MB })));
+    assert!(
+        !ask(&key, "list", None).1["name"].as_str().unwrap().is_empty(),
+        "the name of this computer"
+    );
     assert_eq!(settings(&mut d).rate_limit, MB as u32);
 
     // The downloads of a playlist say that they belong together.
@@ -334,10 +304,16 @@ fn other_devices_control_the_list_after_a_pin() {
     let page = &ask(&second, "list", None).1["items"][0]["get"];
     let (address, other) = (page.as_str().unwrap().to_owned(), html["get"].as_str().unwrap());
     assert!(address != other, "each device has its own addresses");
+    let id = devices(&mut d)[1].id;
+    let rename = |name: &str| Request::RenameDevice { id, name: name.into() };
+    d.call(rename(" My phone "));
+    assert!(d.client.call(rename(" ")).is_err(), "a name is required");
+    assert_eq!(devices(&mut d)[1].name, "My phone");
     drop(d);
     let mut d = start(&data, None);
     let all = devices(&mut d);
     assert_eq!(all.len(), 2, "they are connected after a restart");
+    assert_eq!(all[1].name, "My phone");
     let list = ask(&second, "list", None).1;
     let address = &list["items"][0]["get"];
     assert_eq!(read(address).status, 200);

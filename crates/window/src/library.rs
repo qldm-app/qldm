@@ -14,7 +14,7 @@ use qldm_ipc::Download;
 
 use crate::acts::unfold;
 use crate::kit::{self, Button, Says, chip, icon, one_line};
-use crate::look::{SIDE, TITLE, Type, look};
+use crate::look::{Look, SIDE, TITLE, Type, look};
 use crate::side::Side as _;
 use crate::stack::Stack;
 use crate::state::{Line, Order, Pack};
@@ -77,6 +77,20 @@ const SPARE: usize = 24;
 const TILE: f32 = 206.;
 const GAP: f32 = 18.;
 const PICTURE: f32 = 122.;
+
+/// A row over the whole width
+fn across(row: gpui::Stateful<gpui::Div>, chosen: bool, l: &Look) -> gpui::Stateful<gpui::Div> {
+    let over = l.up.opacity(0.7);
+    row.size_full()
+        .mx(px(-14.))
+        .px(px(14.))
+        .row()
+        .items_center()
+        .gap(px(14.))
+        .rounded(px(10.))
+        .when(chosen, |r| r.bg(l.up))
+        .hover(move |s| s.bg(over))
+}
 
 impl Library {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
@@ -439,16 +453,7 @@ impl Library {
         let first = store.state.downloads.get(&pack.first);
         let time = first.map(|d| text::time(d.finished_at.unwrap_or(d.added_at)));
         let (title, about) = self.about(pack, cx);
-        self.pack(pack, format!("{title}, {about}"), cx)
-            .size_full()
-            .mx(px(-14.))
-            .px(px(14.))
-            .row()
-            .items_center()
-            .gap(px(14.))
-            .rounded(px(10.))
-            .when(chosen, |r| r.bg(l.up))
-            .hover(|s| s.bg(l.up.opacity(0.7)))
+        across(self.pack(pack, format!("{title}, {about}"), cx), chosen, &l)
             .child(icon("list", 20., l.dim))
             .child(
                 div()
@@ -480,16 +485,7 @@ impl Library {
         };
         let size = text::size(d.done);
         let time = text::time(d.finished_at.unwrap_or(d.added_at));
-        self.file(&d, format!("{name}, {size}, {place}"), cx)
-            .size_full()
-            .mx(px(-14.))
-            .px(px(14.))
-            .row()
-            .items_center()
-            .gap(px(14.))
-            .rounded(px(10.))
-            .when(chosen, |r| r.bg(l.up))
-            .hover(|s| s.bg(l.up.opacity(0.7)))
+        across(self.file(&d, format!("{name}, {size}, {place}"), cx), chosen, &l)
             .child(icon(
                 if gone { "warn" } else { Kind::of_download(&d).icon() },
                 20.,

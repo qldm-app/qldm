@@ -1,7 +1,6 @@
 //! Runs yt-dlp and reads its output.
 
 use std::collections::{BTreeMap, HashMap};
-use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -629,7 +628,7 @@ fn output(
     how: &How,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Vec<Value>, Unfound> {
-    let mut command = Command::new(&programs.yt_dlp);
+    let mut command = programs.command();
     command
         .current_dir(&programs.home)
         .args([

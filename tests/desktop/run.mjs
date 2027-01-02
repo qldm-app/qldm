@@ -704,6 +704,11 @@ async function run(group) {
           const names = ["S01E02", "S01E03", "S02E01"];
           await until("its videos in order", async () => (await rows()).filter((r) => /^S\d/.test(r)).map((r) => r.slice(0, 6)).join() === names.join());
           await show("control-playlist-completed");
+          const phone = await browser.openOnAndroid(at);
+          const seen = await until("the link to the app", () => phone.run(`(document.querySelector("#app a")?.offsetHeight && document.body.innerText) || ""`));
+          check(/^QLDM\s+Open in the QLDM app\s+Download the app$/.test(seen.trim()), seen);
+          same(await phone.run(`document.querySelector("#app a").href`), `qldm://127.0.0.1:${port}`);
+          await phone.close();
         } finally {
           await browser.close();
           place.qldm("queue", "settings", "remote", "false");
@@ -1438,7 +1443,12 @@ async function run(group) {
         same(await start(place).ended, 0);
         await attach();
         await settings();
-        await w.click(/^Disconnect.*iPhone, Safari/, { role: "Button" });
+        await w.click(/^Rename.*iPhone, Safari/, { role: "Button" });
+        await until("the name", async () => (await w.find("Name", "Edit"))?.value === "iPhone, Safari");
+        await w.type("My phone");
+        await picture("device-name");
+        await w.key("Enter");
+        await w.click(/^Disconnect.*My phone/, { role: "Button" });
         await w.wait("No devices are connected.");
         same(await list(key), 401);
         same((await send("ask", {})).status, 200);

@@ -40,6 +40,9 @@ The `video` folder of the installation contains two unmodified third-party progr
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), official builds for Windows, macOS and Linux. The source code is released under the Unlicense. The build contains components licensed under the
   GNU General Public License, version 3 or later, which applies to the build as a whole. The complete source code is attached to every release of QLDM as
   `yt-dlp-sources.zip`. The license texts are located in `video/yt-dlp/_internal/THIRD_PARTY_LICENSES.txt`.
+- The Android app contains the release of yt-dlp that consists of Python files, and the official build of [Python](https://www.python.org/) for Android with OpenSSL and SQLite.
+  The files were compiled to Python's own format and are otherwise unmodified. They are licensed under the Unlicense, the Python license and other permissive licenses. Their
+  texts are shown in the app under *Settings → About → Licenses*.
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs), official build:
 
 ```

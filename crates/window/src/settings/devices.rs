@@ -90,6 +90,34 @@ impl SettingsPage {
         self.ask_for_devices(cx);
     }
 
+    fn rename(&mut self, id: i64, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name.to_owned()));
+        input.update(cx, |i, cx| {
+            i.focus(window, cx);
+            i.select_all(window, cx);
+        });
+        let typed = cx.subscribe(&input, |this: &mut Self, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.renamed(cx);
+            }
+        });
+        self.renaming = Some((id, input, typed));
+        cx.notify();
+    }
+
+    fn renamed(&mut self, cx: &mut Context<Self>) {
+        let Some((id, input, _)) = self.renaming.take() else {
+            return;
+        };
+        let name = input.read(cx).value().trim().to_owned();
+        if !name.is_empty() {
+            self.store
+                .update(cx, |s, cx| s.tell(Request::RenameDevice { id, name }, cx));
+            self.ask_for_devices(cx);
+        }
+        cx.notify();
+    }
+
     /// The QR code with the address. It gives no access.
     fn invitation(&self, address: &str, port: u16, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx).clone();
@@ -119,7 +147,7 @@ impl SettingsPage {
             ))
             .child(step(
                 "2",
-                t!("Scan the code with its camera, or open the address in its browser."),
+                t!("Scan the code with the QLDM app or the camera, or open the address in the browser."),
             ))
             .child(step(
                 "3",
@@ -154,7 +182,7 @@ impl SettingsPage {
             .into_any_element()
     }
 
-    pub(super) fn devices(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn devices(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l = look(cx).clone();
         let store = self.store.read(cx);
         let s = store.state.settings.clone();
@@ -198,10 +226,25 @@ impl SettingsPage {
                 true => t!("Unknown device").to_owned(),
                 false => text::shown(&device.name),
             };
-            let end = Button::new(("disconnect", id as usize), t!("Disconnect"))
-                .about(&name)
-                .height(30.)
-                .on_click(cx.listener(move |this, _, _, cx| this.disconnect(Some(id), cx)));
+            let old = device.name.clone();
+            let end = match self.renaming.as_ref().filter(|(r, ..)| *r == id) {
+                Some((_, input, _)) => div().w(px(260.)).child(field(t!("Name"), input, window, cx)),
+                None => div()
+                    .row()
+                    .gap(px(8.))
+                    .child(
+                        Button::icon_only(("rename-device", id as usize), "edit", t!("Rename"))
+                            .about(&name)
+                            .height(30.)
+                            .on_click(cx.listener(move |this, _, window, cx| this.rename(id, &old, window, cx))),
+                    )
+                    .child(
+                        Button::new(("disconnect", id as usize), t!("Disconnect"))
+                            .about(&name)
+                            .height(30.)
+                            .on_click(cx.listener(move |this, _, _, cx| this.disconnect(Some(id), cx))),
+                    ),
+            };
             let used = t!("Last used: {}", text::when(device.seen_at, now));
             all.push(line(name, used, end, cx));
         }

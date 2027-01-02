@@ -2,13 +2,6 @@ use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
 
 pub trait TryToV4 {
     fn try_to_ipv4(&self) -> SocketAddr;
-
-    #[cfg(test)]
-    fn to_v4(&self) -> SocketAddr {
-        let a = self.try_to_ipv4();
-        assert!(a.is_ipv4());
-        a
-    }
 }
 
 pub trait ToV6Mapped {
@@ -44,10 +37,6 @@ impl TryToV4 for SocketAddrV6 {
 
 pub trait WithScopeId {
     fn with_scope_id(&self, scope_id: u32) -> SocketAddrV6;
-
-    fn erase_scope_id(&self) -> SocketAddrV6 {
-        self.with_scope_id(0)
-    }
 }
 
 impl WithScopeId for SocketAddrV6 {

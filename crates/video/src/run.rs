@@ -42,7 +42,7 @@ pub fn run(
         // SAFETY: both functions may be called between fork and exec.
         unsafe {
             command.pre_exec(|| {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "android"))]
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 libc::setpriority(libc::PRIO_PROCESS, 0, 5);
                 Ok(())

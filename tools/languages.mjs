@@ -40,8 +40,18 @@ export function texts() {
     const calls = new RegExp(String.raw`(?<![\w])(?:t!\(\s*${TEXT}|n!\(((?:[^"]|\n)*?),\s*${TEXT},\s*${TEXT})`, "g");
     for (const [, single, , one, many] of code.matchAll(calls)) single === undefined ? add(unescaped(many), unescaped(one)) : add(unescaped(single), null);
   }
+  for (const [key, one] of ofApp()) add(key, one);
   for (const key of [...ofExtension(), ...ofPage()]) if (!found.has(key)) add(key, null);
   return found;
+}
+
+/** The texts of the Android app, which reads the files in the folder languages */
+function ofApp() {
+  const folder = "android/app/src/main/java/app/qldm";
+  const calls = new RegExp(String.raw`(?<![\w.])(?:t\(\s*${TEXT}|n\((?:[^"]|\n)*?,\s*${TEXT},\s*${TEXT})`, "g");
+  return readdirSync(join(root, folder)).flatMap((f) =>
+    [...read(`${folder}/${f}`).matchAll(calls)].map(([, single, one, many]) => (single === undefined ? [unescaped(many), unescaped(one)] : [unescaped(single), null])),
+  );
 }
 
 function ofExtension() {

@@ -36,6 +36,40 @@ fn lock(data_dir: &Path) -> io::Result<Option<File>> {
     }
 }
 
+/// The queue as a part of another program, which the Android app is.
+pub struct Running {
+    queue: Arc<Queue>,
+    _lock: File,
+}
+
+impl Running {
+    pub fn start(data_dir: &Path) -> io::Result<Running> {
+        qldm_ipc::make_data_dir(data_dir)?;
+        let lock = lock(data_dir)?.ok_or_else(|| io::Error::other("already running"))?;
+        #[cfg(unix)]
+        crate::secrets::load_key(data_dir)?;
+        let queue = Arc::new(Queue::open(data_dir)?);
+        queue.watch_releases();
+        queue.watch_feeds();
+        let works = queue.clone();
+        std::thread::spawn(move || {
+            works.open_to_others();
+            works.run();
+        });
+        Ok(Running { queue, _lock: lock })
+    }
+
+    /// Lets all downloads wait while `on` is set.
+    pub fn hold(&self, on: bool) {
+        self.queue.hold(on);
+    }
+
+    /// Answers a request in the JSON format of the protocol.
+    pub fn call(&self, request: &str) -> String {
+        server::call(request, &self.queue)
+    }
+}
+
 fn run() -> io::Result<ExitCode> {
     let data_dir = qldm_ipc::data_dir()?;
     qldm_ipc::make_data_dir(&data_dir)?;

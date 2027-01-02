@@ -3,7 +3,7 @@
 use qldm_language::t;
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, Entity, Render, Subscription, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, Subscription, Window, div, prelude::*, px};
 use gpui_component::input::{InputEvent, InputState};
 use qldm_ipc::{Folder, Why};
 use qldm_system::disks::Room;
@@ -89,6 +89,22 @@ impl FolderField {
         let typed = self.input.read(cx).value();
         let typed = typed.trim().trim_matches('"');
         (!typed.is_empty()).then(|| typed.into())
+    }
+
+    /// Starts with the usual folder, or with `hint` if the folders depend on the categories.
+    pub fn by_type(store: &Entity<Store>, hint: &'static str, window: &mut Window, cx: &mut App) -> Entity<Self> {
+        let (by_type, usual, folders) = {
+            let s = store.read(cx);
+            (!s.state.settings.categories.is_empty(), s.usual_folder(), s.folders())
+        };
+        let field = cx.new(|cx| FolderField::new(store.clone(), &usual, folders, window, cx));
+        field.update(cx, |f, cx| {
+            f.keep();
+            if by_type {
+                f.leave_open(hint, window, cx);
+            }
+        });
+        field
     }
 
     pub fn keep(&mut self) {

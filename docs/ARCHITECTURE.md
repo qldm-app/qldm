@@ -8,6 +8,7 @@
 - [Browser integration](#browser-integration)
 - [Videos](#videos)
 - [Torrents](#torrents)
+- [Android app](#android-app)
 - [Updates](#updates)
 - [Security](#security)
 - [Testing](#testing)
@@ -87,7 +88,7 @@ moved to the destination until they are confirmed.
 **Archives:** `zip.rs` in `crates/video` reads the directory at the end of a ZIP file and then only the range of the selected file. The size and the CRC-32 of the result are verified.
 
 **Control page:** `web.rs` is a small HTTP server without further dependencies. It sends files to media players, waiting where data is missing, and the control page to other devices. A device asks to connect, and `qldm-desktop` opens a window with a PIN. The device sends this PIN together with the secret of its request and receives its own random key.
-The database contains only the SHA-256 of the key.
+The database contains only the SHA-256 of the key. The Android app uses the same requests to control other devices.
 
 ## Storage
 
@@ -289,6 +290,19 @@ in order, and the number of flushed segments is recorded.
   would bypass it.
 - **Changes** of these two settings restart the session at once.
 - **Lifetime:** The session starts with the first torrent and stops one minute after the last.
+
+## Android app
+
+The app in `android` is written in Kotlin with Jetpack Compose. The background service, the engine and the database are the same as on a computer: `crates/android` contains them as a library, which the app calls with the
+requests of [PROTOCOL.md](PROTOCOL.md) instead of a pipe.
+
+**Running in the background:** `Keeper.kt` keeps the process alive while there are active downloads, with a user-initiated job since Android 14 and a foreground service on older versions. An exact alarm wakes the app at the times of the schedule.
+
+**yt-dlp:** Android does not allow starting downloaded programs. The package therefore contains Python as libraries, and `libytdlp.so`, a small program that runs the unmodified Python files of yt-dlp (`android/video`). It is a separate process, as on the other systems.
+
+**Network:** Android does not let apps read the network adapters. The app passes the connected networks to the library, which binds the sockets of torrents to the VPN if *Only with VPN* is selected.
+
+**Control of other devices:** `Remote.kt` sends the requests of the control page. These connections are not encrypted, so the app permits HTTP. The address and key of each device are stored in the private folder of the app, which is excluded from backups.
 
 ## Updates
 

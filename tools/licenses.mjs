@@ -14,6 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const at = (...path) => join(root, ...path);
 const targets = { win32: "x86_64-pc-windows-msvc", darwin: "aarch64-apple-darwin" };
 const target = process.env.QLDM_TARGET ?? targets[process.platform] ?? "x86_64-unknown-linux-gnu";
+const ANDROID = target.endsWith("-android");
 const run = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n").trim();
 
@@ -24,6 +25,8 @@ const missing = Object.fromEntries(
     assert_cfg: ["assert_cfg"],
     governor: ["governor"],
     harfrust: ["harfrust"],
+    jni: ["jni", "jni-macros"],
+    "jni-sys": ["jni-sys-macros"],
     lyon: ["lyon_geom", "lyon_path"],
     objc2: [
       ...["block2", "dispatch2", "objc-sys", "objc2", "objc2-app-kit", "objc2-cloud-kit", "objc2-core-data", "objc2-core-foundation"],
@@ -39,6 +42,7 @@ const missing = Object.fromEntries(
       ...["librqbit-lsd", "librqbit-peer-protocol", "librqbit-sha1-wrapper", "librqbit-tracker-comms", "librqbit-upnp"],
     ],
     "rust-i18n": ["rust-i18n-macro", "rust-i18n-support"],
+    "rustls-platform-verifier": ["rustls-platform-verifier-android"],
     seahash: ["seahash"],
     taffy: ["taffy"],
     xim: ["zed-xim-ctext", "zed-xim-parser"],
@@ -65,13 +69,22 @@ const own = read(at("LICENSE"));
 const hyperdownload = noted("## HyperDownload");
 add("QLDM", own);
 add("HyperDownload (download engine)", hyperdownload);
-add("Archivo (typeface for titles)", read(at("crates", "window", "assets", "Archivo-OFL.txt")));
-add("flag-icons (flags of countries)", read(at("tools", "licenses", "flag-icons.txt")));
 add("Unicode CLDR (names of countries)", read(at("tools", "licenses", "Unicode-3.0.txt")));
+if (ANDROID) {
+  add("AndroidX, Jetpack Compose, Kotlin, kotlinx libraries, JetBrains annotations, JSpecify, Guava ListenableFuture", read(at("tools", "licenses", "Apache-2.0.txt")));
+  add("OpenSSL", read(at("tools", "licenses", "Apache-2.0.txt")));
+  add("yt-dlp, yt-dlp-ejs", read(at("tools", "licenses", "yt-dlp.txt")));
+  add("Python, with Expat, libffi, libmpdec, mimalloc and others", read(at("tools", "licenses", "python.txt")));
+  add("bzip2", read(at("tools", "licenses", "bzip2.txt")));
+  add("Zstandard", read(at("tools", "licenses", "zstd.txt")));
+} else {
+  add("Archivo (typeface for titles)", read(at("crates", "window", "assets", "Archivo-OFL.txt")));
+  add("flag-icons (flags of countries)", read(at("tools", "licenses", "flag-icons.txt")));
+  // yt-dlp includes its own license texts
+}
 add("QuickJS", noted("[QuickJS-ng]"));
-// yt-dlp includes its own license texts
 
-const tree = run("cargo", "tree", "--workspace", "--locked", "-e", "normal", "--target", target, "--prefix", "none", "-f", "{p}");
+const tree = run("cargo", "tree", ...(ANDROID ? ["-p", "qldm-android"] : ["--workspace"]), "--locked", "-e", "normal", "--target", target, "--prefix", "none", "-f", "{p}");
 const used = new Set(tree.split("\n").map((l) => l.trim().split(" ")).map(([name, version]) => `${name} ${version?.slice(1)}`));
 const { packages } = JSON.parse(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target));
 const linked = packages
@@ -87,12 +100,20 @@ for (const p of linked) {
 }
 if (without.length) throw new Error(`no license file:\n${without.join("\n")}`);
 
+// Rust standard library
+const library = join(run("rustc", "--print", "sysroot").trim(), "share", "doc", "rust", "COPYRIGHT-library.html");
+if (ANDROID) {
+  // The app shows one text.
+  const signs = { lt: "<", gt: ">", quot: '"', amp: "&" };
+  const text = read(library).replace(/<(style|title)>[^]*?<\/\1>/g, "").replace(/<[^>]+>/g, "").replace(/&#(x?)([0-9a-f]+);/gi, (_, hex, n) => String.fromCodePoint(parseInt(n, hex ? 16 : 10)));
+  add("Rust standard library", text.replace(/&(lt|gt|quot|amp);/g, (_, name) => signs[name]).replace(/\n\s*\n\s*\n/g, "\n\n").trim());
+}
+
 const line = "=".repeat(80);
 mkdirSync(at("target"), { recursive: true });
 writeFileSync(at("target", "licenses.txt"), [...texts].map(([text, who]) => `${line}\n${[...who].join("\n")}\n${line}\n\n${text}\n`).join("\n"));
 // the extension is also distributed separately
 const origin = "Parts of this extension are derived from HyperDownload (https://github.com/gelenmedya/hyperdownload):";
 writeFileSync(at("target", "licenses-extension.txt"), `${own}\n\n\n${origin}\n\n${hyperdownload}\n`);
-// Rust standard library
-copyFileSync(join(run("rustc", "--print", "sysroot").trim(), "share", "doc", "rust", "COPYRIGHT-library.html"), at("target", "licenses-rust.html"));
+copyFileSync(library, at("target", "licenses-rust.html"));
 console.log(`target/licenses.txt: ${linked.length} crates, ${texts.size} different texts`);

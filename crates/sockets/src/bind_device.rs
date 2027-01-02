@@ -49,7 +49,13 @@ impl BindDevice {
         }
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    /// Apps may not choose an interface, but the network that it belongs to.
+    #[cfg(target_os = "android")]
+    pub fn bind_sref(&self, sref: &socket2::Socket, _is_v6: bool) -> crate::Result<()> {
+        android::bind(sref, self.name()).map_err(Error::BindDeviceSetDeviceError)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "android", windows)))]
     pub fn bind_sref(&self, sref: &socket2::Socket, _is_v6: bool) -> crate::Result<()> {
         let name = self.name.as_bytes_with_nul();
         sref.bind_device(Some(name)).map_err(Error::BindDeviceSetDeviceError)
@@ -59,6 +65,49 @@ impl BindDevice {
     #[cfg(windows)]
     pub fn bind_sref(&self, sref: &socket2::Socket, is_v6: bool) -> crate::Result<()> {
         windows::bind(sref, self.index.get(), is_v6).map_err(Error::BindDeviceSetDeviceError)
+    }
+}
+
+#[cfg(target_os = "android")]
+pub mod android {
+    use std::ffi::c_int;
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::sync::Mutex;
+
+    pub struct Network {
+        /// Name of the interface
+        pub name: String,
+        /// From `Network.getNetworkHandle()` in Java
+        pub handle: u64,
+        pub is_vpn: bool,
+    }
+
+    static ALL: Mutex<Vec<Network>> = Mutex::new(Vec::new());
+
+    #[link(name = "android")]
+    unsafe extern "C" {
+        fn android_setsocknetwork(network: u64, socket: c_int) -> c_int;
+    }
+
+    /// Sets the connected networks, which only the Java interface of the system lists.
+    pub fn set_networks(all: Vec<Network>) {
+        *ALL.lock().unwrap() = all;
+    }
+
+    pub fn is_vpn(name: &str) -> bool {
+        ALL.lock().unwrap().iter().any(|n| n.is_vpn && n.name == name)
+    }
+
+    /// The socket then only uses this network, and fails when it is disconnected.
+    pub(super) fn bind(socket: &socket2::Socket, name: &str) -> io::Result<()> {
+        let handle = ALL.lock().unwrap().iter().find(|n| n.name == name).map(|n| n.handle);
+        let handle = handle.ok_or(io::ErrorKind::NotConnected)?;
+        // SAFETY: the socket is open during the call.
+        match unsafe { android_setsocknetwork(handle, socket.as_raw_fd()) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
     }
 }
 

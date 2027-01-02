@@ -6,21 +6,22 @@
 
 <p align="center">
   <b>One free and open-source program for files, videos, playlists, torrents and feeds.</b><br>
-  For Windows, macOS and Linux, written in Rust. No account, no ads, no tracking.
+  For Windows, macOS, Linux and Android, written in Rust. No account, no ads, no tracking.
 </p>
 
 <p align="center">
   <img alt="Windows 10 or later, 64-bit" src="https://img.shields.io/badge/Windows-10_or_later,_64--bit-0b3246?labelColor=041620">
   <img alt="macOS 12 or later, Apple silicon and Intel" src="https://img.shields.io/badge/macOS-12_or_later,_Apple_silicon_%7C_Intel-0b3246?labelColor=041620&logo=apple&logoColor=white">
   <img alt="Linux, 64-bit: AppImage, deb and tar.gz" src="https://img.shields.io/badge/Linux-AppImage_%7C_deb_%7C_tar.gz-0b3246?labelColor=041620&logo=linux&logoColor=white">
+  <img alt="Android 8 or later" src="https://img.shields.io/badge/Android-8_or_later-0b3246?labelColor=041620&logo=android&logoColor=white">
   <a href="CONTRIBUTING.md"><img alt="Rust 1.101 or later" src="https://img.shields.io/badge/Rust-1.101%2B-ff8a2a?labelColor=041620&logo=rust&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff8a2a?labelColor=041620"></a>
   <img alt="Interface built with GPUI" src="https://img.shields.io/badge/interface-GPUI-0b3246?labelColor=041620">
-  <a href="docs/GUIDE.md#browser-integration"><img alt="Extension for Chromium-based browsers and Firefox" src="https://img.shields.io/badge/extension-Chromium--based_browsers_%7C_Firefox-0b3246?labelColor=041620"></a>
+  <a href="docs/GUIDE.md#browser-integration"><img alt="Extension for Chrome, Edge, Brave, Opera, Vivaldi, Firefox and others" src="https://img.shields.io/badge/browsers-Chrome_%7C_Edge_%7C_Brave_%7C_Opera_%7C_Firefox_and_more-0b3246?labelColor=041620"></a>
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Download for Windows, macOS and Linux" src="https://img.shields.io/badge/Download_for_Windows,_macOS_and_Linux-ff8a2a?style=for-the-badge"></a>
+  <a href="../../releases/latest"><img alt="Download for Windows, macOS, Linux and Android" src="https://img.shields.io/badge/Download_for_Windows,_macOS,_Linux_and_Android-ff8a2a?style=for-the-badge"></a>
   <a href="docs/GUIDE.md"><img alt="User guide" src="https://img.shields.io/badge/User_guide-041620?style=for-the-badge"></a>
   <a href="https://qldm-app.github.io"><img alt="Website" src="https://img.shields.io/badge/Website-041620?style=for-the-badge"></a>
   <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/Changelog-041620?style=for-the-badge"></a>
@@ -46,6 +47,32 @@
 > **Windows SmartScreen shows a warning during installation** because the files are not code-signed yet. Download QLDM only from the
 > [releases](../../releases) of this repository and compare the file with `SHA256SUMS.txt`:
 > `Get-FileHash QLDM-<version>-setup.exe`
+
+## Works with your browser
+
+<p align="center">
+  <img src="docs/images/browsers/chrome.svg" alt="Chrome" width="112">
+  <img src="docs/images/browsers/edge.svg" alt="Edge" width="112">
+  <img src="docs/images/browsers/brave.svg" alt="Brave" width="112">
+  <img src="docs/images/browsers/opera.svg" alt="Opera" width="112">
+  <img src="docs/images/browsers/vivaldi.svg" alt="Vivaldi" width="112">
+  <img src="docs/images/browsers/firefox.svg" alt="Firefox" width="112">
+  <img src="docs/images/browsers/librewolf.svg" alt="LibreWolf" width="112">
+  <img src="docs/images/browsers/zen.svg" alt="Zen" width="112">
+  <img src="docs/images/browsers/safari.svg" alt="Safari: partial support" width="112">
+  <img src="docs/images/browsers/android.svg" alt="Android: any browser" width="112">
+</p>
+
+The [browser extension](docs/GUIDE.md#browser-integration) sends downloads and videos to QLDM. It works with Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, LibreWolf, Waterfox and Zen on Windows, macOS and Linux.
+
+> [!IMPORTANT]
+> **The extension is on its way to the browser stores.** Once the stores have reviewed it, you can install it there with one click, and loading it manually
+> is no longer necessary. Until then, *Settings → Browsers* in QLDM shows the steps for your browser.
+
+- **Safari:** partial support, without the extension. Copy the link and paste it into QLDM.
+- **Android:** use *Share* in any browser and select QLDM.
+
+<sub>Names and logos are trademarks of their owners. Android robot by Google, CC BY 3.0.</sub>
 
 ## At a glance
 
@@ -81,6 +108,7 @@
 - [Videos and music](#videos-and-music): [parts and chapters](#parts-and-chapters), [playlists and series](#playlists-and-series)
 - [Torrents](#torrents)
 - [Control from a phone](#control-from-a-phone)
+- [Android app](#android-app)
 - [Whole pages and feeds](#whole-pages-and-feeds)
 - [Queues, schedule and automation](#queues-schedule-and-automation)
 - [Managing downloads](#managing-downloads)
@@ -109,7 +137,7 @@
 
 ![Button "Download this video" on a video in the browser, with a choice of quality, part of the video, audio, name and folder](docs/images/browser.webp)
 
-- **Takes over downloads** from Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi and others) and Firefox, including those that require a sign-in.
+- **Takes over downloads** from Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, LibreWolf, Waterfox and Zen, including those that require a sign-in.
 - **Button on videos** in the web page, in the theme and accent color of the application. It can be turned off for single sites.
 - **You decide what is taken over:** exclude sites, set a minimum file size, or hold <kbd>Alt</kbd> while clicking to download with the browser.
 - **Menu commands** for a link, selected links, all links, all images and all videos of a page.
@@ -171,7 +199,7 @@ Only the data of the selected part is downloaded, as far as the site allows it. 
 
 ![The computer shows a PIN for a phone that wants to connect, and the phone shows the downloads](docs/images/phone.webp)
 
-1. Turn on *Control from other devices* and scan the QR code with a phone or tablet in the same network. No app is required, only its browser.
+1. Turn on *Control from other devices* and scan the QR code with a phone or tablet in the same network. An iPhone, iPad or computer only needs its browser. On Android, the page opens the [app](#android-app).
 2. Select *Connect* on the phone. The computer shows which device is asking, and a PIN.
 3. Enter the PIN. The device stays connected until you disconnect it.
 
@@ -182,6 +210,21 @@ The QR code contains only the address and gives no access by itself. Each PIN wo
 disconnected separately.
 
 <p align="center"><img src="docs/images/devices.webp" alt="Settings with the QR code and the connected devices" width="640"></p>
+
+### Android app
+
+![The app in the dark theme: the list of downloads, the options for a video, and the downloads of a computer](docs/images/android.webp)
+
+The app uses the same download engine as the desktop versions and works without a computer.
+
+- **Files, videos, playlists and torrents**, with several connections, pause and resume, mirrors, and single files from ZIP archives.
+- **Add downloads** with *Share* in the browser or another app, or paste links.
+- **Queues, schedule, feeds and rules for sites**, as on the desktop. Downloads can wait for Wi-Fi.
+- **Continues in the background** and shows the progress in a notification.
+- **Controls QLDM on other devices:** scan the QR code of a computer, enter the PIN, and add, pause or remove its downloads in the app. Completed files can be saved to the phone.
+- **The same themes, accent colors and 14 languages**, with an optional glass effect.
+
+The app is not in an app store. Android asks for permission to install it, and the app shows when a new version is available. See the [user guide](docs/GUIDE.md#android-app).
 
 ### Whole pages and feeds
 
@@ -305,7 +348,7 @@ request to the finished file. Both programs ran in the tray.
 | Windows | ✅ | ✅ |
 | Linux | ✅ | ❌ |
 | macOS | ✅ | ❌ |
-| Android | 🕓 On the way | ❌ |
+| Android | ✅ | ❌ |
 | iPhone and iPad | 🕓 On the way | ❌ |
 | Several connections per file | ✅ | ✅ |
 | Resumes after a restart or crash | ✅ | ✅ |
@@ -351,9 +394,12 @@ not mention the feature. Internet Download Manager is a product of Tonec.
 | `QLDM-<version>-x86_64.AppImage` | Linux. Make the file executable and run it. It updates itself |
 | `qldm_<version>_amd64.deb` | Debian, Ubuntu and Linux Mint: `sudo apt install ./qldm_<version>_amd64.deb` |
 | `QLDM-<version>-linux-x86_64.tar.gz` | Linux. Extract to any folder and run `qldm-desktop` |
+| `QLDM-<version>-android-arm64-v8a.apk` | Android 8 or later, for most phones and tablets |
+| `QLDM-<version>-android-armeabi-v7a.apk` | Android 8 or later, for older devices with a 32-bit system. Without the sites that need yt-dlp |
+| `QLDM-<version>-android-x86_64.apk` | Android 8 or later, for devices and emulators with an Intel or AMD processor |
 
 1. Download a package from the [latest release](../../releases/latest) and run it.
-2. Open *Settings → Browsers* and follow the steps for your browser. The extension is not in the extension stores yet and must be loaded manually.
+2. Open *Settings → Browsers* and follow the steps for your browser. Until the browser stores have reviewed the extension, it is loaded manually.
 3. Start a download in the browser, or copy a link and press <kbd>Ctrl</kbd>+<kbd>V</kbd> in QLDM.
 
 yt-dlp and QuickJS are included. No other software is required, except `ffmpeg` for MP3 files on macOS and Linux. The Linux packages require glibc 2.35 or later (Ubuntu 22.04,
@@ -379,6 +425,7 @@ All commands are described in the [user guide](docs/GUIDE.md#command-line).
 ## Limitations
 
 - Tested on Windows 11 and Ubuntu 24.04. Windows 10 and ARM64 have not been tested.
+- The Android app has been tested on Android 10, 12 and 16. Other versions from Android 8 have not been tested.
 - On Linux, browsers installed as a Flatpak, and Chromium installed as a Snap, are not supported.
 - On GNOME, the tray icon requires an extension, which Ubuntu includes.
 - DRM-protected videos are not supported.
@@ -426,9 +473,9 @@ The programs are written to `target/release` and the packages to `target/package
 
 ## Roadmap
 
+- [ ] Tutorial for new users, and a summary of the changes after each update
 - [ ] Code signing
-- [ ] Browser extension in the extension stores
-- [ ] Android app
+- [ ] Browser extension in the browser stores (in preparation and review)
 - [ ] iPhone and iPad app
 - [ ] Download of whole websites
 - [ ] Virus scan after the download
