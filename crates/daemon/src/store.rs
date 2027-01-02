@@ -11,7 +11,8 @@ use qldm_ipc::video::{InList, Wish};
 use qldm_ipc::{Address, Destination, Device, Event, Happened, NewDownload, Place, Server, Settings};
 use rusqlite::{Connection, OptionalExtension, Row as SqlRow, params};
 
-use crate::secrets::{self, Secrets};
+use crate::partners::{Bond, Tie};
+use crate::secrets::{self, Secrets, open_text, seal_text};
 
 const FIRST: i32 = 6;
 
@@ -122,6 +123,27 @@ const STEPS: &[&str] = &[
         seen_at   INTEGER NOT NULL
     ) STRICT;
     DELETE FROM settings WHERE name = 'remote_key';
+",
+    "
+    -- devices for cooperative downloads: this one waits for invitations at `address`, or the other one for those of this one
+    CREATE TABLE partners (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        name      TEXT NOT NULL,
+        address   TEXT,
+        key       TEXT NOT NULL,
+        secret    TEXT NOT NULL,
+        seen_at   INTEGER NOT NULL
+    ) STRICT;
+",
+    "
+    -- the same device in the table `devices`, if it can also control this one
+    ALTER TABLE partners ADD COLUMN device INTEGER;
+",
+    "
+    -- the permanent ID of each device, and its addresses in different networks, the last one first
+    DELETE FROM partners;
+    ALTER TABLE partners ADD COLUMN peer TEXT NOT NULL DEFAULT '';
+    ALTER TABLE partners ADD COLUMN places TEXT NOT NULL DEFAULT '[]';
 ",
 ];
 
@@ -713,6 +735,90 @@ impl Store {
     /// Forgets a device, or all of them.
     pub fn forget_devices(&self, id: Option<i64>) -> io::Result<()> {
         self.with(|db| db.execute("DELETE FROM devices WHERE id = ?1 OR ?1 IS NULL", [id]))
+            .map(drop)
+    }
+
+    /// The devices for cooperative downloads. Their secrets are encrypted like passwords.
+    pub fn bonds(&self) -> io::Result<Vec<Bond>> {
+        let all: Vec<(Bond, String)> = self.with(|db| {
+            db.prepare("SELECT id, name, places, key, seen_at, secret, device, peer FROM partners ORDER BY id")?
+                .query_map([], |r| {
+                    let tie = Tie {
+                        key: r.get(3)?,
+                        peer: r.get(7)?,
+                        ..Tie::default()
+                    };
+                    let bond = Bond {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        places: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(),
+                        tie,
+                        seen_at: r.get(4)?,
+                        device: r.get(6)?,
+                    };
+                    Ok((bond, r.get(5)?))
+                })?
+                .collect()
+        })?;
+        // A secret of another user or computer cannot be opened. Such a device has to be added again.
+        let open = |(mut bond, sealed): (Bond, String)| {
+            bond.tie.secret = open_text(&sealed).ok()?;
+            Some(bond)
+        };
+        Ok(all.into_iter().filter_map(open).collect())
+    }
+
+    pub fn add_bond(&self, bond: &Bond) -> io::Result<i64> {
+        let id = self.with(|db| {
+            db.execute(
+                "INSERT INTO partners (name, key, secret, seen_at) VALUES ('', '', '', 0)",
+                [],
+            )?;
+            Ok(db.last_insert_rowid())
+        })?;
+        self.change_bond(&Bond { id, ..bond.clone() })?;
+        Ok(id)
+    }
+
+    /// Saves a changed device.
+    pub fn change_bond(&self, bond: &Bond) -> io::Result<()> {
+        let sealed = seal_text(&bond.tie.secret)?;
+        let places = serde_json::to_string(&bond.places)?;
+        let change =
+            "UPDATE partners SET name = ?2, key = ?3, secret = ?4, seen_at = ?5, device = ?6, peer = ?7, places = ?8
+            WHERE id = ?1";
+        let Bond {
+            id,
+            name,
+            tie,
+            seen_at,
+            device,
+            ..
+        } = bond;
+        self.with(|db| {
+            db.execute(
+                change,
+                params![id, name, tie.key, sealed, seen_at, device, tie.peer, places],
+            )
+        })
+        .map(drop)
+    }
+
+    /// The permanent ID of this device. The devices for cooperative downloads recognize it by this.
+    pub fn own_id(&self) -> io::Result<String> {
+        let new = serde_json::to_string(&crate::web::new_key()?)?;
+        let saved: String = self.with(|db| {
+            db.execute(
+                "INSERT INTO settings VALUES ('own_id', ?1) ON CONFLICT DO NOTHING",
+                [new],
+            )?;
+            db.query_row("SELECT value FROM settings WHERE name = 'own_id'", [], |r| r.get(0))
+        })?;
+        Ok(serde_json::from_str(&saved)?)
+    }
+
+    pub fn forget_bond(&self, id: i64) -> io::Result<()> {
+        self.with(|db| db.execute("DELETE FROM partners WHERE id = ?1", [id]))
             .map(drop)
     }
 

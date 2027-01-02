@@ -6,6 +6,7 @@ mod addresses;
 pub mod check;
 pub mod faults;
 mod ftp;
+mod helpers;
 pub mod hls;
 mod hosts;
 mod job;
@@ -16,8 +17,10 @@ mod pace;
 mod parts;
 pub mod pieces;
 mod proxy;
+mod route;
 mod server;
 
+pub use helpers::{Help, Helper, Relay, Unhelped};
 pub use hosts::Hosts;
 pub use job::{
     Download, Mirror, Phase, Segment, Standing, Status, carry, free_space, part_of, readdress, rename_patiently,
@@ -28,6 +31,7 @@ pub use net::{Glance, Identity, fetch_range, fetch_small, glance, refuses, sizes
 pub use parts::{Parts, PartsEnd, Progress, Section, fetch_parts, select, write_whole};
 pub use pieces::Saved;
 pub use proxy::{Access, Proxy, proxy_address, set_proxy};
+pub use route::Route;
 pub use server::Server;
 
 use std::path::{Path, PathBuf};

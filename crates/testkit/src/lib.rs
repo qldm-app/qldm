@@ -115,23 +115,31 @@ pub struct Serve<'a> {
     pub cut_after: Option<usize>,
 }
 
-pub fn send_file(asked: &Asked, out: &mut TcpStream, body: &[u8], how: Serve<'_>) {
-    let last = body.len() - 1;
+/// The first and the last byte that a request asks for
+pub fn range(asked: &Asked, len: usize) -> (usize, usize) {
     let range = asked
         .headers
         .get("range")
         .and_then(|r| r.strip_prefix("bytes=")?.split_once('-'));
-    let (from, to) = range.map_or((0, last), |(a, b)| {
+    let last = len - 1;
+    range.map_or((0, last), |(a, b)| {
         (a.parse().unwrap(), b.parse().unwrap_or(last).min(last))
-    });
-    let etag = how.etag.map(|e| format!("ETag: {e}\r\n")).unwrap_or_default();
+    })
+}
+
+/// Begins the answer with a part of a file. Returns whether the connection still exists.
+pub fn send_head(out: &mut TcpStream, (from, to): (usize, usize), len: usize, headers: &str) -> bool {
     let head = format!(
-        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{}\r\n{etag}{}Connection: close\r\n\r\n",
+        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{len}\r\n{headers}Connection: close\r\n\r\n",
         to + 1 - from,
-        body.len(),
-        how.headers
     );
-    if out.write_all(head.as_bytes()).is_err() {
+    out.write_all(head.as_bytes()).is_ok()
+}
+
+pub fn send_file(asked: &Asked, out: &mut TcpStream, body: &[u8], how: Serve<'_>) {
+    let (from, to) = range(asked, body.len());
+    let etag = how.etag.map(|e| format!("ETag: {e}\r\n")).unwrap_or_default();
+    if !send_head(out, (from, to), body.len(), &format!("{etag}{}", how.headers)) {
         return;
     }
     let part = &body[from..=to];

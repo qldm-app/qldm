@@ -721,7 +721,7 @@ impl List {
             .child(div().text_color(l.dim).whitespace_nowrap().child(amount.clone()))
             .child(pause.on_click(doing(&handle, Act::Pause, id)))
             .child(more);
-        let strip = strip(d, pieces.as_ref(), colour, l.track, l.ink, bar);
+        let strip = strip(d, pieces.as_ref(), colour, &l, bar);
         self.frame(d, said, cx)
             .row()
             .items_center()

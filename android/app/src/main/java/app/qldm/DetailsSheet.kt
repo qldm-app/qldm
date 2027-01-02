@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-private class Piece(val start: Long, val end: Long, val done: Long)
+private class Piece(val start: Long, val end: Long, val done: Long, val helper: Int?)
 
 @Composable
 fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
@@ -62,11 +62,21 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
     var isUpdating by remember { mutableStateOf(false) }
     var hasMirrors by remember { mutableStateOf(false) }
     var hasPeers by remember { mutableStateOf(false) }
-    val queues = options(app).all?.let(::queuesOf).orEmpty().map { it.getLong("id") to nameOf(it) }
+    var hasCrew by remember { mutableStateOf(false) }
+    var helpers by remember { mutableStateOf(emptyList<Helper>()) }
+    // The colors follow the one of the download, as on a computer.
+    val others = look.colours.filter { it != color }
+    val options = options(app)
+    val queues = options.all?.let(::queuesOf).orEmpty().map { it.getLong("id") to nameOf(it) }
     LaunchedEffect(item.id, item.state) {
         while (item.state != State.Done) {
             pieces = try {
-                Core.list("pieces", json("id" to item.id)).objects().map { Piece(it.getLong("start"), it.getLong("end"), it.getLong("done")) }
+                Core.list("pieces", json("id" to item.id)).objects().map { Piece(it.getLong("start"), it.getLong("end"), it.getLong("done"), it.number("helper")?.toInt()) }
+            } catch (_: Core.Problem) {
+                emptyList()
+            }
+            helpers = if (pieces.all { it.helper == null }) emptyList() else try {
+                Helper.all(Core.get("cooperate", json("id" to item.id)), others)
             } catch (_: Core.Problem) {
                 emptyList()
             }
@@ -86,7 +96,8 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
     Sheet(close) {
         Text(shown(item.name), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         Small(describe(app, item), color = if (item.state == State.Failed) look.bad else look.dim)
-        if (item.state != State.Done && item.total != null) Parts(pieces, item.total, color)
+        if (item.state != State.Done && item.total != null) Parts(pieces, item.total, color, helpers)
+        for (helper in helpers) if (helper.isShown) DeviceRow(helper.color, helper.name, helper.doing(), helper.done, maxOf(item.done, 1))
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
             val half = Modifier.weight(1f)
             when (item.state) {
@@ -129,6 +140,7 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
             }
         }
         if (item.state != State.Done) {
+            Act("crew", t("Cooperative download…")) { hasCrew = true }
             Act("limit", if (item.rateLimit > 0) t("Speed limit: {limit}", "limit" to speed(item.rateLimit)) else t("Speed limit…")) { isLimiting = true }
             if (queues.size > 1) Act("queue", t("Move to queue")) { isMoving = true }
             OrderRow(app, item)
@@ -159,6 +171,7 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
     if (isSigningIn) SignInDialog(app, item) { isSigningIn = false }
     if (isUpdating) UpdateDialog(app, item) { isUpdating = false }
     if (hasMirrors) MirrorsDialog(app, item) { hasMirrors = false }
+    if (hasCrew) CrewDialog(app, item, color, options.all, { options.change("remote" to true) }) { hasCrew = false }
     if (hasPeers) PeersDialog(item) { hasPeers = false }
     if (isDeleting) DeleteDialog(app, item, { isDeleting = false }, close)
     if (isLimiting) {
@@ -171,7 +184,10 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
             app.act { Core.tell("assign", json("ids" to listOf(item.id), "queue" to it)) }
         }
     }
-    if (isRemoving) RemoveDialog(app, listOf(item), { isRemoving = false }, close)
+    if (isRemoving) RemoveDialog(listOf(item), { isRemoving = false }) {
+        app.remove(listOf(item), it)
+        close()
+    }
     if (isRenaming) {
         NameDialog(t("Rename"), t("Name"), item.name, { isRenaming = false }) { name ->
             app.act { Core.tell("change", json("id" to item.id, "place" to json("name" to name))) }
@@ -181,7 +197,7 @@ fun DetailsSheet(app: App, item: Item, close: () -> Unit) {
 
 /** The parts of the file that are downloaded at the same time */
 @Composable
-private fun Parts(pieces: List<Piece>, total: Long, color: Color) {
+private fun Parts(pieces: List<Piece>, total: Long, color: Color, helpers: List<Helper>) {
     val track = LocalLook.current.ink.copy(alpha = 0.1f)
     val isFromRight = LocalLayoutDirection.current == LayoutDirection.Rtl
     Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(7.dp))) {
@@ -191,7 +207,7 @@ private fun Parts(pieces: List<Piece>, total: Long, color: Color) {
             drawRect(shade, Offset(if (isFromRight) size.width - left - width else left, 0f), Size(width, size.height))
         }
         for (piece in pieces) {
-            part(piece.start, piece.start + piece.done, color)
+            part(piece.start, piece.start + piece.done, piece.helper?.let(helpers::getOrNull)?.color ?: color)
             if (piece.start > 0) part(piece.start, piece.start + total / 400 + 1, track)
         }
     }

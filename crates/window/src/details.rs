@@ -261,7 +261,7 @@ fn progress(d: &Download, ratio: f64, pieces: Vec<Piece>, colour: gpui::Hsla, l:
         .when_some(total, |b, total| {
             let each = total.div_ceil((COLUMNS * ROWS) as u64);
             let shade = if l.dark { t!("White") } else { t!("Black") };
-            b.child(map(pieces, total, ROWS, colour, l.track, l.ink)).child(
+            b.child(map(pieces, total, ROWS, colour, l)).child(
                 div()
                     .text_color(l.dim)
                     .text_size(px(12.))

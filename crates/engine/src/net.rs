@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::addresses::Addresses;
+use crate::route::Way;
 use crate::server::{self, Server};
 use crate::{Request, Source, Unfound};
 
@@ -18,6 +19,11 @@ pub(crate) fn read_size(room: usize, global: &crate::Limit, job: &crate::Limit) 
 }
 
 pub(crate) fn agent() -> ureq::Agent {
+    agent_over(None)
+}
+
+/// `way` is another network than the default one.
+pub(crate) fn agent_over(way: Way) -> ureq::Agent {
     let config = crate::proxy::configured(ureq::Agent::config_builder())
         .http_status_as_error(false)
         .user_agent(concat!("QLDM/", env!("CARGO_PKG_VERSION")))
@@ -34,7 +40,8 @@ pub(crate) fn agent() -> ureq::Agent {
                 .build(),
         )
         .build();
-    ureq::Agent::with_parts(config, server::connector(), Addresses::default())
+    let addresses = Addresses(Default::default(), way.clone());
+    ureq::Agent::with_parts(config, server::connector(way), addresses)
 }
 
 /// Identifies the version of a file by size, ETag and modification date.

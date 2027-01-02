@@ -7,6 +7,7 @@ mod assets;
 mod capsule;
 mod combo;
 mod connect;
+mod crew;
 mod current;
 mod demo;
 mod desk;
@@ -19,6 +20,7 @@ mod flags;
 mod flow;
 mod folder;
 mod frame;
+mod invited;
 mod keys;
 mod kit;
 mod library;
@@ -222,7 +224,7 @@ fn show(mut args: impl Iterator<Item = String>) {
     let (mut size, mut orders, mut ask) = ((1268., 808.), Vec::new(), 0);
     let mut welcomed = true;
     let (mut unconnected, mut mini) = (false, false);
-    let (mut one, mut tab, mut vpn) = (false, 0, false);
+    let (mut one, mut tab, mut vpn, mut crew) = (false, 0, false, None);
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
         match arg.as_str() {
@@ -239,6 +241,7 @@ fn show(mut args: impl Iterator<Item = String>) {
             "--links" => orders.push(Order::Links("https://example.org/coast".into())),
             "--images" => orders.push(Order::Images("https://example.org/coast".into())),
             "--ending" => orders.push(Order::Ending),
+            "--invited" => orders.push(Order::Invited),
             "--visitor" => orders.push(Order::Visitor),
             "--settings" => start.page = Page::Settings,
             "--appearance" => start.section = Some(settings::Section::Appearance),
@@ -262,6 +265,8 @@ fn show(mut args: impl Iterator<Item = String>) {
             }
             "--vpn" => vpn = true,
             "--one" => one = true,
+            "--crew" => crew = Some(true),
+            "--helping" => crew = Some(false),
             "--tab" => tab = number() as usize,
             "--capsule" => orders.push(Order::Finished(vec![1, 2, 12])),
             "--mini" => mini = true,
@@ -335,6 +340,20 @@ fn show(mut args: impl Iterator<Item = String>) {
                 }
                 for order in orders {
                     desk.update(cx, |d, cx| d.obey(order, cx));
+                }
+                if let Some(is_own) = crew {
+                    cx.background_executor().timer(Duration::from_millis(300)).await;
+                    store.update(cx, |s, cx| {
+                        s.state.settings.remote = true;
+                        let first = s.state.now(0).running.first().copied();
+                        match is_own {
+                            true => first.into_iter().for_each(|id| {
+                                s.tell(Request::Cooperate { id, on: Some(true) }, cx);
+                                cx.emit(acts::Wish::Crew(id));
+                            }),
+                            false => cx.emit(acts::Wish::Helping),
+                        }
+                    });
                 }
                 if start.details {
                     cx.background_executor().timer(Duration::from_millis(300)).await;

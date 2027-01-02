@@ -252,6 +252,134 @@ impl Grower {
     }
 }
 
+/// What a helper contributes at one moment
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub done: u64,
+    pub workers: usize,
+    pub share: usize,
+}
+
+/// Limits the connections of helpers that only take speed from this device, as in a network where all devices
+/// share one connection to the internet.
+pub struct Balance {
+    began: Instant,
+    window: Option<(Instant, u64, u64)>,
+    /// The speed of this device without helpers
+    alone: Option<f64>,
+    trial: Option<Trial>,
+    rests: Vec<Rest>,
+}
+
+/// What is known about a helper
+#[derive(Clone, Copy)]
+struct Rest {
+    /// Until when its share is not reduced, and not raised
+    kept: Instant,
+    again: Instant,
+    /// Whether the total speed stayed the same with fewer of its connections
+    no_gain: bool,
+}
+
+struct Trial {
+    of: usize,
+    before: usize,
+    /// The speed of all devices before the first reduction
+    total: f64,
+}
+
+impl Balance {
+    const MEASURED: Duration = Duration::from_secs(2);
+    const SETTLING: Duration = Duration::from_secs(1);
+    const AGAIN: Duration = Duration::from_secs(30);
+    const KEPT: Duration = Duration::from_secs(60);
+    /// The part of its own speed that this device keeps at least, and the part of the total speed
+    const OWN: f64 = 0.75;
+    const TOTAL: f64 = 0.9;
+
+    pub fn new(now: Instant) -> Balance {
+        Balance {
+            began: now,
+            window: None,
+            alone: None,
+            trial: None,
+            rests: Vec::new(),
+        }
+    }
+
+    /// Whether helpers can begin, as the speed of this device is known
+    pub fn is_ready(&self, now: Instant) -> bool {
+        now.duration_since(self.began) >= Self::SETTLING + Self::MEASURED
+    }
+
+    /// Measures the speeds, and returns a helper with its new share.
+    pub fn look(&mut self, now: Instant, own: u64, helpers: &[Part]) -> Option<(usize, usize)> {
+        let (kept, again) = (self.began, self.began);
+        let no_gain = false;
+        self.rests.resize(helpers.len(), Rest { kept, again, no_gain });
+        let helped = helpers.iter().map(|h| h.done).sum::<u64>();
+        let (since, own_from, helped_from) = *self.window.get_or_insert((now + Self::SETTLING, own, helped));
+        if now < since {
+            self.window = Some((since, own, helped));
+            return None;
+        }
+        let time = now.duration_since(since);
+        if time < Self::MEASURED {
+            return None;
+        }
+        let speed = |to: u64, from: u64| to.saturating_sub(from) as f64 / time.as_secs_f64();
+        let (mine, total) = (speed(own, own_from), speed(own + helped, own_from + helped_from));
+        self.window = Some((now, own, helped));
+        if helpers.iter().all(|h| h.workers == 0) {
+            (self.alone, self.trial) = (Some(mine), None);
+            return None;
+        }
+        let alone = self.alone?.max(mine);
+        self.alone = Some(alone);
+        let mut start = total;
+        if let Some(trial) = self.trial.take() {
+            if total < trial.total * Self::TOTAL {
+                // The helper was useful.
+                let until = now + Self::KEPT;
+                self.rests[trial.of] = Rest {
+                    kept: until,
+                    again: until,
+                    no_gain: false,
+                };
+                return self.change(trial.of, trial.before);
+            }
+            let rest = &mut self.rests[trial.of];
+            (rest.again, rest.no_gain) = (now + Self::AGAIN, true);
+            start = trial.total;
+        }
+        if mine < alone * Self::OWN {
+            let largest = (0..helpers.len())
+                .filter(|&i| helpers[i].workers > 1 && self.rests[i].kept <= now)
+                .max_by_key(|&i| helpers[i].workers)?;
+            let before = helpers[largest].share;
+            self.trial = Some(Trial {
+                of: largest,
+                before,
+                total: start,
+            });
+            return self.change(largest, helpers[largest].workers.min(before) / 2);
+        }
+        let again = (0..helpers.len()).find(|&i| helpers[i].share < MOST_CONNECTIONS && self.rests[i].again <= now)?;
+        self.rests[again].again = now + Self::AGAIN;
+        self.change(again, (helpers[again].share * 2).min(MOST_CONNECTIONS))
+    }
+
+    /// Whether the download is as fast without most connections of a helper
+    pub fn is_without_gain(&self, of: usize, share: usize) -> bool {
+        share < MOST_CONNECTIONS && self.rests.get(of).is_some_and(|r| r.no_gain)
+    }
+
+    fn change(&mut self, of: usize, share: usize) -> Option<(usize, usize)> {
+        self.window = None;
+        Some((of, share))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,5 +545,53 @@ mod tests {
             };
             assert_eq!(g.more(m), 0);
         }
+    }
+
+    /// Runs helpers whose connections get the same speed as the 16 of this device. Returns the speeds of this device
+    /// and of the helper at the end.
+    fn balanced(seconds: u64, speeds: impl Fn(usize) -> (f64, f64)) -> (f64, f64, usize) {
+        let start = Instant::now();
+        let mut balance = Balance::new(start);
+        let mut part = Part {
+            done: 0,
+            workers: 0,
+            share: MOST_CONNECTIONS,
+        };
+        let (mut own, mut last) = (0, (0.0, 0.0));
+        for tick in 1..=seconds * 10 {
+            let now = start + Duration::from_millis(tick * 100);
+            part.workers = if tick < 60 { 0 } else { part.share };
+            last = speeds(part.workers);
+            own += (last.0 * MB as f64 / 10.0) as u64;
+            part.done += (last.1 * MB as f64 / 10.0) as u64;
+            if let Some((_, share)) = balance.look(now, own, &[part]) {
+                part.share = share;
+            }
+        }
+        (last.0, last.1, part.share)
+    }
+
+    #[test]
+    fn a_helper_on_the_same_line_gets_few_connections() {
+        let line = |n: usize| (4.0 * 16.0 / (16 + n) as f64, 4.0 * n as f64 / (16 + n) as f64);
+        for seconds in [20, 60, 100, 200] {
+            let (own, _, share) = balanced(seconds, line);
+            assert!(own >= 2.6 && share <= 8, "{own} {share} after {seconds} s");
+        }
+        // The helper gets almost everything.
+        let starved = |n: usize| match n {
+            0 => (4.0, 0.0),
+            n => (4.0 / (1 + n) as f64, 4.0 * n as f64 / (1 + n) as f64),
+        };
+        assert_eq!(balanced(40, starved).2, 1);
+    }
+
+    #[test]
+    fn a_useful_helper_keeps_its_connections() {
+        let apart = |n: usize| (2.0, n as f64 / 4.0);
+        assert_eq!(balanced(60, apart), (2.0, 4.0, 16));
+        // This device became slower for another reason.
+        let slower = |n: usize| (if n == 0 { 2.0 } else { 0.5 }, n as f64 / 4.0);
+        assert_eq!(balanced(55, slower).2, 16);
     }
 }

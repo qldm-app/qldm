@@ -64,7 +64,7 @@ pub struct Desk {
     away: bool,
     asked: Option<AnyWindowHandle>,
     asking: bool,
-    /// The window with the PIN for another device
+    /// The window with the question of another device
     visitor: Option<AnyWindowHandle>,
     queue: VecDeque<(i64, bool)>,
     from: Option<(i32, i32)>,
@@ -202,6 +202,7 @@ impl Desk {
                 }),
                 None => self.announce(Wish::Visitor, cx),
             },
+            Order::Invited => self.announce(Wish::Invited, cx),
             Order::Panel(x, y) => self.panel(x, y, cx),
         }
         self.mini(cx);
@@ -415,10 +416,12 @@ impl Desk {
                 if let Ok(Reply::Status(status)) = got {
                     let is_there = match wish {
                         Wish::Visitor => status.visitor.is_some() && desk.visitor.is_none(),
+                        Wish::Invited => status.invited.is_some() && desk.visitor.is_none(),
                         _ => status.ending.is_some(),
                     };
                     desk.store.update(cx, |s, _| {
                         (s.state.ending, s.state.visitor) = (status.ending, status.visitor);
+                        s.state.invited = status.invited;
                     });
                     if is_there {
                         desk.alone(wish, cx);
@@ -535,7 +538,7 @@ impl Desk {
     }
 
     fn alone(&mut self, wish: Wish, cx: &mut Context<Self>) {
-        let is_visitor = matches!(wish, Wish::Visitor);
+        let is_visitor = matches!(wish, Wish::Visitor | Wish::Invited);
         self.asking |= !is_visitor;
         let store = self.store.clone();
         let (title, height) = match &wish {
@@ -543,8 +546,10 @@ impl Desk {
             Wish::Links(_) => (t!("Links"), 560.),
             Wish::Images(_) => (t!("Images"), 560.),
             Wish::Archive(_) => (t!("Contents"), 560.),
+            Wish::Crew(_) => (t!("Cooperative download"), 500.),
             Wish::Ending => (t!("Shut down"), 250.),
             Wish::Visitor => (t!("Connect a device"), 300.),
+            Wish::Invited => (t!("Help with a download?"), 250.),
             Wish::Ask(_, ids) if self.is_torrent(ids, cx) => (t!("Download torrent"), 500.),
             _ => (t!("Download file"), 500.),
         };

@@ -35,7 +35,22 @@ pub fn stand_in() -> PathBuf {
         .expect("the stand-in is missing: run all tests of the package, or --examples too")
 }
 
+/// A daemon that accepts other devices at this address of the computer
+pub fn start_at(data: &Path, address: &str) -> Daemon {
+    start_as(
+        data,
+        command(data, None, "")
+            .env("QLDM_REMOTE_ADDRESS", address)
+            .spawn()
+            .unwrap(),
+    )
+}
+
 fn spawn_for(data: &Path, fault: Option<&str>, peers: &str) -> Child {
+    command(data, fault, peers).spawn().unwrap()
+}
+
+fn command(data: &Path, fault: Option<&str>, peers: &str) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_qldmd"));
     c.env("QLDM_DATA", data)
         .env("QLDM_TORRENT_PEERS", peers)
@@ -47,7 +62,7 @@ fn spawn_for(data: &Path, fault: Option<&str>, peers: &str) -> Child {
         Some(f) => c.env("QLDM_FAULT", f),
         None => c.env_remove("QLDM_FAULT"),
     };
-    c.spawn().unwrap()
+    c
 }
 
 pub fn connect(data: &Path) -> Result<Client, Error> {
@@ -86,6 +101,10 @@ impl Daemon {
     }
 
     #[track_caller]
+    pub fn refuses(&mut self, request: Request) -> bool {
+        self.client.call(request).is_err()
+    }
+
     pub fn add(&mut self, url: String, dir: &Path) -> i64 {
         self.add_as(NewDownload {
             url,

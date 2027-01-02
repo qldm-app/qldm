@@ -6593,6 +6593,7 @@ dependencies = [
  "jni 0.22.5",
  "librqbit-dualstack-sockets",
  "qldm-daemon",
+ "qldm-engine",
  "qldm-ipc",
  "qrcodegen",
  "rqrr",

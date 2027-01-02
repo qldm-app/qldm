@@ -84,6 +84,8 @@ fun DownloadsScreen(app: App, all: List<Item>, below: PaddingValues) {
         known += ids
         if (isNew) list.animateScrollToItem(0)
     }
+    // The downloads of other devices are at the top.
+    LaunchedEffect(app.helps.map { it.id }) { if (app.helps.any { it.isActive }) list.animateScrollToItem(0) }
     BackHandler(selected.isNotEmpty() || search != null) { if (selected.isNotEmpty()) selected = emptyList() else search = null }
     Screen(
         below,
@@ -102,6 +104,7 @@ fun DownloadsScreen(app: App, all: List<Item>, below: PaddingValues) {
             Center(if (all.any { !it.asks }) t("No downloads match the filter.") else t("Downloads appear here. Tap + to paste a link, or share a link from your browser with QLDM."))
         }
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = space.calculateTopPadding() + 6.dp, bottom = space.calculateBottomPadding() + 96.dp)) {
+            if (app.helps.isNotEmpty()) item("helps") { HelpRows(app) }
             items(shown, { it.key }) { line ->
                 when (line) {
                     is Line.One -> {
@@ -226,28 +229,36 @@ private fun Selection(app: App, chosen: List<Item>, close: () -> Unit) {
         }
         IconButton({ isRemoving = true }) { Glyph("remove", t("Remove from list")) }
     }
-    if (isRemoving) RemoveDialog(app, chosen, { isRemoving = false }, close)
+    if (isRemoving) RemoveDialog(chosen, { isRemoving = false }) {
+        app.remove(chosen, it)
+        close()
+    }
 }
 
 @Composable
-fun RemoveDialog(app: App, chosen: List<Item>, close: () -> Unit, removed: () -> Unit) {
+fun RemoveDialog(chosen: List<Item>, close: () -> Unit, remove: (Boolean) -> Unit) {
+    var hasFiles by remember { mutableStateOf(false) }
+    val isDone = chosen.any { it.state == State.Done }
     val name = chosen.singleOrNull()?.let { shown(it.name) } ?: n(chosen.size.toLong(), "1 download", "{n} downloads")
     val lost = chosen.filter { it.state != State.Done }.sumOf { it.done }
     val about = list(
         if (lost > 0) t("{} of downloaded data will be deleted.", size(lost)) else null,
-        if (chosen.any { it.state == State.Done }) t("Completed files are not deleted.") else null,
+        if (isDone && !hasFiles) t("Completed files are not deleted.") else null,
+        if (hasFiles) t("Completed files are deleted from the disk.") else null,
     )
-    SureDialog(t("Remove {name}?", "name" to name), about, t("Remove"), close) {
-        app.act { Core.tell("remove", json("ids" to chosen.map { it.id }, "delete_file" to false)) }
-        removed()
-    }
+    SureDialog(t("Remove {name}?", "name" to name), about, t("Remove"), close, {
+        if (isDone) Check(t("Also delete from the disk"), hasFiles) { hasFiles = it }
+    }) { remove(hasFiles) }
 }
+
+/** Removes downloads of this device from the list. */
+fun App.remove(chosen: List<Item>, hasFiles: Boolean) = act { Core.tell("remove", json("ids" to chosen.map { it.id }, "delete_file" to hasFiles)) }
 
 /** Deletes a completed file together with its entry. */
 @Composable
 fun DeleteDialog(app: App, item: Item, close: () -> Unit, deleted: () -> Unit) {
     SureDialog(t("Delete {name}?", "name" to shown(item.name)), size(item.done), t("Delete"), close) {
-        app.act { Core.tell("remove", json("ids" to listOf(item.id), "delete_file" to true)) }
+        app.remove(listOf(item), true)
         deleted()
     }
 }

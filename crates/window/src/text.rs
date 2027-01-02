@@ -717,6 +717,13 @@ pub fn shared(d: &Download, ratio: f64) -> String {
     }
 }
 
+/// The link of an invitation to a cooperative download.
+pub fn invitation(text: &str) -> Option<&str> {
+    let link = text.trim();
+    let is_one = link.starts_with("qldm://") && link.contains("/help/") && !link.contains(char::is_whitespace);
+    is_one.then_some(link)
+}
+
 pub fn addresses(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for word in text.split_whitespace() {

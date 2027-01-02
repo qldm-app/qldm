@@ -239,7 +239,7 @@ fun Field(label: String, value: String, example: String? = null, problem: String
 
 /** A dialog with several fields. With `stays`, it remains open after `save`. */
 @Composable
-fun FormDialog(title: String, close: () -> Unit, canSave: Boolean, remove: (() -> Unit)? = null, save: () -> Unit, label: String = t("Save"), stays: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun FormDialog(title: String, close: () -> Unit, canSave: Boolean, remove: (() -> Unit)? = null, save: () -> Unit, label: String = t("Save"), stays: Boolean = false, isMain: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val look = LocalLook.current
     fun button(act: () -> Unit) = {
         // Closing forgets what is edited.
@@ -248,7 +248,11 @@ fun FormDialog(title: String, close: () -> Unit, canSave: Boolean, remove: (() -
     }
     Question(
         close,
-        confirmButton = { TextButton(if (stays) save else button(save), enabled = canSave) { Text(label, color = if (canSave) look.key else look.faint) } },
+        confirmButton = {
+            val act = if (stays) save else button(save)
+            if (isMain) MainButton(label, Modifier.widthIn(min = 112.dp), canSave, act)
+            else TextButton(act, enabled = canSave) { Text(label, color = if (canSave) look.key else look.faint) }
+        },
         dismissButton = {
             Row {
                 if (remove != null) TextButton(button(remove)) { Text(t("Remove"), color = look.bad) }
@@ -293,7 +297,7 @@ fun Menu(isOpen: Boolean, close: () -> Unit, content: @Composable ColumnScope.()
     DropdownMenu(isOpen, close, shape = RoundedCornerShape(LocalLook.current.round(12)), containerColor = LocalLook.current.sheet, content = content)
 
 @Composable
-fun SureDialog(title: String, about: String, action: String, close: () -> Unit, act: () -> Unit) {
+fun SureDialog(title: String, about: String, action: String, close: () -> Unit, more: @Composable () -> Unit = {}, act: () -> Unit) {
     Question(
         close,
         confirmButton = {
@@ -304,7 +308,12 @@ fun SureDialog(title: String, about: String, action: String, close: () -> Unit, 
         },
         dismissButton = { CancelButton(close) },
         title = { Text(title, fontSize = 20.sp) },
-        text = { Text(about) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(about)
+                more()
+            }
+        },
     )
 }
 

@@ -139,6 +139,14 @@ export function talk(send) {
   };
 }
 
+// Browsers leave files in the temporary folder. This one is deleted after the test.
+function withOwnTemp(env, dir) {
+  if (!WINDOWS) return env;
+  const temp = join(dir, "temp");
+  mkdirSync(temp, { recursive: true });
+  return { ...env, TEMP: temp, TMP: temp };
+}
+
 const ended = (child) => new Promise((done) => (child.exitCode === null ? child.once("exit", done) : done()));
 
 // Chromium-based browsers, controlled through the DevTools protocol.
@@ -165,7 +173,7 @@ export async function chromium(path, { dir, extension, env, shown }) {
     ...(shown ? [] : ["--headless=new"]),
     "about:blank",
   ];
-  const child = spawn(path, args, { env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const child = spawn(path, args, { env: withOwnTemp(env, dir), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   const [, , , commands, answers] = child.stdio;
   let said = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (said = (said + chunk).slice(-2000)));
@@ -311,7 +319,7 @@ export async function firefox(path, { dir, extension, env, shown }) {
   const lines = Object.entries(preferences).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`);
   writeFileSync(join(profile, "user.js"), lines.join("\n"));
   const args = ["--profile", profile, "--remote-debugging-port=0", "--no-remote", ...(shown ? [] : ["--headless"])];
-  const child = spawn(path, args, { env: { ...env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" }, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(path, args, { env: { ...withOwnTemp(env, dir), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" }, stdio: ["ignore", "ignore", "pipe"] });
   let said = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (said += chunk));
   const address = await until("Firefox to start", () => said.match(/WebDriver BiDi listening on (ws:\S+)/)?.[1], 40_000);

@@ -66,9 +66,11 @@
 The [browser extension](docs/GUIDE.md#browser-integration) sends downloads and videos to QLDM. It works with Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, LibreWolf, Waterfox and Zen on Windows, macOS and Linux.
 
 > [!IMPORTANT]
-> **The extension is on its way to the browser stores.** Once the stores have reviewed it, you can install it there with one click, and loading it manually
-> is no longer necessary. Until then, *Settings → Browsers* in QLDM shows the steps for your browser.
+> **The extension is in the [Chrome Web Store](https://chromewebstore.google.com/detail/ghlifgbdhkmfchhljihgakigiafiemih).** Chrome, Edge, Brave, Opera, Vivaldi and Chromium can install it there with one click.
+> Some of them ask first whether extensions from this store are allowed. Install QLDM as well, because the extension passes the downloads on to it. The version for Firefox is still in review;
+> until then, *Settings → Browsers* in QLDM shows the steps.
 
+- **Videos:** the version in the Chrome Web Store does not show the video button on all sites. Where it is missing, copy the link and paste it into QLDM.
 - **Safari:** partial support, without the extension. Copy the link and paste it into QLDM.
 - **Android:** use *Share* in any browser and select QLDM.
 
@@ -109,6 +111,7 @@ The [browser extension](docs/GUIDE.md#browser-integration) sends downloads and v
 - [Torrents](#torrents)
 - [Control from a phone](#control-from-a-phone)
 - [Android app](#android-app)
+- [Cooperative download](#cooperative-download)
 - [Whole pages and feeds](#whole-pages-and-feeds)
 - [Queues, schedule and automation](#queues-schedule-and-automation)
 - [Managing downloads](#managing-downloads)
@@ -226,6 +229,21 @@ The app uses the same download engine as the desktop versions and works without 
 
 The app is not in an app store. Android asks for permission to install it, and the app shows when a new version is available. See the [user guide](docs/GUIDE.md#android-app).
 
+### Cooperative download
+
+![The window of a cooperative download: a ring with the share of each device, and the list of this computer, a phone and a laptop](docs/images/cooperative.webp)
+
+Several devices load one file together. Each of them loads other parts and passes them on immediately, and only the device with the download saves the file.
+
+- **Computers, phones and tablets** join with a QR code or a link. The next time, select them from a list; each one asks its user first.
+- **Each device has its own color** in the progress bar, with its speed and its share of the file.
+- **Devices can join and leave at any time.** Interrupted connections are restored, and known devices find each other again in another network.
+- **Phones can use mobile data** for their parts and pass them on over Wi-Fi, if you turn it on.
+- **Encrypted** between the devices. Cookies and passwords stay on the device with the download.
+
+The download becomes faster if the provider or the network limits the speed of each device, or if the devices have different internet connections. Devices that share one connection that is already fully used do not make it faster. See the
+[user guide](docs/GUIDE.md#cooperative-download).
+
 ### Whole pages and feeds
 
 | All links of a page | All images of a page |
@@ -341,7 +359,7 @@ request to the finished file. Both programs ran in the tray.
 
 ### Features
 
-| | QLDM | IDM |
+| | <img src="crates/desktop/assets/icon.svg" alt="" width="24" align="center"> QLDM | <img src="docs/images/idm.webp" alt="" width="24" align="center"> IDM |
 |---|---|---|
 | Free, no registration | ✅ | ❌ 30-day trial, then a license |
 | Open source | ✅ MIT License | ❌ |
@@ -367,6 +385,7 @@ request to the finished file. Both programs ran in the tray.
 | Part of a video, chapters as files | ✅ | ❌ |
 | Podcast, video and torrent feeds | ✅ | ❌ |
 | Control from a phone | ✅ | ❌ |
+| Cooperative download with several devices | ✅ | ❌ |
 | Statistics | ✅ | ❌ |
 | Country of the server | ✅ | ❌ |
 | Portable version | ✅ | ❌ |
@@ -374,7 +393,7 @@ request to the finished file. Both programs ran in the tray.
 | Undo for a cancelled download | ✅ | ❌ |
 | Glass effect with adjustable transparency | ✅ | ❌ |
 | Commands in the search field | ✅ | ❌ |
-| Extension in the browser stores | 🕓 Coming soon | ✅ |
+| Extension in the browser stores | ✅ [Chrome Web Store](https://chromewebstore.google.com/detail/ghlifgbdhkmfchhljihgakigiafiemih), others 🕓 coming soon | ✅ |
 | Download of whole websites | 🕓 Coming soon | ✅ |
 | Virus scan after the download | 🕓 Coming soon | ✅ |
 | Download quotas | 🕓 Coming soon | ✅ |
@@ -382,7 +401,7 @@ request to the finished file. Both programs ran in the tray.
 
 According to the [feature list](https://www.internetdownloadmanager.com/features2.html) and the
 [FAQ](https://www.internetdownloadmanager.com/support/faq.html) of IDM, December 2026. ❌ means that the documentation of IDM does
-not mention the feature. Internet Download Manager is a product of Tonec.
+not mention the feature. Internet Download Manager is a product of Tonec. Its name and icon are trademarks of their owner and only identify the product here.
 
 ## Installation
 
@@ -399,7 +418,7 @@ not mention the feature. Internet Download Manager is a product of Tonec.
 | `QLDM-<version>-android-x86_64.apk` | Android 8 or later, for devices and emulators with an Intel or AMD processor |
 
 1. Download a package from the [latest release](../../releases/latest) and run it.
-2. Open *Settings → Browsers* and follow the steps for your browser. Until the browser stores have reviewed the extension, it is loaded manually.
+2. Open *Settings → Browsers* and follow the steps for your browser. For Chrome and other browsers based on Chromium, the extension is also in the [Chrome Web Store](https://chromewebstore.google.com/detail/ghlifgbdhkmfchhljihgakigiafiemih).
 3. Start a download in the browser, or copy a link and press <kbd>Ctrl</kbd>+<kbd>V</kbd> in QLDM.
 
 yt-dlp and QuickJS are included. No other software is required, except `ffmpeg` for MP3 files on macOS and Linux. The Linux packages require glibc 2.35 or later (Ubuntu 22.04,
@@ -426,6 +445,7 @@ All commands are described in the [user guide](docs/GUIDE.md#command-line).
 
 - Tested on Windows 11 and Ubuntu 24.04. Windows 10 and ARM64 have not been tested.
 - The Android app has been tested on Android 10, 12 and 16. Other versions from Android 8 have not been tested.
+- Cooperative downloads have been tested with Windows computers and Android phones. Linux and macOS have only been tested with automatic tests. Videos and torrents cannot be shared yet.
 - On Linux, browsers installed as a Flatpak, and Chromium installed as a Snap, are not supported.
 - On GNOME, the tray icon requires an extension, which Ubuntu includes.
 - DRM-protected videos are not supported.
@@ -475,7 +495,7 @@ The programs are written to `target/release` and the packages to `target/package
 
 - [ ] Tutorial for new users, and a summary of the changes after each update
 - [ ] Code signing
-- [ ] Browser extension in the browser stores (in preparation and review)
+- [ ] Browser extension in the stores for Firefox and Edge (in review or preparation)
 - [ ] iPhone and iPad app
 - [ ] Download of whole websites
 - [ ] Virus scan after the download

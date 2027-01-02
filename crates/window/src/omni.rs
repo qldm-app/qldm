@@ -26,6 +26,9 @@ enum Does {
     Links(String),
     Options(String),
     Show(i64),
+    /// Helps with the download of another device, given by the link of its invitation.
+    Help(String),
+    Helping,
     Ask(Request),
     Limit(u32),
     Custom,
@@ -61,6 +64,14 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
         more,
         does,
     };
+    if let Some(link) = text::invitation(typed) {
+        return vec![item(
+            "crew",
+            t!("Help with a download of another device").into(),
+            text::host(link),
+            Does::Help(link.to_owned()),
+        )];
+    }
     let links = text::addresses(typed);
     if let Some(file) = text::torrent_file(typed) {
         let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -205,6 +216,7 @@ fn items(typed: &str, store: &Store) -> Vec<Item> {
             "clear clean",
             Does::Ask(Request::ClearFinished),
         ),
+        ("crew", t!("Help other devices"), "cooperative download", Does::Helping),
         ("download", t!("Go to Downloads"), "", Does::Go(Page::Now)),
         ("ok", t!("Go to Completed"), "files finished", Does::Go(Page::Library)),
     ];
@@ -325,6 +337,15 @@ impl Omni {
                 s.go(if done { Page::Library } else { Page::Now }, cx);
                 s.open_details(id, cx);
             }
+            Does::Help(link) => s.ask(
+                Request::Help { link, mobile: false },
+                cx,
+                |s, answer, cx| match answer {
+                    Ok(_) => cx.emit(Wish::Helping),
+                    Err(e) => s.say(e, None, cx),
+                },
+            ),
+            Does::Helping => cx.emit(Wish::Helping),
             Does::Ask(request) => s.tell(request, cx),
             Does::Limit(limit) => s.set("rate_limit", limit.into(), cx),
             Does::Custom => cx.emit(Wish::Ask(Act::Limit, Vec::new())),

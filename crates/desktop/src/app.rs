@@ -63,6 +63,8 @@ pub struct App {
     visitor: i64,
     /// Whether its PIN has to be shown
     has_visitor: bool,
+    /// The invitation that was shown last, and whether the current one still has to be shown
+    invited: (i64, bool),
     first: Option<Order>,
     tray: Option<Tray>,
     watcher: Watcher,
@@ -196,6 +198,7 @@ impl App {
             ending: false,
             visitor: 0,
             has_visitor: false,
+            invited: (0, false),
             first: Some(order),
             tray: None,
             watcher: Watcher::default(),
@@ -233,12 +236,15 @@ impl App {
 
     pub fn ask(&mut self, id: Option<i64>) {
         self.questions.extend(id);
-        let is_empty = self.questions.is_empty() && !self.has_visitor;
+        let is_empty = self.questions.is_empty() && !self.has_visitor && !self.invited.1;
         let wait = is_empty
             || (self.prefs().quiet_in_full_screen && places::is_screen_taken() && !places::is_browser_in_front());
         if !wait {
             if std::mem::take(&mut self.has_visitor) {
                 self.show(Order::Visitor);
+            }
+            if std::mem::take(&mut self.invited.1) {
+                self.show(Order::Invited);
             }
             for id in std::mem::take(&mut self.questions) {
                 self.show(Order::Place(id));
@@ -352,6 +358,15 @@ impl App {
                         self.ask(None);
                     }
                     Some(None) => self.has_visitor = false,
+                    _ => {}
+                }
+                let invited = changes.status.as_ref().map(|s| s.invited.as_ref().map(|i| i.id));
+                match invited {
+                    Some(Some(id)) if id != self.invited.0 => {
+                        self.invited = (id, true);
+                        self.ask(None);
+                    }
+                    Some(None) => self.invited.1 = false,
                     _ => {}
                 }
                 for note in self.watcher.notes(&changes, &prefs, looking) {

@@ -13,9 +13,9 @@ import org.json.JSONObject
 /**
  * QLDM on another device, which this app controls. The requests are those of the page that QLDM offers to browsers
  * (crates/daemon/src/web.rs). `key` is what this device received for the PIN, `name` is what the other device calls itself,
- * and `ownName` was entered in this app.
+ * and `ownName` was entered in this app. `partner` is its number among the devices for cooperative downloads, see `App.meet`.
  */
-data class Remote(val address: String, val key: String, val name: String? = null, val ownName: String? = null) {
+data class Remote(val address: String, val key: String, val name: String? = null, val ownName: String? = null, val partner: Long? = null) {
     val host get() = address.substringAfter("://")
     val title get() = ownName ?: name ?: host
 
@@ -54,7 +54,7 @@ data class Remote(val address: String, val key: String, val name: String? = null
         return Listed(answer.getJSONArray("items").objects().map { RemoteItem.of(it, this) }, answer.getLong("speed"), answer.getLong("limit"), answer.text("name"))
     }
 
-    fun saved() = json("address" to address, "key" to key, "name" to name, "own_name" to ownName)
+    fun saved() = json("address" to address, "key" to key, "name" to name, "own_name" to ownName, "partner" to partner)
 
     companion object {
         private const val LARGEST = 8L shl 20
@@ -68,7 +68,7 @@ data class Remote(val address: String, val key: String, val name: String? = null
         }
 
         fun read(saved: String): List<Remote> = try {
-            JSONArray(saved).objects().map { Remote(it.getString("address"), it.getString("key"), it.text("name"), it.text("own_name")) }
+            JSONArray(saved).objects().map { Remote(it.getString("address"), it.getString("key"), it.text("name"), it.text("own_name"), it.number("partner")) }
         } catch (_: JSONException) {
             emptyList()
         }

@@ -4,37 +4,12 @@ use gpui::{Bounds, canvas, fill, point, size};
 use qldm_ipc::REMOTE_PORT;
 use qrcodegen::{QrCode, QrCodeEcc};
 
+use qldm_ipc::reachable;
+
 use super::*;
 
-/// The addresses of this computer that other devices can reach, the most likely one first.
-fn reachable(adapters: &[Adapter]) -> Vec<(String, String)> {
-    let rank = |a: &Adapter| {
-        let ip: std::net::Ipv4Addr = a.address.parse().ok()?;
-        let name = a.name.to_lowercase();
-        let is_virtual = [
-            "vethernet",
-            "wsl",
-            "virtual",
-            "vmware",
-            "docker",
-            "vpn",
-            "tun",
-            "tap",
-            "veth",
-            "br-",
-        ];
-        let is_virtual = is_virtual.iter().any(|v| name.contains(v));
-        (ip.is_private()).then_some((is_virtual, ip.octets()[0] != 192, ip))
-    };
-    let mut all: Vec<_> = adapters.iter().filter_map(|a| Some((rank(a)?, a))).collect();
-    all.sort_by_key(|(rank, _)| *rank);
-    all.into_iter()
-        .map(|(_, a)| (a.name.clone(), a.address.clone()))
-        .collect()
-}
-
 /// A QR code, black on white in every theme, because some cameras cannot read others.
-fn code(text: &str, module: f32) -> Option<impl IntoElement + use<>> {
+pub fn code(text: &str, module: f32) -> Option<impl IntoElement + use<>> {
     let code = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
     let count = code.size();
     // The standard requires a margin of four modules.
@@ -67,8 +42,35 @@ fn code(text: &str, module: f32) -> Option<impl IntoElement + use<>> {
     )
 }
 
+/// Another device. Those that only help with downloads are not in the list of the devices that can control this one.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Known {
+    Device(i64),
+    Partner(i64),
+}
+
+impl Known {
+    fn number(self) -> usize {
+        // The numbers of both lists overlap.
+        match self {
+            Known::Device(id) => id as usize * 2,
+            Known::Partner(id) => id as usize * 2 + 1,
+        }
+    }
+}
+
 impl SettingsPage {
     pub(super) fn ask_for_devices(&self, cx: &mut Context<Self>) {
+        let answer = self.store.read(cx).call(Request::Partners, cx);
+        cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
+            if let Ok(Reply::Partners(all)) = answer.await {
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    this.partners = all;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         let answer = self.store.read(cx).call(Request::Devices, cx);
         cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
             let answer = answer.await;
@@ -84,13 +86,18 @@ impl SettingsPage {
         .detach();
     }
 
-    fn disconnect(&self, id: Option<i64>, cx: &mut Context<Self>) {
-        let store = self.store.clone();
-        store.update(cx, |s, cx| s.tell(Request::Disconnect { id }, cx));
+    /// Removes a device, or all of them.
+    fn disconnect(&self, which: Option<Known>, cx: &mut Context<Self>) {
+        let request = match which {
+            None => Request::Disconnect { id: None },
+            Some(Known::Device(id)) => Request::Disconnect { id: Some(id) },
+            Some(Known::Partner(id)) => Request::ForgetPartner { id },
+        };
+        self.store.update(cx, |s, cx| s.tell(request, cx));
         self.ask_for_devices(cx);
     }
 
-    fn rename(&mut self, id: i64, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn rename(&mut self, which: Known, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name.to_owned()));
         input.update(cx, |i, cx| {
             i.focus(window, cx);
@@ -101,18 +108,21 @@ impl SettingsPage {
                 this.renamed(cx);
             }
         });
-        self.renaming = Some((id, input, typed));
+        self.renaming = Some((which, input, typed));
         cx.notify();
     }
 
     fn renamed(&mut self, cx: &mut Context<Self>) {
-        let Some((id, input, _)) = self.renaming.take() else {
+        let Some((which, input, _)) = self.renaming.take() else {
             return;
         };
         let name = input.read(cx).value().trim().to_owned();
         if !name.is_empty() {
-            self.store
-                .update(cx, |s, cx| s.tell(Request::RenameDevice { id, name }, cx));
+            let request = match which {
+                Known::Device(id) => Request::RenameDevice { id, name },
+                Known::Partner(id) => Request::RenamePartner { id, name },
+            };
+            self.store.update(cx, |s, cx| s.tell(request, cx));
             self.ask_for_devices(cx);
         }
         cx.notify();
@@ -196,6 +206,7 @@ impl SettingsPage {
             cx,
         )];
         if !s.remote {
+            all.extend(self.known(window, cx));
             return all;
         }
         if let Some(why) = error {
@@ -214,51 +225,7 @@ impl SettingsPage {
             None => words(t!("This computer is not connected to a local network."), cx),
             Some(address) => self.invitation(&address, s.remote_port, cx),
         });
-        all.push(group(t!("Connected devices"), cx));
-        let connected = self.devices.clone();
-        if connected.is_empty() {
-            all.push(words(t!("No devices are connected."), cx));
-        }
-        let now = text::now();
-        for device in &connected {
-            let id = device.id;
-            let name = match device.name.is_empty() {
-                true => t!("Unknown device").to_owned(),
-                false => text::shown(&device.name),
-            };
-            let old = device.name.clone();
-            let end = match self.renaming.as_ref().filter(|(r, ..)| *r == id) {
-                Some((_, input, _)) => div().w(px(260.)).child(field(t!("Name"), input, window, cx)),
-                None => div()
-                    .row()
-                    .gap(px(8.))
-                    .child(
-                        Button::icon_only(("rename-device", id as usize), "edit", t!("Rename"))
-                            .about(&name)
-                            .height(30.)
-                            .on_click(cx.listener(move |this, _, window, cx| this.rename(id, &old, window, cx))),
-                    )
-                    .child(
-                        Button::new(("disconnect", id as usize), t!("Disconnect"))
-                            .about(&name)
-                            .height(30.)
-                            .on_click(cx.listener(move |this, _, _, cx| this.disconnect(Some(id), cx))),
-                    ),
-            };
-            let used = t!("Last used: {}", text::when(device.seen_at, now));
-            all.push(line(name, used, end, cx));
-        }
-        if connected.len() > 1 {
-            let end = Button::new("disconnect-all", t!("Disconnect all"))
-                .height(30.)
-                .on_click(cx.listener(|this, _, _, cx| this.disconnect(None, cx)));
-            all.push(line(
-                t!("Disconnect all"),
-                t!("Each device needs a new PIN to connect again."),
-                end,
-                cx,
-            ));
-        }
+        all.extend(self.known(window, cx));
         all.push(group(t!("Connection"), cx));
         if let Some(address) = self.chosen_address(&addresses).filter(|_| addresses.len() > 1) {
             let choices = addresses.iter();
@@ -299,6 +266,72 @@ impl SettingsPage {
         all
     }
 
+    /// Each known device once, with what it is used for
+    fn known(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let now = text::now();
+        let with = t!("Cooperative download");
+        let devices = self.devices.iter().map(|d| {
+            let partner = self.partners.iter().find(|p| p.device == Some(d.id));
+            let used = t!("Last used: {}", text::when(d.seen_at, now));
+            let about = match partner {
+                Some(p) if p.online => text::list([t!("Can control this device"), with, t!("Connected")]),
+                Some(_) => text::list([t!("Can control this device"), with, &used]),
+                None => text::list([t!("Can control this device"), &used]),
+            };
+            (Known::Device(d.id), d.name.clone(), about)
+        });
+        let partners = self.partners.iter().filter(|p| p.device.is_none()).map(|p| {
+            let used = match p.online {
+                true => t!("Connected").to_owned(),
+                false => t!("Last used: {}", text::when(p.seen_at, now)),
+            };
+            (Known::Partner(p.id), p.name.clone(), text::list([with, &used]))
+        });
+        let known: Vec<_> = devices.chain(partners).collect();
+        let mut all = vec![group(t!("Known devices"), cx)];
+        if known.is_empty() {
+            all.push(words(t!("No devices are connected."), cx));
+        }
+        let count = known.len();
+        for (which, old, about) in known {
+            let name = match old.is_empty() {
+                true => t!("Unknown device").to_owned(),
+                false => text::shown(&old),
+            };
+            let end = match self.renaming.as_ref().filter(|(r, ..)| *r == which) {
+                Some((_, input, _)) => div().w(px(260.)).child(field(t!("Name"), input, window, cx)),
+                None => div()
+                    .row()
+                    .gap(px(8.))
+                    .child(
+                        Button::icon_only(("rename-device", which.number()), "edit", t!("Rename"))
+                            .about(&name)
+                            .height(30.)
+                            .on_click(cx.listener(move |this, _, window, cx| this.rename(which, &old, window, cx))),
+                    )
+                    .child(
+                        Button::new(("remove-device", which.number()), t!("Remove"))
+                            .about(&name)
+                            .height(30.)
+                            .on_click(cx.listener(move |this, _, _, cx| this.disconnect(Some(which), cx))),
+                    ),
+            };
+            all.push(line(name, about, end, cx));
+        }
+        if count > 1 {
+            let end = Button::new("remove-devices", t!("Remove all"))
+                .height(30.)
+                .on_click(cx.listener(|this, _, _, cx| this.disconnect(None, cx)));
+            all.push(line(
+                t!("Remove all"),
+                t!("The devices have to be connected again."),
+                end,
+                cx,
+            ));
+        }
+        all
+    }
+
     fn chosen_address(&self, all: &[(String, String)]) -> Option<String> {
         let chosen = self.address.as_ref().filter(|a| all.iter().any(|(_, b)| b == *a));
         chosen.or(all.first().map(|(_, a)| a)).cloned()
@@ -325,5 +358,11 @@ mod tests {
         ];
         let found: Vec<String> = reachable(&all).into_iter().map(|(_, a)| a).collect();
         assert_eq!(found, ["192.168.1.20", "10.1.2.3", "172.28.0.1"]);
+        // Some networks give public addresses to all devices.
+        let found: Vec<String> = reachable(&[all[0].clone(), all[2].clone()])
+            .into_iter()
+            .map(|(_, a)| a)
+            .collect();
+        assert_eq!(found, ["93.184.216.34", "172.28.0.1"]);
     }
 }

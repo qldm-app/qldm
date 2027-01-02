@@ -70,10 +70,12 @@ impl BindDevice {
 
 #[cfg(target_os = "android")]
 pub mod android {
-    use std::ffi::c_int;
+    use std::ffi::{CString, c_char, c_int};
     use std::io;
+    use std::net::{SocketAddr, TcpStream};
     use std::os::fd::AsRawFd;
-    use std::sync::Mutex;
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
 
     pub struct Network {
         /// Name of the interface
@@ -81,18 +83,85 @@ pub mod android {
         /// From `Network.getNetworkHandle()` in Java
         pub handle: u64,
         pub is_vpn: bool,
+        /// Internet over mobile data
+        pub is_mobile: bool,
     }
 
     static ALL: Mutex<Vec<Network>> = Mutex::new(Vec::new());
+    static CHANGED: Condvar = Condvar::new();
 
     #[link(name = "android")]
     unsafe extern "C" {
         fn android_setsocknetwork(network: u64, socket: c_int) -> c_int;
+        fn android_getaddrinfofornetwork(
+            network: u64,
+            host: *const c_char,
+            service: *const c_char,
+            hints: *const libc::addrinfo,
+            found: *mut *mut libc::addrinfo,
+        ) -> c_int;
     }
 
     /// Sets the connected networks, which only the Java interface of the system lists.
     pub fn set_networks(all: Vec<Network>) {
         *ALL.lock().unwrap() = all;
+        CHANGED.notify_all();
+    }
+
+    /// The handle of the mobile network. The system needs some seconds to connect it while there is Wi-Fi.
+    fn mobile(within: Duration) -> io::Result<u64> {
+        let handle = |all: &[Network]| all.iter().find(|n| n.is_mobile).map(|n| n.handle);
+        let all = ALL.lock().unwrap();
+        let (all, _) = CHANGED
+            .wait_timeout_while(all, within, |all| handle(all).is_none())
+            .unwrap();
+        handle(&all).ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "there is no mobile data connection"))
+    }
+
+    /// Looks up a host name with the DNS servers of the mobile network.
+    pub fn resolve_over_mobile(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        let network = mobile(Duration::from_secs(15))?;
+        let host = CString::new(host)?;
+        // SAFETY: zero is valid for all fields.
+        let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+        hints.ai_socktype = libc::SOCK_STREAM;
+        let mut first = std::ptr::null_mut();
+        // SAFETY: the texts and the hints live during the call.
+        let code =
+            unsafe { android_getaddrinfofornetwork(network, host.as_ptr(), std::ptr::null(), &hints, &mut first) };
+        if code != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the server was not found over mobile data",
+            ));
+        }
+        let mut found = Vec::new();
+        let mut next = first;
+        // SAFETY: the list is valid until it is freed below, and each address has the given length.
+        while let Some(one) = unsafe { next.as_ref() } {
+            let copied = unsafe {
+                socket2::SockAddr::try_init(|storage, length| {
+                    std::ptr::copy_nonoverlapping(one.ai_addr.cast::<u8>(), storage.cast(), one.ai_addrlen as usize);
+                    *length = one.ai_addrlen;
+                    Ok(())
+                })
+            };
+            if let Some(mut address) = copied.ok().and_then(|((), a)| a.as_socket()) {
+                address.set_port(port);
+                found.push(address);
+            }
+            next = one.ai_next;
+        }
+        // SAFETY: the list comes from the call above and is not used anymore.
+        unsafe { libc::freeaddrinfo(first) };
+        Ok(found)
+    }
+
+    pub fn connect_over_mobile(to: SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+        let socket = socket2::Socket::new(socket2::Domain::for_address(to), socket2::Type::STREAM, None)?;
+        bind_to(&socket, mobile(Duration::ZERO)?)?;
+        socket.connect_timeout(&to.into(), timeout)?;
+        Ok(socket.into())
     }
 
     pub fn is_vpn(name: &str) -> bool {
@@ -102,7 +171,10 @@ pub mod android {
     /// The socket then only uses this network, and fails when it is disconnected.
     pub(super) fn bind(socket: &socket2::Socket, name: &str) -> io::Result<()> {
         let handle = ALL.lock().unwrap().iter().find(|n| n.name == name).map(|n| n.handle);
-        let handle = handle.ok_or(io::ErrorKind::NotConnected)?;
+        bind_to(socket, handle.ok_or(io::ErrorKind::NotConnected)?)
+    }
+
+    fn bind_to(socket: &socket2::Socket, handle: u64) -> io::Result<()> {
         // SAFETY: the socket is open during the call.
         match unsafe { android_setsocknetwork(handle, socket.as_raw_fd()) } {
             0 => Ok(()),

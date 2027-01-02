@@ -6,6 +6,8 @@ use gpui::{AnyView, App, AppContext, Entity, EventEmitter, Render, Subscription,
 
 use crate::acts::{Act, Wish};
 use crate::connect::Connect;
+use crate::crew::{Crew, Helping};
+use crate::invited::Invited;
 use crate::options::{Options, SignIn};
 use crate::plans::Ending;
 use crate::question::{Answered, Question};
@@ -69,11 +71,17 @@ pub fn open(wish: &Wish, store: Entity<Store>, window: &mut Window, cx: &mut App
                 cx.new(|cx| Several::of_archive(store, *id, window, cx)),
             ))
         }
+        Wish::Crew(id) => {
+            store.read(cx).state.downloads.get(id)?;
+            Some(shown::<Closed, _>(cx.new(|cx| Crew::new(store, *id, window, cx))))
+        }
+        Wish::Helping => Some(shown::<Closed, _>(cx.new(|cx| Helping::new(store, window, cx)))),
         Wish::Options(link) => Some(shown::<Closed, _>(
             cx.new(|cx| Options::new(store, link.clone(), window, cx)),
         )),
         Wish::Welcome => Some(shown::<Closed, _>(cx.new(|cx| Welcome::new(store, window, cx)))),
         Wish::Ending => Some(shown::<Closed, _>(cx.new(|cx| Ending::new(store, window, cx)))),
+        Wish::Invited => Some(shown::<Closed, _>(cx.new(|cx| Invited::new(store, window, cx)))),
         Wish::Visitor => Some(shown::<Closed, _>(cx.new(|cx| Visitor::new(store, window, cx)))),
         Wish::Connect => Some(shown::<Closed, _>(cx.new(|cx| Connect::new(store, window, cx)))),
         Wish::Video(link) => Some(shown::<Closed, _>(

@@ -9,9 +9,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::helpers::{Help, Helper, Mate};
 use crate::hosts::{Hosts, Owner, Slot};
 use crate::net::{self, Fail, Identity};
-use crate::pace::{self, Grower, MOST_CONNECTIONS, Moment, Pace, START_CONNECTIONS};
+use crate::pace::{self, Balance, Grower, MOST_CONNECTIONS, Moment, Pace, Part, START_CONNECTIONS};
 use crate::pieces::{self, Piece, Saved};
 use crate::server::{self, Server};
 use crate::{PART_EXT, Request, Unfound, names};
@@ -40,6 +41,7 @@ pub struct Status {
     pub segments: Vec<Segment>,
     pub server: Server,
     pub mirrors: Vec<Mirror>,
+    pub helpers: Vec<Help>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +55,8 @@ pub struct Segment {
     pub server: Option<IpAddr>,
     /// The request is sent, but there is no data yet.
     pub waiting: bool,
+    /// The position in `Status::helpers` of the device that loads or loaded this part
+    pub helper: Option<usize>,
 }
 
 fn segments_of(b: &Book) -> Vec<Segment> {
@@ -69,6 +73,7 @@ fn segments_of(b: &Book) -> Vec<Segment> {
                 speed: b.speed,
                 server: b.server.address,
                 waiting: b.streamed == 0,
+                helper: None,
             }]
         };
     }
@@ -88,6 +93,7 @@ fn segments_of(b: &Book) -> Vec<Segment> {
             },
             server: b.servers.get(i).copied().flatten(),
             waiting: b.busy.get(i) == Some(&true) && b.paces.get(i).is_none_or(Option::is_none),
+            helper: b.sources.get(i).and_then(|s| mate_of(*s)),
         })
         .collect();
     out.sort_by_key(|s| s.start);
@@ -126,6 +132,14 @@ struct Twin {
 
 /// The server of the main address
 const MAIN: usize = 0;
+/// The sources from this number on are the helpers.
+const HELPERS: usize = 1 << 16;
+/// The source of a segment that is about to get one
+const UNDECIDED: usize = usize::MAX;
+
+fn mate_of(source: usize) -> Option<usize> {
+    source.checked_sub(HELPERS).filter(|_| source != UNDECIDED)
+}
 
 struct Book {
     phase: Phase,
@@ -147,9 +161,11 @@ struct Book {
     busy: Vec<bool>,
     paces: Vec<Option<Pace>>,
     servers: Vec<Option<IpAddr>>,
-    /// The source of each segment: the main address, or the number of the mirror plus one
+    /// The source of each segment: the main address, the number of the mirror plus one, or `HELPERS` plus the number
+    /// of the helper
     sources: Vec<usize>,
     twins: Vec<Twin>,
+    mates: Vec<Mate>,
     /// The main address does not answer. The mirrors are used until then.
     main_rests: Option<Instant>,
     /// Where a player reads, and when it last asked
@@ -471,6 +487,7 @@ impl Download {
             segments: segments_of(&b),
             server: b.server.clone(),
             mirrors: b.mirrors(),
+            helpers: b.helpers(),
         }
     }
 
@@ -513,6 +530,29 @@ impl Download {
                 Some(_) => {}
                 None => b.twins.push(Twin::new(url)),
             }
+        }
+    }
+
+    /// Lets another device load parts of the file. One that is known or has failed is used again.
+    pub fn add_helper(&self, helper: Arc<dyn Helper>) {
+        let mut b = self.shared.book.lock().unwrap();
+        match b.mates.iter_mut().find(|m| m.helper.id() == helper.id()) {
+            Some(mate) => {
+                (mate.helper, mate.full, mate.failed, mate.again) = (helper, None, 0, None);
+                if mate.standing != Standing::Good {
+                    mate.standing = Standing::New;
+                }
+            }
+            None => b.mates.push(Mate::new(helper)),
+        }
+    }
+
+    /// Its parts go to the others.
+    pub fn remove_helper(&self, id: &str) {
+        let mut b = self.shared.book.lock().unwrap();
+        // The positions must not change while the download runs.
+        if let Some(mate) = b.mates.iter_mut().find(|m| m.helper.id() == id) {
+            (mate.standing, mate.again) = (Standing::Bad(REMOVED.into()), None);
         }
     }
 
@@ -605,6 +645,49 @@ impl Book {
             .collect()
     }
 
+    fn helpers(&self) -> Vec<Help> {
+        let now = Instant::now();
+        let speed = |source: usize| {
+            let mine = (0..self.pieces.len()).filter(|&i| self.busy[i] && self.sources[i] == source);
+            let speeds = mine.filter_map(|i| self.paces[i]?.speed(now, self.pieces[i].done));
+            speeds.sum::<f64>() as u64
+        };
+        let mates = self.mates.iter().enumerate();
+        mates
+            .map(|(i, m)| Help {
+                id: m.helper.id().to_owned(),
+                name: m.helper.name().to_owned(),
+                is_gone: m.standing == Standing::Bad(REMOVED.into()),
+                no_gain: m.no_gain && m.standing == Standing::Good,
+                standing: m.standing(),
+                connections: self.load(HELPERS + i),
+                done: m.done,
+                speed: speed(HELPERS + i),
+                trouble: m.trouble.clone(),
+            })
+            .collect()
+    }
+
+    /// Separates the finished part of a segment if another device continues it, so that it is known who loaded what.
+    fn divide(&mut self, ix: usize, before: usize, source: usize) -> usize {
+        let p = self.pieces[ix];
+        if p.done == 0 || p.finished() || mate_of(before) == mate_of(source) {
+            return ix;
+        }
+        self.pieces[ix].end = p.next();
+        (self.busy[ix], self.sources[ix]) = (false, before);
+        self.pieces.push(Piece {
+            start: p.next(),
+            end: p.end,
+            done: 0,
+        });
+        self.busy.push(true);
+        self.paces.push(None);
+        self.servers.push(None);
+        self.sources.push(UNDECIDED);
+        self.pieces.len() - 1
+    }
+
     fn wanted(&self) -> Option<u64> {
         let (at, since) = self.wanted?;
         (since.elapsed() < WANTED_FOR).then_some(at)
@@ -628,6 +711,11 @@ impl Book {
     fn should_leave(&self, ix: usize) -> bool {
         self.wanted()
             .is_some_and(|at| pieces::is_far(&self.pieces, &self.busy, at, ix))
+    }
+
+    /// The bytes that helpers loaded
+    fn helped(&self) -> u64 {
+        self.mates.iter().map(|m| m.done).sum()
     }
 
     fn load(&self, source: usize) -> usize {
@@ -726,6 +814,7 @@ impl Book {
             servers: Vec::new(),
             sources: Vec::new(),
             twins: Vec::new(),
+            mates: Vec::new(),
             main_rests: None,
             wanted: None,
             server: Server::default(),
@@ -1269,6 +1358,13 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
                 twin.standing = Standing::New;
             }
         }
+        for mate in &mut b.mates {
+            (mate.workers, mate.full, mate.failed) = (0, None, 0);
+            (mate.share, mate.no_gain) = (MOST_CONNECTIONS, false);
+            if matches!(mate.standing, Standing::Checking | Standing::Good) {
+                mate.standing = Standing::New;
+            }
+        }
         if req.locate.is_none() && b.twins.is_empty() {
             let found = std::mem::take(&mut probe.duplicates);
             b.twins = found
@@ -1394,15 +1490,19 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
             None
         };
         let slot = slot.take();
-        handles.push(thread::spawn(move || work(&shared, run, &file, &agent, stream, slot)));
+        handles.push(thread::spawn(move || {
+            work(&shared, run, &file, &agent, stream, slot, None)
+        }));
     }
+    let mut mates = Vec::new();
+    let mut balance = Balance::new(Instant::now());
     let mut meter = Meter::new();
     let mut saved_at = Instant::now();
     let mut save_every = SAVE_EVERY;
     let mut stopped_at: Option<Instant> = None;
     let look_every = Duration::from_millis(if grower.is_some() { 100 } else { 250 });
     loop {
-        let (finished, saved, done, workers, left, capped, halted, setup, mut yielded) = {
+        let (finished, saved, own, workers, left, capped, halted, setup, mut yielded) = {
             let over = |b: &Book| b.workers == 0 || b.pieces.iter().all(Piece::finished);
             let mut b = shared.book.lock().unwrap();
             if !over(&b) {
@@ -1413,7 +1513,7 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
             (
                 over(&b),
                 b.saved(),
-                done,
+                done - b.helped().min(done),
                 b.workers,
                 b.total.map_or(0, |t| t.saturating_sub(done)),
                 b.capped,
@@ -1424,7 +1524,7 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
         };
         let mut moment = Moment {
             now: Instant::now(),
-            done,
+            done: own,
             left,
             workers,
             setup,
@@ -1465,11 +1565,19 @@ fn lead(shared: &Arc<Shared>, agent: &ureq::Agent, saved: Option<Saved>) -> End 
                     b.workers += 1;
                 }
                 let (sh, file, agent) = (shared.clone(), Arc::downgrade(&file), agent.clone());
-                handles.push(thread::spawn(move || work(&sh, run, &file, &agent, None, Some(slot))));
+                handles.push(thread::spawn(move || {
+                    work(&sh, run, &file, &agent, None, Some(slot), None)
+                }));
             }
         }
         if !finished && !stopped() && !halted {
             check_mirrors(shared, run, agent);
+            for mate in employ(shared, run, agent, &mut mates, &mut balance, left) {
+                let (sh, file, agent) = (shared.clone(), Arc::downgrade(&file), agent.clone());
+                handles.push(thread::spawn(move || {
+                    work(&sh, run, &file, &agent, None, None, Some(mate))
+                }));
+            }
         }
         if saved_at.elapsed() >= save_every {
             let began = Instant::now();
@@ -1858,7 +1966,7 @@ fn compare(
     let req = shared.for_mirror(url);
     let found = net::probe(agent, url, &req).map_err(|e| e.to_string())?;
     if found.identity.total != Some(total) {
-        return Err("the file has another size".into());
+        return Err(OTHER_SIZE.into());
     }
     if !found.ranges {
         return Err("the server does not support partial downloads".into());
@@ -1867,22 +1975,182 @@ fn compare(
         return Err("same address as the download".into());
     }
     drop(found.body);
-    let sent = shared.sent();
-    for from in [0, (total - SAMPLE) / 2, total - SAMPLE] {
-        let sample = |url: &str, req: &Request, identity: &Identity| {
-            let mut bytes = vec![0; SAMPLE as usize];
-            let mut body = net::fetch(agent, url, req, from, from + SAMPLE, identity).map_err(|e| e.to_string())?;
-            body.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-            Ok::<_, String>(bytes)
-        };
-        if sample(&found.url, &req, &found.identity)? != sample(&main, &sent, &known)? {
-            return Err("the file is different".into());
-        }
-    }
+    same_samples(shared, agent, (main, known), total, |from, to| {
+        net::fetch(agent, &found.url, &req, from, to, &found.identity).map_err(|e| e.to_string())
+    })?;
     Ok((found.url, found.identity))
 }
 
-/// Worker thread: downloads segments over one connection until none are left.
+/// Compares parts of the file from another source with the main address.
+fn same_samples(
+    shared: &Shared,
+    agent: &ureq::Agent,
+    (main, known): (String, Identity),
+    total: u64,
+    other: impl Fn(u64, u64) -> Result<net::Body, String>,
+) -> Result<(), String> {
+    let sent = shared.sent();
+    let read = |mut body: net::Body| {
+        let mut bytes = vec![0; SAMPLE as usize];
+        body.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        Ok::<_, String>(bytes)
+    };
+    for from in [0, (total - SAMPLE) / 2, total - SAMPLE] {
+        let to = from + SAMPLE;
+        let ours = net::fetch(agent, &main, &sent, from, to, &known).map_err(|e| e.to_string())?;
+        if read(other(from, to)?)? != read(ours)? {
+            return Err(ANOTHER_FILE.into());
+        }
+    }
+    Ok(())
+}
+
+/// Checks new helpers, and returns one entry for each connection that a helper should open.
+fn employ(
+    shared: &Arc<Shared>,
+    run: u64,
+    agent: &ureq::Agent,
+    growers: &mut Vec<Option<(Grower, usize)>>,
+    balance: &mut Balance,
+    left: u64,
+) -> Vec<(usize, Arc<dyn Helper>)> {
+    let mut hired = Vec::new();
+    let Some(mut b) = shared.book_of(run) else { return hired };
+    let Some(total) = b.total.filter(|t| *t >= WORTH_MIRRORS) else {
+        return hired;
+    };
+    growers.resize_with(b.mates.len(), || None);
+    let now = Instant::now();
+    let parts: Vec<Part> = b.mates.iter().map(Mate::part).collect();
+    let own = b.done().saturating_sub(b.helped());
+    if let Some((i, share)) = balance.look(now, own, &parts) {
+        b.mates[i].share = share;
+    }
+    for (i, mate) in b.mates.iter_mut().enumerate() {
+        mate.no_gain = balance.is_without_gain(i, mate.share);
+    }
+    let (main, setup) = (b.route(MAIN), b.setup);
+    for (i, grower) in growers.iter_mut().enumerate() {
+        let mate = &mut b.mates[i];
+        if matches!(mate.standing, Standing::Bad(_)) && mate.workers == 0 && mate.is_due() {
+            (mate.standing, mate.failed) = (Standing::New, 0);
+        }
+        match mate.standing {
+            Standing::New => {
+                mate.standing = Standing::Checking;
+                *grower = None;
+                let (shared, agent, main, helper) = (shared.clone(), agent.clone(), main.clone(), mate.helper.clone());
+                thread::spawn(move || {
+                    let checked = match helper.find() {
+                        Ok(size) if size == total => same_samples(&shared, &agent, main, total, |from, to| {
+                            helper.fetch(from, to).map_err(|e| e.why)
+                        }),
+                        Ok(_) => Err(OTHER_SIZE.into()),
+                        Err(e) => Err(e.why),
+                    };
+                    let Some(mut b) = shared.book_of(run) else { return };
+                    // The device may have a new connection by now, which is checked on its own.
+                    let is_same = |m: &&mut Mate| m.standing == Standing::Checking && Arc::ptr_eq(&m.helper, &helper);
+                    if let Some(mate) = b.mates.get_mut(i).filter(is_same) {
+                        match checked {
+                            Ok(()) => mate.standing = Standing::Good,
+                            Err(why) if why == OTHER_SIZE || why == ANOTHER_FILE => mate.standing = Standing::Bad(why),
+                            Err(why) => mate.fail(why),
+                        }
+                    }
+                });
+            }
+            Standing::Good if mate.workers == 0 && !balance.is_ready(now) => {}
+            Standing::Good => {
+                let (most, moment) = (
+                    mate.most(),
+                    Moment {
+                        now,
+                        done: mate.done,
+                        left,
+                        workers: mate.workers,
+                        setup,
+                        limit: 0,
+                        others: 0,
+                    },
+                );
+                let goal = match grower {
+                    Some((grower, goal)) if mate.workers > 0 => {
+                        if mate.workers == *goal {
+                            *goal += grower.more(moment);
+                        }
+                        *goal
+                    }
+                    _ => {
+                        *grower = Some((Grower::new(now, START_CONNECTIONS), START_CONNECTIONS));
+                        START_CONNECTIONS
+                    }
+                };
+                while mate.workers < goal.min(most) {
+                    mate.workers += 1;
+                    hired.push((i, mate.helper.clone()));
+                }
+            }
+            Standing::Checking | Standing::Bad(_) => {}
+        }
+    }
+    hired
+}
+
+/// Why another source of the file is never used
+const OTHER_SIZE: &str = "the file has another size";
+const ANOTHER_FILE: &str = "the file is different";
+
+/// How long a connection rests that the server refused, and how often it tries again while helpers leave room
+const REFUSED_RESTS: Duration = Duration::from_secs(1);
+const MOST_REFUSED: u32 = 5;
+
+/// Takes a connection from the helper with the most, as a server can count all devices of a network together.
+/// Returns false if no helper can spare one.
+fn helpers_yield(shared: &Shared, run: u64) -> bool {
+    let Some(mut b) = shared.book_of(run) else { return false };
+    let Some(most) = b.mates.iter_mut().filter(|m| m.workers > 1).max_by_key(|m| m.workers) else {
+        return false;
+    };
+    // Several connections can be refused at once, although one place is enough.
+    if most.full.is_none_or(|(_, at)| at.elapsed() >= REFUSED_RESTS) {
+        most.has_one_less();
+    }
+    true
+}
+
+/// Notes that a helper did not deliver. Returns whether its connection tries again.
+fn let_down(
+    shared: &Shared,
+    run: u64,
+    (mate, helper): &(usize, Arc<dyn Helper>),
+    why: crate::Unhelped,
+    refused: u32,
+) -> bool {
+    const PATIENCE: u32 = 3;
+    let Some(mut b) = shared.book_of(run) else { return false };
+    let mate = &mut b.mates[*mate];
+    if !mate.employs(helper) {
+        return false;
+    }
+    if why.is_full && mate.workers > 1 {
+        mate.trouble = Some(why.why);
+        // A connection that has just ended can still count on the server.
+        if refused > 1 {
+            mate.has_one_less();
+        }
+        return refused <= 1;
+    }
+    mate.failed += 1;
+    if mate.failed >= PATIENCE && mate.standing == Standing::Good {
+        mate.fail(why.why);
+    } else {
+        mate.trouble = Some(why.why);
+    }
+    mate.standing == Standing::Good
+}
+
+/// Worker thread: downloads segments over one connection until none are left. With `mate`, a helper loads them.
 fn work(
     shared: &Arc<Shared>,
     run: u64,
@@ -1890,7 +2158,9 @@ fn work(
     agent: &ureq::Agent,
     initial_claim: Option<(usize, net::Body)>,
     mut slot: Option<Slot>,
+    mate: Option<(usize, Arc<dyn Helper>)>,
 ) {
+    let helper = mate.as_ref();
     let stopped = || shared.stopped() || shared.run.load(Ordering::SeqCst) != run;
     let mut buf = vec![0u8; BUF];
     let (mut claimed_ix, mut initial) = match initial_claim {
@@ -1899,8 +2169,10 @@ fn work(
     };
     let mut initial_at: u64 = 0;
     let mut waiting_since: Option<Instant> = None;
-    let mut source = MAIN;
+    let mut source = helper.map_or(MAIN, |(m, _)| HELPERS + m);
     let mut counted = true;
+    // Consecutive refusals, because the server accepts no more connections
+    let mut refused = 0;
     'pieces: loop {
         if stopped() {
             if let Some(ix) = claimed_ix.take() {
@@ -1912,7 +2184,10 @@ fn work(
         }
         let (ix, url, identity, own, from, to, overlap) = {
             let Some(mut b) = shared.book_of(run) else { return };
-            if b.fruitless >= MAX_FRUITLESS || b.halt.is_some() {
+            let is_surplus = helper.is_some_and(|(m, _)| b.mates[*m].leaves());
+            counted = counted && !is_surplus;
+            let is_dismissed = is_surplus || helper.is_some_and(|(m, h)| !b.mates[*m].employs(h));
+            if b.fruitless >= MAX_FRUITLESS || b.halt.is_some() || is_dismissed {
                 if let Some(ix) = claimed_ix.take() {
                     b.busy[ix] = false;
                     shared.changed.notify_all();
@@ -1921,7 +2196,9 @@ fn work(
             }
             let ix = if let Some(ix) = claimed_ix.take() {
                 ix
-            } else if let Some(ix) = b.take_wanted() {
+            } else if helper.is_none()
+                && let Some(ix) = b.take_wanted()
+            {
                 ix
             } else {
                 let undecided = initial.is_some()
@@ -1986,11 +2263,13 @@ fn work(
                 }
             };
             // A segment is not counted before its source is chosen.
-            b.sources[ix] = usize::MAX;
+            let before = std::mem::replace(&mut b.sources[ix], UNDECIDED);
             source = match initial.is_some() {
+                _ if helper.is_some() => source,
                 true => MAIN,
                 false => b.pick(source),
             };
+            let ix = b.divide(ix, before, source);
             b.sources[ix] = source;
             let (location, identity) = b.route(source);
             let p = b.pieces[ix];
@@ -1999,7 +2278,10 @@ fn work(
                 ix,
                 location,
                 identity,
-                source.checked_sub(1).map(|i| shared.for_mirror(&b.twins[i].url)),
+                source
+                    .checked_sub(1)
+                    .filter(|_| helper.is_none())
+                    .map(|i| shared.for_mirror(&b.twins[i].url)),
                 p.next(),
                 (p.end + beyond).min(b.total.unwrap_or(p.end)),
                 p.done.min(OVERLAP),
@@ -2029,7 +2311,7 @@ fn work(
                 keep_tail(shared, run, &mut stream, initial_at);
             }
             let host = net::host_of(&url);
-            if slot.as_ref().is_none_or(|s| s.host != host) {
+            if helper.is_none() && slot.as_ref().is_none_or(|s| s.host != host) {
                 slot = shared.hosts().try_take(&host, shared.owner);
                 if slot.is_none() {
                     if give_up_for_others(shared, run) {
@@ -2047,8 +2329,15 @@ fn work(
                 }
             }
             let asked_at = Instant::now();
-            let answer = net::fetch(agent, &url, &sent, from - overlap, to, &identity).and_then(|mut body| {
-                if let Some(mut b) = shared.book_of(run) {
+            let asked = match helper {
+                Some((_, helper)) => helper.fetch(from - overlap, to).map_err(|e| match e.is_full {
+                    true => Fail::Busy(503, None),
+                    false => Fail::Again(e.why),
+                }),
+                None => net::fetch(agent, &url, &sent, from - overlap, to, &identity),
+            };
+            let answer = asked.and_then(|mut body| {
+                if let Some(mut b) = shared.book_of(run).filter(|_| helper.is_none()) {
                     b.setup = (b.setup + asked_at.elapsed()) / 2;
                 }
                 let Some(file) = file.upgrade() else {
@@ -2061,7 +2350,26 @@ fn work(
                 }
             });
             match answer {
-                Ok(r) => Some(r),
+                Ok(r) => {
+                    refused = 0;
+                    Some(r)
+                }
+                Err(f) if let Some(helper) = helper => {
+                    release();
+                    let is_full = matches!(f, Fail::Busy(..));
+                    refused = if is_full { refused + 1 } else { 0 };
+                    if let_down(shared, run, helper, f.into(), refused) {
+                        thread::sleep(if is_full { REFUSED_RESTS } else { LOOK_EVERY });
+                        continue;
+                    }
+                    break;
+                }
+                Err(Fail::Refused(403) | Fail::Busy(..)) if refused < MOST_REFUSED && helpers_yield(shared, run) => {
+                    refused += 1;
+                    release();
+                    thread::sleep(REFUSED_RESTS);
+                    continue;
+                }
                 Err(f) if give_up_source(shared, run, source, &f) => {
                     release();
                     slot = None;
@@ -2116,6 +2424,9 @@ fn work(
         if let Some(mut b) = shared.book_of(run) {
             b.paces[ix] = Some(Pace::new(Instant::now(), b.pieces[ix].done));
             b.servers[ix] = if use_initial { b.server.address } else { server::asked() };
+            if helper.is_some() {
+                b.servers[ix] = None;
+            }
         }
         loop {
             if stopped() {
@@ -2131,12 +2442,22 @@ fn work(
                 }
                 if brought && looked.elapsed() > LOOK_EVERY {
                     looked = Instant::now();
-                    if b.should_leave(ix) {
+                    let is_surplus = helper.is_some_and(|(m, _)| b.mates[*m].leaves());
+                    counted = counted && !is_surplus;
+                    if is_surplus || helper.is_some_and(|(m, h)| !b.mates[*m].employs(h)) {
+                        drop(b);
+                        release();
+                        break 'pieces;
+                    }
+                    if helper.is_none() && b.should_leave(ix) {
                         drop(b);
                         release();
                         continue 'pieces;
                     }
-                    if !use_initial && let Some(other) = b.moves_to(ix) {
+                    if !use_initial
+                        && helper.is_none()
+                        && let Some(other) = b.moves_to(ix)
+                    {
                         source = other;
                         (b.sources[ix], b.paces[ix]) = (other, None);
                         claimed_ix = Some(ix);
@@ -2161,7 +2482,11 @@ fn work(
             }
             let room = usize::try_from(end - at).unwrap_or(usize::MAX).min(buf.len());
             let global = shared.global.get_or_init(|| crate::Limit::new(0));
-            let room = net::read_size(room, global, &shared.limit);
+            // The limit applies to the connection of this device to the internet.
+            let room = match helper {
+                Some(_) => room,
+                None => net::read_size(room, global, &shared.limit),
+            };
             let read_res = if use_initial {
                 initial.as_mut().unwrap().read(&mut buf[..room])
             } else {
@@ -2181,7 +2506,7 @@ fn work(
                 }
                 Ok(n) => {
                     brought = true;
-                    if !global.charge(&shared.limit, n, stopped) {
+                    if helper.is_none() && !global.charge(&shared.limit, n, stopped) {
                         continue;
                     }
                     if use_initial {
@@ -2206,8 +2531,14 @@ fn work(
                     }
                     let Some(mut b) = shared.book_of(run) else { return };
                     let p = &mut b.pieces[ix];
-                    p.done += (n as u64).min(p.end.saturating_sub(p.next()));
+                    let new = (n as u64).min(p.end.saturating_sub(p.next()));
+                    p.done += new;
                     let done = p.done;
+                    if let Some((mate, _)) = helper {
+                        let mate = &mut b.mates[*mate];
+                        mate.done += new;
+                        (mate.failed, mate.again) = (0, None);
+                    }
                     if let Some(pace) = &mut b.paces[ix] {
                         pace.note(Instant::now(), done);
                     }
@@ -2226,6 +2557,13 @@ fn work(
             }
         }
         release();
+        if let Some(helper) = helper.filter(|_| cut) {
+            let why = "the connection was lost".into();
+            if !brought && !let_down(shared, run, helper, crate::Unhelped { why, is_full: false }, 0) {
+                break;
+            }
+            continue;
+        }
         if cut && !brought {
             if give_up_source(shared, run, source, &Fail::Again("the connection was lost".into())) {
                 slot = None;
@@ -2243,7 +2581,11 @@ fn work(
     }
     if counted {
         let Some(mut b) = shared.book_of(run) else { return };
-        b.workers = b.workers.saturating_sub(1);
+        let workers = match helper {
+            Some((mate, _)) => &mut b.mates[*mate].workers,
+            None => &mut b.workers,
+        };
+        *workers = workers.saturating_sub(1);
         shared.changed.notify_all();
     }
 }

@@ -6,21 +6,21 @@ use std::sync::{Arc, LazyLock};
 #[cfg(windows)]
 use futures_util::StreamExt;
 use gpui::{
-    AnyElement, AnyView, App, Context, DismissEvent, Entity, FocusHandle, Hsla, Image, ImageFormat, IntoElement,
-    MouseButton, Pixels, Point, Render, Role, Subscription, Window, WindowButton, WindowControlArea, anchored,
-    deferred, div, img, prelude::*, px,
+    AnyElement, AnyView, App, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Hsla, Image, ImageFormat,
+    IntoElement, MouseButton, Pixels, Point, Render, Role, Subscription, Window, WindowButton, WindowControlArea,
+    anchored, deferred, div, img, prelude::*, px,
 };
 use gpui_component::FocusTrapElement;
 use gpui_component::menu::PopupMenu;
 use qldm_ipc::torrent::Sharing;
-use qldm_ipc::{Download, ReleaseStep, Request, State as Doing, Which};
+use qldm_ipc::{Download, Partner, ReleaseStep, Request, State as Doing, Which};
 
-use crate::acts::{Act, Wish, can_pause, offered, sharing};
+use crate::acts::{Act, Wish, can_pause, offered, sharing, unshared};
 use crate::details::{CONTENT_ROUND, Details, WIDE};
 use crate::dialogs;
 use crate::feeds::Feeds;
 use crate::keys;
-use crate::kit::{self, Button, entry, icon, still};
+use crate::kit::{self, Button, entry, icon, picture, still};
 use crate::library::Library;
 use crate::look::{self, BAR, CONTROL, Look, RAIL, Type, look};
 use crate::now::NowPage;
@@ -58,10 +58,45 @@ pub struct Frame {
 
 const NOTICED: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// The devices that can be invited to a cooperative download
+fn devices(
+    mut menu: PopupMenu,
+    store: &Entity<Store>,
+    id: i64,
+    all: &[Partner],
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let invite = |partners: Vec<i64>| {
+        let store = store.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            store.update(cx, |s, cx| s.invite(id, partners.clone(), cx));
+        }
+    };
+    let free: Vec<i64> = all.iter().filter(|p| !p.helps.contains(&id)).map(|p| p.id).collect();
+    for p in all {
+        let (name, helps) = (text::shown(&p.name), p.helps.contains(&id));
+        let name = match p.online || helps {
+            true => name,
+            false => text::list([name.as_str(), t!("Not connected")]),
+        };
+        let item = entry(name, None, cx).checked(helps).disabled(!free.contains(&p.id));
+        menu = menu.item(item.on_click(invite(vec![p.id])));
+    }
+    if free.len() > 1 {
+        menu = menu.item(entry(t!("All devices"), None, cx).on_click(invite(free)));
+    }
+    let store = store.clone();
+    let add = entry(t!("Add new device…"), Some("add"), cx);
+    menu.separator().item(add.on_click(move |_, _, cx| {
+        store.update(cx, |s, cx| s.act(Act::Cooperate, vec![id], cx));
+    }))
+}
+
 struct Menu {
     at: Point<Pixels>,
     ids: Vec<i64>,
     offers: Vec<Vec<Act>>,
+    partners: Vec<Partner>,
     view: Entity<PopupMenu>,
     _gone: Subscription,
 }
@@ -75,7 +110,8 @@ impl Frame {
                 window.focus(&frame.home(cx), cx);
             }
             if let Some(menu) = &frame.menu
-                && offered(&store.read(cx).state, &menu.ids) != menu.offers
+                && (offered(&store.read(cx).state, &menu.ids) != menu.offers
+                    || store.read(cx).partners != menu.partners)
             {
                 let (at, ids) = (menu.at, menu.ids.clone());
                 frame.menu = None;
@@ -199,6 +235,14 @@ impl Frame {
             (choices.len() > 1 && ids.iter().all(open)).then_some(choices)
         };
         let assign = plans::assign(&self.store, ids.clone());
+        let partners = self.store.read(cx).partners.clone();
+        let invited = {
+            let s = self.store.read(cx);
+            let can_share = |id: &i64| s.state.downloads.get(id).is_some_and(|d| unshared(d).is_none());
+            (s.state.settings.remote && ids.iter().all(can_share)).then(|| partners.clone())
+        };
+        let invited = invited.unwrap_or_default();
+        self.store.update(cx, |s, cx| s.fetch_partners(cx));
         let view = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             menu = menu.min_w(px(226.));
             for (i, group) in groups.into_iter().enumerate() {
@@ -207,6 +251,17 @@ impl Frame {
                 }
                 for act in group {
                     let (store, ids) = (store.clone(), ids.clone());
+                    if act == Act::Cooperate && !invited.is_empty() {
+                        let all = invited.clone();
+                        menu = menu.submenu_with_icon(
+                            Some(picture(act.icon(), cx)),
+                            t!("Cooperative download"),
+                            window,
+                            cx,
+                            move |menu, _, cx| devices(menu, &store, ids[0], &all, cx),
+                        );
+                        continue;
+                    }
                     let item = entry(act.label(), Some(act.icon()), cx);
                     let item = if act == Act::Delete { item.danger() } else { item };
                     menu = menu.item(item.on_click(move |_, window, cx| {
@@ -245,6 +300,7 @@ impl Frame {
             at,
             ids: chosen,
             offers,
+            partners,
             view,
             _gone: gone,
         });

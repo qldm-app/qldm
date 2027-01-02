@@ -14,20 +14,23 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** The notifications */
 object Notes {
     /** The notification of all running downloads. Those of single downloads use [idOf]. */
     const val RUNNING = 1
+    private const val INVITED = 2
 
     private const val PROGRESS = "progress"
     private const val FINISHED = "finished"
     private const val FAILED = "failed"
+    private const val HELP = "help"
 
     private fun idOf(download: Long) = (100 + download % 1_000_000).toInt()
 
     /** The kinds of notifications, which the user can change one by one */
-    fun channels() = listOf(PROGRESS to t("Downloads"), FINISHED to t("Download completed"), FAILED to t("Download failed"))
+    fun channels() = listOf(PROGRESS to t("Downloads"), FINISHED to t("Download completed"), FAILED to t("Download failed"), HELP to t("Cooperative download"))
 
     fun prepare(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -63,10 +66,17 @@ object Notes {
         .setContentIntent(opens(context))
 
     /** The downloads that are active, with the progress of all of them */
-    fun running(app: App, active: List<Item>): Notification {
+    fun running(app: App): Notification {
+        val active = Keeper.active
         val note = base(app, PROGRESS).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        val helps = Keeper.helps
+        if (active.isEmpty() && helps.isNotEmpty()) {
+            note.setContentTitle(t("Helping {}", helps.map { it.address }.distinct().joinToString()))
+            note.setContentText(list(t("{} loaded", size(helps.sumOf { it.done })), speed(helps.sumOf { it.speed })))
+            return note.addAction(0, t("Stop"), does(app, Actions.STOP_HELPING, helps.map { it.id })).build()
+        }
         // Torrents that are only seeded have no progress.
         val downloads = active.filter { !it.isSeeding }
         val counted = downloads.ifEmpty { active }
@@ -94,7 +104,7 @@ object Notes {
         return note.build()
     }
 
-    fun update(app: App, active: List<Item>) = show(app, RUNNING, running(app, active))
+    fun update(app: App) = show(app, RUNNING, running(app))
 
     fun ended(app: App, item: Item) {
         val note = base(app, if (item.state == State.Failed) FAILED else FINISHED).setContentTitle(shown(item.name)).setAutoCancel(true)
@@ -106,6 +116,14 @@ object Notes {
             note.addAction(0, t("Retry"), does(app, Actions.RESUME, listOf(item.id)))
         }
         show(app, idOf(item.id), note.build())
+    }
+
+    /** A known device asks for help while the app is not visible. */
+    fun invited(context: Context, invitation: JSONObject?) {
+        if (invitation == null) return context.getSystemService(NotificationManager::class.java).cancel(INVITED)
+        val note = base(context, HELP).setContentTitle(t("{} asks for help with a download", shown(invitation.getString("host"))))
+            .setContentText(shown(invitation.getString("name"))).setAutoCancel(true).setOnlyAlertOnce(true)
+        show(context, INVITED, note.build())
     }
 
     /** Stays after pausing in the notification, so that the downloads can be continued there. */
@@ -147,6 +165,7 @@ class Actions : BroadcastReceiver() {
                         Notes.paused(app, ids)
                     }
                     RESUME -> Core.tell("resume", json("ids" to ids))
+                    STOP_HELPING -> ids.forEach(app::stopHelping)
                     REMOVE -> Core.tell("remove", json("ids" to ids, "delete_file" to false))
                 }
             } catch (_: Core.Problem) {
@@ -161,5 +180,6 @@ class Actions : BroadcastReceiver() {
         const val PAUSE = "app.qldm.PAUSE"
         const val RESUME = "app.qldm.RESUME"
         const val REMOVE = "app.qldm.REMOVE"
+        const val STOP_HELPING = "app.qldm.STOP_HELPING"
     }
 }

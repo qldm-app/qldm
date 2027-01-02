@@ -27,6 +27,8 @@ pub enum Order {
     Ending,
     /// A device wants to connect.
     Visitor,
+    /// A known device asks for help with a download.
+    Invited,
     Panel(i32, i32),
     /// The small window that stays in front of others
     Mini,

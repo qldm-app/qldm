@@ -131,7 +131,7 @@ Right-click a download to open its menu.
 | *Move to top*, *Move to bottom* | Changes the queue order. Queued downloads can also be dragged |
 | *Download again* | Downloads a completed file again |
 | *Start seeding*, *Stop seeding* | For completed torrents |
-| *Remove from list*, *Delete file* | Removes the entry, or also deletes the file |
+| *Remove from list*, *Delete file* | Removes the entry, or also deletes the file. QLDM asks first. When an entry is removed, the file is only deleted if *Also delete from the disk* is selected |
 
 ### Tray icon
 
@@ -183,6 +183,29 @@ cannot ask again for ten minutes.
 
 The connection is not encrypted, so use it only in networks that you trust. Windows may ask whether QLDM may accept connections from the network.
 
+## Cooperative download
+
+Several devices can load one file together. Each of them loads other parts and passes them on immediately, and only the device with the download saves the file. The download becomes faster if the internet provider or the network limits the speed of each device, or if the devices have different internet connections. For example, if a mobile network gives each phone 2 Mbit/s, several phones with their own SIM cards can add their speeds together. Devices that use the same connection of a router share its speed and, for most servers, one address. If that connection is already fully used, or the server limits the speed of each address, more devices do not help.
+
+1. Right-click an active download and select *Cooperative download…*. *Control from other devices* must be turned on.
+2. On a phone or tablet, scan the code with the app under *Settings → Other devices → Control another device → Scan QR code*, or with the camera. On a computer, copy the link, and paste it into the field at the top of QLDM.
+
+The next time, no code is necessary: known devices are in the menu under *Cooperative download*. Select one of them or *All devices*; *Add new device…* opens the window with the list of devices, where *Add new device* shows the code. A phone that already controls this computer with the app is known without a code. Each device asks its user for permission first. If QLDM is not open there, the invitation waits until it is opened.
+
+The window lists each device once. *Connected* means that the device has just answered; otherwise, *Not connected* is shown within a few seconds. *Invite* asks a device for help, and the cross removes it. In another network, known devices find each other again on their own, if both are in the same network. If a network blocks messages between devices, scan the code once more; the device keeps its entry and its name.
+
+All known devices are under *Settings → Other devices*, with what they are used for. A device that is removed there can no longer control this one, and has to be added again for cooperative downloads. Devices added for a cooperative download cannot control this computer; that always requires a PIN.
+
+A phone can use its own internet connection for this: turn on *Use mobile data* when the app asks whether to help. It then loads its parts over mobile data and passes them on over Wi-Fi. This counts towards the data plan, and is off unless it is selected.
+
+A phone or tablet can also ask other devices for help: tap the download in the app and select *Cooperative download…*. *Control from other devices* must be turned on there too.
+
+Each device has its own color in the progress bar, and the details of the download show how much it loaded. Devices can join and leave at any time. Parts that they have already passed on are kept.
+
+The link gives access to this one download until it is completed or the cooperative download is ended. The parts are encrypted on their way between the devices. Cookies and passwords stay on the device with the download, so other devices cannot help if the server requires a sign-in. Videos and torrents cannot be shared yet.
+
+A device that helps adds speed if the provider limits each device separately. If all devices share one limit, more devices do not make the download faster. QLDM measures this: it then uses only a few connections of the other device, so that this one keeps its speed, and shows a note. If the server limits the connections from one network, the other devices give way too.
+
 ## Android app
 
 Requires Android 8 or later.
@@ -231,10 +254,14 @@ All other files are saved to the default folder. Under *Settings → General*, c
 
 The extension works with Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, LibreWolf, Waterfox and Zen. Safari is partially supported, without the extension: copy the link and paste it into QLDM.
 
-QLDM offers the extension in the window *Add QLDM to your browser* until one browser has it. The extension is on its way to the
-browser stores. Until they have reviewed it, it is loaded manually. *Settings → Browsers* shows the steps for each installed browser.
+QLDM offers the extension in the window *Add QLDM to your browser* until one browser has it. There are two ways to install it:
 
-**Chrome, Edge, Brave, Opera, Vivaldi and Chromium**
+- **From the [Chrome Web Store](https://chromewebstore.google.com/detail/ghlifgbdhkmfchhljihgakigiafiemih)**, with one click, in Chrome, Edge, Brave, Opera, Vivaldi and Chromium. The browser keeps it up to date. Some browsers ask first whether extensions from this store are allowed. This version does not show the video button on all sites; where it is missing, copy the link and paste it into QLDM.
+- **Manually**, from the installation folder. *Settings → Browsers* shows the steps for each installed browser. For Firefox, this is the only way until its store has reviewed the extension.
+
+If both versions are installed in a browser, the manual one passes its settings on and removes itself.
+
+**Chrome, Edge, Brave, Opera, Vivaldi and Chromium, manually**
 
 1. Open `chrome://extensions`.
 2. Turn on *Developer mode*.
@@ -388,6 +415,8 @@ qldm get https://example.com/file.zip --dir Downloads --limit 2M --sha256 <hash>
 qldm queue add https://example.com/file.zip --priority 5
 qldm queue list
 qldm queue settings max_active 5
+qldm cooperate start <id>
+qldm cooperate join <link>
 qldm video look <page>
 qldm video add <page> --quality 1080 --subtitles en
 qldm video add <playlist> --flat

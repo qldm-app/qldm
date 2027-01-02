@@ -313,7 +313,7 @@ impl Capsule {
                         .read_as(format!("{name}, {words}"))
                         .child(one_line(text::shown(&name)).strong())
                         .when(!ended, |d_| {
-                            d_.child(div().mt(px(4.)).child(strip(&d, pieces, colour, l.track, l.ink, 9.)))
+                            d_.child(div().mt(px(4.)).child(strip(&d, pieces, colour, l, 9.)))
                         })
                         .child(div().mt(px(if ended { 1. } else { 5. })).text_color(l.dim).child(words))
                         .children(buttons),

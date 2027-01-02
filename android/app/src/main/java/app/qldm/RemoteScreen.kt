@@ -151,6 +151,7 @@ fun RemoteScreen(app: App, device: Remote, below: PaddingValues) {
 @Composable
 private fun RemoteSheet(app: App, one: RemoteItem, tell: (String, JSONObject) -> Unit, close: () -> Unit) {
     var isDeleting by remember { mutableStateOf(false) }
+    var isRemoving by remember { mutableStateOf(false) }
     val item = one.item
     val ids = json("ids" to listOf(item.id))
     Sheet(close) {
@@ -170,8 +171,12 @@ private fun RemoteSheet(app: App, one: RemoteItem, tell: (String, JSONObject) ->
             item.isActive -> Act("pause", t("Pause"), act { tell("pause", ids) })
             item.state != State.Done -> Act("play", t("Resume"), act { tell("resume", ids) })
         }
-        Act("remove", t("Remove from list"), act { tell("remove", ids) })
+        Act("close", t("Remove from list")) { isRemoving = true }
         if (item.state == State.Done) Act("remove", t("Delete file")) { isDeleting = true }
+    }
+    if (isRemoving) RemoveDialog(listOf(item), { isRemoving = false }) {
+        tell("remove", json("ids" to listOf(item.id), "file" to it))
+        close()
     }
     if (isDeleting) SureDialog(t("Delete {name}?", "name" to shown(item.name)), size(item.done), t("Delete"), { isDeleting = false }) {
         tell("remove", json("ids" to listOf(item.id), "file" to true))
@@ -275,6 +280,11 @@ fun ConnectDialog(app: App, known: String = "", close: () -> Unit) {
     val scan = rememberScan({ isScanning = true }) { problem = t("QLDM may not use the camera. Allow it in the settings of the system, or enter the address.") }
     if (isScanning) {
         Scanner({ isScanning = false }) { code ->
+            if (Help.isInvitation(code)) {
+                app.invite(code)
+                close()
+                return@Scanner true
+            }
             val found = Remote.addressOf(code) ?: return@Scanner false
             isScanning = false
             text = found.substringAfter("://")

@@ -66,6 +66,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as App).isVisible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as App).isVisible = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)
@@ -74,7 +84,10 @@ class MainActivity : ComponentActivity() {
     private fun take(intent: Intent) {
         val isSent = intent.action == Intent.ACTION_SEND
         if (!isSent && intent.action != Intent.ACTION_VIEW) return
-        if (!isSent && intent.data?.scheme == "qldm") return (application as App).invite(intent.data?.encodedAuthority.orEmpty())
+        if (!isSent && intent.data?.scheme == "qldm") {
+            val isHelp = Help.isInvitation(intent.dataString.orEmpty())
+            return (application as App).invite((if (isHelp) intent.dataString else intent.data?.encodedAuthority).orEmpty())
+        }
         val file = if (isSent) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) else intent.data?.takeIf { it.scheme == "content" }
         if (file != null) return (application as App).run { act { openTorrent(this, file) { shared += it } } }
         val links = linksIn((if (isSent) intent.getStringExtra(Intent.EXTRA_TEXT) else intent.dataString).orEmpty())
@@ -145,6 +158,10 @@ private fun Screens(app: App, all: List<Item>, shared: SnapshotStateList<String>
         else if (app.several != null) SeveralSheet(app, app.several!!) { app.several = null }
         else all.lastOrNull { it.asks }?.let { ConfirmSheet(app, it) }
         app.visitor?.let { VisitorDialog(app, it) }
+        app.asksForHelp?.let { HelpDialog(app, it, Help.hostOf(it), null) { app.asksForHelp = null } }
+        app.invitation?.let {
+            key(it.getLong("id")) { HelpDialog(app, it.getString("link"), it.getString("host"), it.getString("name")) { app.decline(it) } }
+        }
         app.invited?.let { key(it) { ConnectDialog(app, it) { app.invited = null } } }
     }
 }

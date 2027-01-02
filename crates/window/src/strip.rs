@@ -4,6 +4,7 @@ use gpui::{Bounds, Hsla, IntoElement, Pixels, Styled, Window, canvas, fill, poin
 use qldm_ipc::{Download, Piece};
 use qldm_language::is_rtl;
 
+use crate::look::Look;
 use crate::text;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -11,12 +12,17 @@ struct Part {
     weight: f32,
     done: f32,
     active: bool,
+    /// The device that loads it
+    helper: Option<usize>,
 }
 
 impl Part {
     fn join(&mut self, next: Part) {
         let weight = self.weight + next.weight;
         self.done = (self.done * self.weight + next.done * next.weight) / weight;
+        if next.weight > self.weight {
+            self.helper = next.helper;
+        }
         (self.weight, self.active) = (weight, self.active || next.active);
     }
 }
@@ -32,6 +38,7 @@ fn parts(pieces: &[Piece], least: f32) -> Vec<Part> {
             weight: size / total,
             done: (p.done as f32 / size).min(1.0),
             active: p.active && p.done < p.end - p.start,
+            helper: p.helper,
         };
         match parts.last_mut() {
             Some(last) if last.weight < least => last.join(new),
@@ -49,17 +56,24 @@ pub fn strip(
     d: &Download,
     pieces: Option<&Vec<Piece>>,
     colour: Hsla,
-    track: Hsla,
-    ink: Hsla,
+    l: &Look,
     height: f32,
 ) -> impl IntoElement + use<> {
     let known = pieces.filter(|p| p.len() > 1 && d.total.is_some()).cloned();
-    draw(known, text::progress(d), d.speed > 0, (colour, track, ink), height)
+    let helpers = helpers(known.iter().flatten(), colour, l);
+    let colours = (colour, l.track, l.ink);
+    draw(known, text::progress(d), d.speed > 0, colours, helpers, height)
+}
+
+/// The colors of the devices that load parts.
+fn helpers<'a>(pieces: impl Iterator<Item = &'a Piece>, own: Hsla, l: &Look) -> Vec<Hsla> {
+    let count = pieces.filter_map(|p| p.helper).max().map_or(0, |h| h + 1);
+    (0..count).map(|i| l.helper(own, i)).collect()
 }
 
 /// A progress bar without segments.
 pub fn bar(done: f32, running: bool, colours: (Hsla, Hsla, Hsla), height: f32) -> impl IntoElement + use<> {
-    draw(None, Some(done), running, colours, height)
+    draw(None, Some(done), running, colours, Vec::new(), height)
 }
 
 fn draw(
@@ -67,6 +81,7 @@ fn draw(
     whole: Option<f32>,
     running: bool,
     colours: (Hsla, Hsla, Hsla),
+    helpers: Vec<Hsla>,
     height: f32,
 ) -> impl IntoElement + use<> {
     canvas(
@@ -79,6 +94,7 @@ fn draw(
                     weight: 1.0,
                     done: whole.unwrap_or(0.0),
                     active: running && whole.is_some(),
+                    helper: None,
                 }],
             };
             let free = width - 2.0 * (parts.len() as f32 - 1.0);
@@ -91,7 +107,8 @@ fn draw(
                     bounds.left() + x
                 };
                 let area = Bounds::new(point(left, bounds.top()), size(wide, bounds.size.height));
-                paint_part(part, area, colours, window);
+                let colour = part.helper.map_or(colours.0, |h| helpers[h]);
+                paint_part(part, area, (colour, colours.1, colours.2), window);
                 x += wide + px(2.);
             }
         },
@@ -121,13 +138,18 @@ fn paint_part(part: Part, area: Bounds<Pixels>, (colour, track, ink): (Hsla, Hsl
 
 pub const COLUMNS: usize = 24;
 
-fn squares(pieces: &[Piece], total: u64, count: usize) -> Vec<(f32, bool)> {
+/// The completed part of each square, whether it is being loaded, and by which device.
+fn squares(pieces: &[Piece], total: u64, count: usize) -> Vec<(f32, bool, Option<usize>)> {
     let edge = |i: usize| (total as u128 * i as u128 / count as u128) as u64;
-    let mut squares = vec![(0.0, false); count];
+    let mut squares = vec![(0.0, false, None); count];
     for (i, square) in squares.iter_mut().enumerate() {
         let (from, to) = (edge(i), edge(i + 1).max(edge(i) + 1));
+        let mut most = 0;
         for p in pieces {
             let there = (p.start + p.done).min(to).saturating_sub(p.start.max(from));
+            if there > most {
+                (most, square.2) = (there, p.helper);
+            }
             square.0 += there as f32 / (to - from) as f32;
             square.1 |= p.active && (from..to).contains(&(p.start + p.done));
         }
@@ -135,13 +157,14 @@ fn squares(pieces: &[Piece], total: u64, count: usize) -> Vec<(f32, bool)> {
     squares
 }
 
-pub fn map(pieces: Vec<Piece>, total: u64, rows: usize, colour: Hsla, track: Hsla, ink: Hsla) -> impl IntoElement {
+pub fn map(pieces: Vec<Piece>, total: u64, rows: usize, colour: Hsla, l: &Look) -> impl IntoElement + use<> {
     let gap = 2.5;
+    let (helpers, track, ink) = (helpers(pieces.iter(), colour, l), l.track, l.ink);
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
             let side = (f32::from(bounds.size.width) - gap * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
-            for (i, (done, active)) in squares(&pieces, total, COLUMNS * rows).into_iter().enumerate() {
+            for (i, (done, active, helper)) in squares(&pieces, total, COLUMNS * rows).into_iter().enumerate() {
                 let (column, row) = ((i % COLUMNS) as f32, (i / COLUMNS) as f32);
                 let at = point(
                     bounds.left() + px(column * (side + gap)),
@@ -149,6 +172,7 @@ pub fn map(pieces: Vec<Piece>, total: u64, rows: usize, colour: Hsla, track: Hsl
                 );
                 let square = Bounds::new(at, size(px(side), px(side)));
                 window.paint_quad(fill(square, track).corner_radii(px(2.5)));
+                let colour = helper.map_or(colour, |h| helpers[h]);
                 let over = if active { ink } else { colour.opacity(done.min(1.0)) };
                 if active || done > 0.0 {
                     window.paint_quad(fill(square, over).corner_radii(px(2.5)));
@@ -173,6 +197,7 @@ mod tests {
             speed: 0,
             server: None,
             waiting: false,
+            helper: None,
         }
     }
 
@@ -196,10 +221,10 @@ mod tests {
     #[test]
     fn the_map() {
         let map = squares(&[piece(0, 50, 50, false), piece(50, 100, 15, true)], 100, 10);
-        assert_eq!(map[4], (1.0, false));
-        assert_eq!(map[5], (1.0, false));
-        assert_eq!(map[6], (0.5, true));
-        assert_eq!(map[7], (0.0, false));
+        assert_eq!(map[4], (1.0, false, None));
+        assert_eq!(map[5], (1.0, false, None));
+        assert_eq!(map[6], (0.5, true, None));
+        assert_eq!(map[7], (0.0, false, None));
         assert_eq!(squares(&[piece(0, 3, 3, false)], 3, 10).len(), 10);
     }
 }

@@ -334,6 +334,7 @@ impl Job {
                         _ => None,
                     },
                     waiting: false,
+                    helper: None,
                 });
             }
             at += end;

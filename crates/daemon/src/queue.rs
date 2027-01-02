@@ -26,6 +26,7 @@ use crate::log::Log;
 use crate::media::Media;
 use crate::moving;
 use crate::news::News;
+use crate::partners::Partners;
 use crate::plan::{self, Clock, Counted, NOTICE, Pulse};
 use crate::secrets::Secrets;
 use crate::store::{Row, Sharing, Store, Want, download_folder, now};
@@ -62,6 +63,10 @@ struct Job {
     pulse: Pulse,
     /// The part of the progress that is already in the statistics.
     counted: u64,
+    /// Other devices can help.
+    open: Option<crate::crew::Open>,
+    /// What the log contains about the devices that help
+    helpers: HashMap<String, (ipc::Standing, usize, Option<String>)>,
 }
 
 const NOTE_EVERY: Duration = Duration::from_secs(30);
@@ -107,6 +112,8 @@ impl Job {
             folder: false,
             plays: false,
             waits_for: None,
+            open: None,
+            helpers: HashMap::new(),
             forced: false,
             pulse: Pulse::default(),
             counted: 0,
@@ -144,6 +151,10 @@ pub struct Queue {
     held: AtomicBool,
     data_dir: PathBuf,
     web: Web,
+    /// The help with downloads of other devices
+    helps: Mutex<Vec<(i64, Arc<crate::crew::Help>)>>,
+    /// Connects over mobile data, on a phone.
+    pub mobile: std::sync::OnceLock<Arc<dyn qldm_engine::Route>>,
     pub(crate) feeds: crate::feeds::Feeds,
 }
 
@@ -161,6 +172,23 @@ impl Ledger for Entry {
     }
     fn sorted(&self, folder: &str) -> io::Result<()> {
         self.store.sorted(self.id, folder)
+    }
+}
+
+fn device_name(name: &str) -> Answer<String> {
+    let name: String = name.trim().chars().take(100).collect();
+    match name.is_empty() {
+        true => Err(invalid("the name is empty")),
+        false => Ok(name),
+    }
+}
+
+fn standing(s: qldm_engine::Standing) -> ipc::Standing {
+    use qldm_engine::Standing;
+    match s {
+        Standing::New | Standing::Checking => ipc::Standing::New,
+        Standing::Good => ipc::Standing::Good,
+        Standing::Bad(why) => ipc::Standing::Bad(why),
     }
 }
 
@@ -204,7 +232,9 @@ impl Queue {
             cut: AtomicI32::new(0),
             held: AtomicBool::new(false),
             data_dir: data_dir.to_path_buf(),
-            web: Web::new(store.devices()?)?,
+            web: Web::new(store.devices()?, Partners::open(store.clone())?)?,
+            helps: Mutex::default(),
+            mobile: Default::default(),
             feeds: Default::default(),
             store,
         };
@@ -921,6 +951,38 @@ impl Queue {
     }
 
     /// Processes the state of an active download: completion, failure, retry or pause.
+    /// Writes larger changes of the devices that help into the log, without their names.
+    fn note_helpers(&self, job: &mut Job, helpers: Vec<qldm_engine::Help>) {
+        for h in helpers.into_iter().filter(|h| !h.is_gone) {
+            let now = (standing(h.standing), h.connections, h.trouble);
+            let before = job.helpers.get(&h.id);
+            let is_news = before.is_none_or(|(standing, connections, trouble)| {
+                let (less, more) = (now.1.min(*connections), now.1.max(*connections));
+                *standing != now.0 || *trouble != now.2 || more > less * 2 + 1
+            });
+            if !is_news {
+                continue;
+            }
+            let (id, number) = (job.row.id, self.partners().with_peer(&h.id).unwrap_or_default());
+            let state = match &now.0 {
+                ipc::Standing::New => "is checked",
+                ipc::Standing::Good if h.no_gain => "helps without gain",
+                ipc::Standing::Good => "helps",
+                ipc::Standing::Bad(_) => "does not help",
+            };
+            let trouble = now
+                .2
+                .as_ref()
+                .map(|t| format!(", last problem: {t}"))
+                .unwrap_or_default();
+            let (connections, done) = (now.1, h.done);
+            self.log.write(format!(
+                "download {id}: device {number} {state}, {connections} connections, {done} bytes{trouble}"
+            ));
+            job.helpers.insert(h.id, now);
+        }
+    }
+
     fn look_at(&self, job: &mut Job, d: &Work, status: Status, settings: &Settings, is_open: bool) {
         if !matches!(status.phase, Phase::Starting | Phase::Running)
             && let Some(server) = status.server.as_ref().map(server_of)
@@ -931,6 +993,9 @@ impl Queue {
         }
         match status.phase {
             Phase::Starting | Phase::Running => {
+                if let (true, Work::File(file)) = (job.open.is_some(), d) {
+                    self.note_helpers(job, file.status().helpers);
+                }
                 if job.row.asks && !job.held && d.target().is_some() {
                     job.held = settings.fetch_while_asking == 0
                         || (status.resumable && status.done >= settings.fetch_while_asking);
@@ -977,6 +1042,7 @@ impl Queue {
                         } else {
                             job.download = None;
                         }
+                        job.open = None;
                         self.log
                             .write(format!("download {}: completed, {} bytes", job.row.id, status.done));
                         let what = match job.row.work {
@@ -1419,6 +1485,7 @@ impl Queue {
             speed: s.speed,
             server: s.server,
             waiting: s.waiting,
+            helper: s.helper,
         };
         Ok(segments.unwrap_or_default().into_iter().map(piece).collect())
     }
@@ -1457,6 +1524,7 @@ impl Queue {
             ending: state.ending.map(|(e, _)| e),
             remote_error: self.web.remote_error(),
             visitor: self.web.visitor().map(Box::new),
+            invited: self.partners().call().map(Box::new),
         }
     }
 
@@ -1708,7 +1776,6 @@ impl Queue {
                 d.set_mirrors(&job.row.mirrors);
             }
         }
-        use qldm_engine::Standing;
         Ok(match &job.download {
             Some(Work::File(d)) => d
                 .status()
@@ -1716,11 +1783,7 @@ impl Queue {
                 .into_iter()
                 .map(|m| ipc::Mirror {
                     url: m.url,
-                    standing: match m.standing {
-                        Standing::New | Standing::Checking => ipc::Standing::New,
-                        Standing::Good => ipc::Standing::Good,
-                        Standing::Bad(why) => ipc::Standing::Bad(why),
-                    },
+                    standing: standing(m.standing),
                     connections: m.connections as u32,
                 })
                 .collect(),
@@ -1733,6 +1796,213 @@ impl Queue {
                 job.row.mirrors.iter().map(new).collect()
             }
         })
+    }
+
+    /// The devices that help with a download, after starting or ending the cooperative download.
+    pub fn cooperate(&self, id: i64, on: Option<bool>) -> Answer<ipc::Cooperation> {
+        let is_reachable = self.settings().remote;
+        let mut state = self.lock();
+        let job = state.jobs.get_mut(&id).ok_or_else(|| missing(id))?;
+        let (row, download) = (&job.row, &job.download);
+        match on {
+            Some(true) if job.open.is_none() => {
+                if row.video.is_some() || row.torrent.is_some() || row.want == Want::Done {
+                    return Err(invalid("only unfinished files can be downloaded together"));
+                }
+                if !is_reachable {
+                    return Err(invalid(
+                        "other devices cannot connect; turn on the control from other devices",
+                    ));
+                }
+                // Cookies and passwords stay on this device. Many files load without the cookies of the browser;
+                // a device that receives another file does not help.
+                let secrets = self.store.secrets(id).map_err(internal)?;
+                if secrets.authorization.is_some() {
+                    return Err(invalid("downloads with a user name and password cannot be shared"));
+                }
+                let Some(Work::File(d)) = download else {
+                    return Err(invalid("the download has not started yet"));
+                };
+                let task = crate::crew::Task {
+                    name: row.name.clone().unwrap_or_else(|| name_in(&row.url)),
+                    url: row.url.clone(),
+                    referer: row.referer.clone(),
+                    user_agent: row.user_agent.clone(),
+                    ..Default::default()
+                };
+                let own = d.clone();
+                let open = self.web.crew.invite(task, move |helper| own.add_helper(helper));
+                job.open = Some(open.map_err(internal)?);
+            }
+            Some(false) => {
+                if let (Some(_), Some(Work::File(d))) = (job.open.take(), download) {
+                    d.status().helpers.iter().for_each(|h| d.remove_helper(&h.id));
+                }
+            }
+            _ => {}
+        }
+        let helpers = match &job.download {
+            Some(Work::File(d)) => d.status().helpers,
+            _ => Vec::new(),
+        };
+        let shown = |h: qldm_engine::Help| ipc::Helper {
+            partner: self.partners().with_peer(&h.id),
+            name: h.name,
+            is_gone: h.is_gone,
+            no_gain: h.no_gain,
+            standing: standing(h.standing),
+            connections: h.connections as u32,
+            done: h.done,
+            speed: h.speed,
+        };
+        Ok(ipc::Cooperation {
+            invitation: job.open.as_ref().map(crate::crew::Open::invitation),
+            helpers: helpers.into_iter().map(shown).collect(),
+        })
+    }
+
+    /// Helps another device with its download.
+    pub fn help(&self, link: &str, mobile: bool) -> Answer<()> {
+        let way = match self.mobile.get() {
+            _ if !mobile => None,
+            Some(way) => Some(way.clone()),
+            None => return Err(invalid("this device has no mobile data")),
+        };
+        let place = crate::crew::Place::read(link).ok_or_else(|| invalid("this is not an invitation"))?;
+        let mut helps = self.helps.lock().unwrap();
+        helps.retain(|(_, h)| !h.is_over());
+        if let Some(i) = helps.iter().position(|(_, h)| h.place() == &place) {
+            let help = &helps[i].1;
+            let has_lost_it = help.state() != crate::crew::Helping::Active && !help.task().url.is_empty();
+            if !has_lost_it {
+                return Ok(());
+            }
+            // It tries to connect again, but may have been removed there.
+            helps.remove(i).1.stop();
+        }
+        let id = helps
+            .iter()
+            .map(|(id, _)| id + 1)
+            .max()
+            .unwrap_or(1)
+            .max(crate::store::now());
+        let partners = self.web.crew.partners.clone();
+        partners.answer(|call| call.link == link);
+        helps.push((id, crate::crew::Help::start(place, partners, way).map_err(internal)?));
+        Ok(())
+    }
+
+    pub fn helps(&self) -> Vec<ipc::Help> {
+        use crate::crew::Helping;
+        let helps = self.helps.lock().unwrap();
+        let shown = |(id, h): &(i64, Arc<crate::crew::Help>)| ipc::Help {
+            id: *id,
+            name: h.task().name,
+            address: h.place().address.clone(),
+            state: match h.state() {
+                Helping::Connecting => ipc::HelpState::Connecting,
+                Helping::Active => ipc::HelpState::Active,
+                Helping::Over => ipc::HelpState::Over,
+                Helping::Failed(why) => ipc::HelpState::Failed(why),
+            },
+            done: h.sent(),
+            mobile: h.is_over_mobile(),
+        };
+        helps.iter().map(shown).collect()
+    }
+
+    /// The devices that this one has worked with in cooperative downloads
+    pub fn partners(&self) -> &Arc<Partners> {
+        &self.web.crew.partners
+    }
+
+    /// Waits for the invitations of known devices.
+    pub fn watch_partners(self: &Arc<Queue>) {
+        let queue = Arc::downgrade(self);
+        self.partners().watch(move || {
+            if let Some(queue) = queue.upgrade() {
+                for device in queue.partners().take_gone() {
+                    let _ = queue.end_access(Some(device));
+                }
+                queue.tell_about_status();
+            }
+        });
+    }
+
+    pub fn rename_partner(&self, id: i64, name: &str) -> Answer<()> {
+        let all = self.partners().show();
+        let known = all.iter().find(|p| p.id == id).ok_or_else(|| missing(id))?;
+        let name = device_name(name)?;
+        if let Some(device) = known.device {
+            self.rename_device(device, &name)?;
+        }
+        self.partners().change(id, &name, None).map_err(internal)
+    }
+
+    pub fn known_devices(&self) -> Vec<ipc::Partner> {
+        let mut all = self.partners().show();
+        let state = self.lock();
+        for (id, job) in &state.jobs {
+            let active = job.open.as_ref().map(|o| o.active()).unwrap_or_default();
+            let helpers = all.iter_mut().filter(|p| active.contains(&p.id));
+            helpers.for_each(|p| p.helps.push(*id));
+        }
+        all
+    }
+
+    /// Introduces this device to one that it controls, so that it can be invited without a link.
+    pub fn meet(&self, address: &str, key: &str) -> Answer<Vec<ipc::Partner>> {
+        let id = crate::crew::meet(self.partners(), address, key).map_err(internal)?;
+        Ok(self.known_devices().into_iter().filter(|p| p.id == id).collect())
+    }
+
+    /// Ends the help of a known device with all downloads.
+    fn end_help_of(&self, partner: i64) {
+        let Some(peer) = self.partners().peer(partner) else {
+            return;
+        };
+        for job in self.lock().jobs.values() {
+            if let (Some(open), Some(Work::File(d))) = (&job.open, &job.download) {
+                d.remove_helper(&peer);
+                open.dismiss(&peer);
+            }
+        }
+    }
+
+    /// Forgets a device, and ends its access if it can control this one.
+    pub fn forget_partner(&self, id: i64) -> Answer<()> {
+        let all = self.partners().show();
+        if let Some(device) = all.iter().find(|p| p.id == id).and_then(|p| p.device) {
+            self.end_access(Some(device))?;
+        }
+        self.end_help_of(id);
+        self.partners().forget(id).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => missing(id),
+            _ => internal(e),
+        })
+    }
+
+    /// Invites known devices to a cooperative download.
+    pub fn invite(&self, id: i64, partners: &[i64]) -> Answer<()> {
+        let state = self.lock();
+        let job = state.jobs.get(&id).ok_or_else(|| missing(id))?;
+        let open = job.open.as_ref();
+        let open = open.ok_or_else(|| invalid("the cooperative download is not active"))?;
+        let (invitation, active) = (open.invitation(), open.active());
+        let partners: Vec<i64> = partners.iter().filter(|p| !active.contains(p)).copied().collect();
+        let name = job.row.name.clone().unwrap_or_else(|| name_in(&job.row.url));
+        let port = state.settings.remote_port;
+        match self.partners().invite(&partners, &invitation, &name, port) {
+            true => Ok(()),
+            false => Err(invalid("the device is not known")),
+        }
+    }
+
+    pub fn stop_helping(&self, id: i64) -> Answer<()> {
+        let mut helps = self.helps.lock().unwrap();
+        let at = helps.iter().position(|(i, _)| *i == id).ok_or_else(|| missing(id))?;
+        helps.remove(at).1.stop();
+        Ok(())
     }
 
     pub fn destine(&self, id: i64, to: ipc::Destination) -> Answer<()> {
@@ -2128,17 +2398,27 @@ impl Queue {
     }
 
     pub fn rename_device(&self, id: i64, name: &str) -> Answer<()> {
-        let name: String = name.trim().chars().take(100).collect();
-        if name.is_empty() {
-            return Err(invalid("the name is empty"));
-        }
+        let name = device_name(name)?;
         self.store.rename_device(id, &name).map_err(internal)?;
         self.web.rename_device(id, &name);
+        for p in self.partners().show().iter().filter(|p| p.device == Some(id)) {
+            self.partners().change(p.id, &name, None).map_err(internal)?;
+        }
         Ok(())
     }
 
-    /// Ends the access of a device, or of all.
+    /// Forgets a device that can control this one, or all devices.
     pub fn disconnect(&self, id: Option<i64>) -> Answer<()> {
+        for p in self.partners().show() {
+            if id.is_none() || p.device == id {
+                self.end_help_of(p.id);
+                self.partners().forget(p.id).map_err(internal)?;
+            }
+        }
+        self.end_access(id)
+    }
+
+    fn end_access(&self, id: Option<i64>) -> Answer<()> {
         self.store.forget_devices(id).map_err(internal)?;
         self.web.forget_devices(id);
         Ok(())

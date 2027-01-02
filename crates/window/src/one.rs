@@ -11,7 +11,7 @@ use gpui_component::input::{InputEvent, InputState};
 use qldm_countries::Country;
 use qldm_ipc::plan::{Speeds, Then};
 use qldm_ipc::torrent::Swarm;
-use qldm_ipc::{Download, Event as Happening, Mirror, Piece, Reply, Request, Standing, State as Doing};
+use qldm_ipc::{Download, Event as Happening, Helper, Mirror, Piece, Reply, Request, Standing, State as Doing};
 use qldm_language::{n, t};
 
 use crate::acts::{Act, Wish, can_pause, can_resume, doing};
@@ -105,6 +105,8 @@ pub struct One {
     mirrors: Vec<Mirror>,
     mirror: Entity<InputState>,
     mirror_is_wrong: bool,
+    /// The devices that load parts
+    helpers: Vec<Helper>,
     pointer: Option<Pixels>,
     graph: Bounds<Pixels>,
     looking: bool,
@@ -167,6 +169,7 @@ impl One {
             limit,
             limit_is_wrong: false,
             mirrors: Vec::new(),
+            helpers: Vec::new(),
             mirror,
             mirror_is_wrong: false,
             pointer: None,
@@ -249,8 +252,15 @@ impl One {
             Tab::Files => self.ask(Request::Contents { id }, cx),
             Tab::Peers => self.ask(Request::Swarm { id }, cx),
             Tab::Server => self.ask(Request::Mirrors { id, urls: None }, cx),
+            Tab::Overview if self.is_shared(cx) => self.ask(Request::Cooperate { id, on: None }, cx),
             _ => {}
         }
+    }
+
+    /// Whether other devices loaded parts.
+    fn is_shared(&self, cx: &App) -> bool {
+        let pieces = self.store.read(cx).state.pieces.get(&self.id);
+        pieces.is_some_and(|p| p.iter().any(|p| p.helper.is_some()))
     }
 
     fn ask(&self, request: Request, cx: &mut Context<Self>) {
@@ -262,6 +272,8 @@ impl One {
                     Ok(Reply::Speeds(speeds)) => one.speeds = Some(*speeds),
                     Ok(Reply::History(events)) => one.events = events,
                     Ok(Reply::Mirrors(mirrors)) => one.mirrors = mirrors,
+                    // They are unknown while the download is paused.
+                    Ok(Reply::Cooperation(c)) if !c.helpers.is_empty() => one.helpers = c.helpers,
                     Ok(Reply::Swarm(swarm)) => one.swarm = Some(*swarm),
                     Ok(Reply::Contents(c)) => match &one.files {
                         Some(files) => files.update(cx, |v, cx| v.update(c.files, cx)),
@@ -337,7 +349,7 @@ impl One {
         let percent = text::percent(d).unwrap_or_else(|| text::size(d.done));
         let pieces = store.state.pieces.get(&d.id);
         let quiet = matches!(d.state, Doing::Paused | Doing::Failed | Doing::Queued);
-        let bar = strip(d, pieces, if quiet { l.dim } else { colour }, l.track, l.ink, 14.);
+        let bar = strip(d, pieces, if quiet { l.dim } else { colour }, l, 14.);
         let running = d.state == Doing::Running;
         let done = match d.total {
             Some(total) if d.state != Doing::Done => text::part_of(d.done, total),
@@ -466,12 +478,15 @@ impl One {
         let total = d
             .total
             .filter(|t| *t > 0 && !pieces.is_empty() && d.state != Doing::Done);
+        let devices = self
+            .is_shared(cx)
+            .then(|| crate::crew::view(d, &pieces, &self.helpers, colour, l));
         let squares = total.map(|total| {
             let each = total.div_ceil((COLUMNS * 9) as u64);
             div()
                 .flex_none()
                 .w(px(258.))
-                .child(map(pieces, total, 9, colour, l.track, l.ink))
+                .child(map(pieces, total, 9, colour, l))
                 .child(
                     div()
                         .mt(px(10.))
@@ -492,6 +507,10 @@ impl One {
                     .child(div().flex_1().min_w_0().child(pairs(rows, l)))
                     .children(squares),
             )
+            .children(devices.map(|devices| {
+                let title = div().strong().says(t!("Cooperative download"));
+                div().flex().flex_col().gap(px(12.)).child(title).child(devices)
+            }))
             .into_any_element()
     }
 
@@ -541,6 +560,7 @@ impl One {
                 _ if p.active => t!("Receiving"),
                 _ => t!("Waiting"),
             };
+            let colour = p.helper.map_or(colour, |h| l.helper(colour, h));
             let range = t!("{} to {}", text::size(p.start), text::size(p.end));
             let speed = if p.active && p.speed > 0 {
                 text::speed(p.speed)

@@ -934,7 +934,7 @@ impl Table {
                     Column::Progress if d.state == Doing::Done => cell.child(icon("ok", 15., l.dim)),
                     Column::Progress => {
                         let pieces = store.state.pieces.get(&id);
-                        let bar = strip(d, pieces, if quiet { l.dim } else { colour }, l.track, l.ink, 6.);
+                        let bar = strip(d, pieces, if quiet { l.dim } else { colour }, l, 6.);
                         cell.gap(px(8.))
                             .child(div().flex_1().min_w_0().child(bar))
                             .child(div().flex_none().w(px(36.)).text_end().text_color(l.dim).child(value))

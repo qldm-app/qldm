@@ -17,6 +17,7 @@ doctest = false
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"
 qldm-daemon.workspace = true
+qldm-engine.workspace = true
 qldm-ipc.workspace = true
 qrcodegen.workspace = true
 rqrr.workspace = true

@@ -15,8 +15,11 @@ use qldm_ipc::{Code, Device, NewDownload, Problem, State, Visitor, Which, play, 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::crew::{self, Crew};
 use crate::media::{Got, Media};
+use crate::partners::Partners;
 use crate::queue::Queue;
+use crate::search;
 use crate::store::now;
 
 const MOST_CLIENTS: usize = 64;
@@ -73,6 +76,11 @@ pub fn hash(key: &str) -> String {
     hash.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The public name of the connection on which a device introduces itself. `hash` is that of its key.
+pub fn meeting(hash_of_key: &str) -> String {
+    hash(&format!("meeting {hash_of_key}"))
+}
+
 /// System and browser of a device
 fn device_name(user_agent: &str) -> String {
     let first = |all: &[(&str, &'static str)]| {
@@ -103,7 +111,7 @@ fn device_name(user_agent: &str) -> String {
 }
 
 /// Name of this device, which connected devices show
-fn own_name() -> Option<String> {
+pub fn own_name() -> Option<String> {
     #[cfg(windows)]
     let name = std::env::var("COMPUTERNAME").ok()?;
     #[cfg(unix)]
@@ -188,6 +196,8 @@ pub struct Web {
     remote: Mutex<(Option<Server>, Option<String>)>,
     door: Mutex<Door>,
     connected: Mutex<Vec<Connected>>,
+    /// Other devices that help with downloads
+    pub crew: Crew,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -197,13 +207,14 @@ enum For {
 }
 
 impl Web {
-    pub fn new(devices: Vec<(Device, String)>) -> io::Result<Web> {
+    pub fn new(devices: Vec<(Device, String)>, partners: Partners) -> io::Result<Web> {
         let web = Web {
             token: new_key()?,
             player: Mutex::default(),
             remote: Mutex::default(),
             door: Mutex::default(),
             connected: Mutex::default(),
+            crew: Crew::new(partners),
         };
         for (device, key) in devices {
             web.add_device(device, key)?;
@@ -331,6 +342,14 @@ impl Web {
         Some((found.token.clone(), is_old.then_some((found.device.id, now))))
     }
 
+    /// The hash of the key of the device that introduces itself with this name, and the name that the user gave it
+    fn who_meets(&self, id: &str) -> Option<(String, i64, Option<String>)> {
+        let all = self.connected.lock().unwrap();
+        let found = all.iter().find(|c| is_same(id, &meeting(&c.key)))?;
+        let name = Some(found.device.name.clone()).filter(|n| *n != device_name("Android QLDM"));
+        Some((found.key.clone(), found.device.id, name))
+    }
+
     /// Whether files can be read with this token.
     fn admits(&self, whom: For, token: &str) -> bool {
         match whom {
@@ -369,7 +388,12 @@ impl Web {
             // The previous server may not have closed the port yet.
             for wait in [100, 400, 0] {
                 *remote = match Self::listen(queue, For::Remote, address, port) {
-                    Ok(server) => return *remote = (Some(server), None),
+                    Ok(server) => {
+                        // Known devices find this one without it if the address has not changed.
+                        let (partners, stop) = (self.crew.partners.clone(), server.stop.clone());
+                        search::answer(address, server.port, stop, move || partners.secrets());
+                        return *remote = (Some(server), None);
+                    }
                     Err(e) if is_used(&e) => (None, Some(format!("port {port} is used by another program"))),
                     Err(e) => (None, Some(e.to_string())),
                 };
@@ -622,6 +646,9 @@ impl Client {
         if self.whom == For::Player {
             return self.say(404, "text/plain", b"");
         }
+        if let Some(id) = path.strip_prefix(crew::PATH).filter(|_| is_get) {
+            return self.help(id);
+        }
         if let Some(what) = path.strip_prefix("/api/") {
             if asked.is_foreign() {
                 return self.json(403, &json!({ "error": "other web sites cannot use this" }));
@@ -671,6 +698,25 @@ impl Client {
                     None => self.say(404, "text/plain", b""),
                 }
             }
+        }
+    }
+
+    /// The connection of a device that helps with a download. From here on it is encrypted.
+    fn help(mut self, id: &str) -> io::Result<()> {
+        let crew = &self.queue.web().crew;
+        let meets = self.queue.web().who_meets(id);
+        if meets.is_none() && !crew.knows(id) {
+            return self.say(404, "text/plain", b"");
+        }
+        let answer = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: qldm-help\r\n\r\n";
+        self.client.write_all(answer.as_bytes())?;
+        match meets {
+            Some((secret, device, name)) => {
+                let name = crew.meet(self.client, &secret, device, name)?;
+                let _ = self.queue.rename_device(device, &name);
+                Ok(())
+            }
+            None => crew.welcome(id, self.client),
         }
     }
 
@@ -917,7 +963,7 @@ mod tests {
 
     #[test]
     fn a_pin_is_for_the_device_that_asked() {
-        let web = Web::new(Vec::new()).unwrap();
+        let web = Web::new(Vec::new(), Partners::default()).unwrap();
         let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
         let ask = |n| web.ask(ip(n), "iPhone, Safari").unwrap();
         let pin = || web.visitor().unwrap().pin;
@@ -948,7 +994,7 @@ mod tests {
 
     #[test]
     fn a_pin_cannot_be_guessed() {
-        let web = Web::new(Vec::new()).unwrap();
+        let web = Web::new(Vec::new(), Partners::default()).unwrap();
         let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
         let ask = |n| web.ask(ip(n), "").unwrap();
         // A new PIN does not give new attempts.
@@ -971,7 +1017,7 @@ mod tests {
 
     #[test]
     fn a_rejected_device_has_to_wait() {
-        let web = Web::new(Vec::new()).unwrap();
+        let web = Web::new(Vec::new(), Partners::default()).unwrap();
         let ip = |n: usize| IpAddr::from([192, 168, 1, n as u8]);
         let ask = |n| web.ask(ip(n), "").unwrap();
         let request = ask(1).unwrap();

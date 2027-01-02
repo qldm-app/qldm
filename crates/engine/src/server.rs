@@ -5,6 +5,7 @@ use std::io::{Error as IoError, ErrorKind};
 use std::net::IpAddr;
 use std::time::Duration;
 
+use crate::route::{Stream, Way};
 use ureq::unversioned::resolver::ResolvedSocketAddrs;
 use ureq::unversioned::transport::{
     Buffers, ConnectProxyConnector, ConnectionDetails, Connector, Either, NextTimeout, RustlsConnector, SocksConnector,
@@ -38,16 +39,16 @@ pub(crate) fn hidden() {
     ASKED.set(None);
 }
 
-pub(crate) fn connector() -> impl Connector<Out = impl Transport> {
+pub(crate) fn connector(way: Way) -> impl Connector<Out = impl Transport> {
     ().chain(SocksConnector::default())
         .chain(ConnectProxyConnector::default())
-        .chain(Direct(TcpConnector::default()))
+        .chain(Direct(TcpConnector::default(), way))
         .chain(RustlsConnector::default())
 }
 
 /// Connects to the first address that answers.
 #[derive(Debug)]
-struct Direct(TcpConnector);
+struct Direct(TcpConnector, Way);
 
 impl<In: Transport> Connector<In> for Direct {
     type Out = Either<In, Known>;
@@ -73,14 +74,21 @@ impl<In: Transport> Connector<In> for Direct {
                 run_connector: details.run_connector.clone(),
                 register_shutdown: details.register_shutdown.clone(),
             };
-            match Connector::<()>::connect(&self.0, &one, None) {
-                Ok(Some(Either::B(transport))) => {
-                    return Ok(Some(Either::B(Known {
-                        inner: Box::new(transport),
-                        address: address.ip(),
-                    })));
+            let transport: Result<Option<Box<dyn Transport>>, _> = match &self.1 {
+                Some(way) => Stream::open(&**way, *address, &one, *timeout.after)
+                    .map(|s| Some(Box::new(s) as Box<dyn Transport>))
+                    .map_err(ureq::Error::Io),
+                None => Connector::<()>::connect(&self.0, &one, None).map(|t| match t {
+                    Some(Either::B(t)) => Some(Box::new(t) as Box<dyn Transport>),
+                    _ => None,
+                }),
+            };
+            match transport {
+                Ok(Some(inner)) => {
+                    let address = address.ip();
+                    return Ok(Some(Either::B(Known { inner, address })));
                 }
-                Ok(_) => {}
+                Ok(None) => {}
                 Err(e) => failure = e,
             }
         }

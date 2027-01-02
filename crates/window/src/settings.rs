@@ -13,7 +13,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use qldm_ipc::video::Component;
 use qldm_ipc::{
-    Adapter, Ask, Category, Device, Leftover, ReleaseStep, Reply, Request, WorkPlace, is_host_and_port,
+    Adapter, Ask, Category, Device, Leftover, Partner, ReleaseStep, Reply, Request, WorkPlace, is_host_and_port,
     usual_categories,
 };
 use qldm_system::browsers::{Browser, Family, family};
@@ -32,7 +32,7 @@ use crate::system::Document;
 use crate::text;
 
 mod backup;
-mod devices;
+pub mod devices;
 mod network;
 
 use network::{ProxyForm, SiteForm};
@@ -90,8 +90,9 @@ pub struct SettingsPage {
     editing: Option<(usize, Entity<InputState>, Entity<InputState>)>,
     adapters: Vec<Adapter>,
     devices: Vec<Device>,
+    partners: Vec<Partner>,
     /// The connected device whose name is being changed
-    renaming: Option<(i64, Entity<InputState>, Subscription)>,
+    renaming: Option<(devices::Known, Entity<InputState>, Subscription)>,
     /// The address of this computer that was chosen for other devices
     address: Option<String>,
     proxy: Option<ProxyForm>,
@@ -249,6 +250,7 @@ impl SettingsPage {
             editing: None,
             adapters: Vec::new(),
             devices: Vec::new(),
+            partners: Vec::new(),
             renaming: None,
             address: None,
             proxy: None,

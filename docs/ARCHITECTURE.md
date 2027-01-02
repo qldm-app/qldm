@@ -83,6 +83,9 @@ moved to the destination until they are confirmed.
 
 **Mirrors:** Before a mirror is used, its size and samples of its content are compared with the first server. Every server gets at least two connections to measure its speed. The others move to the server on which a connection is clearly faster.
 
+**Cooperative downloads:** For the engine, each device that helps is a further source with its own connections, which is compared with the file like a mirror. `crew.rs` connects the devices: the helper opens connections to the control page of the other device, which assigns a range of the file to each of them. The helper passes the data on while it receives it and saves nothing. On a phone, its requests can go over mobile data (`route.rs` of the engine) while Wi-Fi connects the devices. `partners.rs` stores a common secret after the first help; with it, a helper keeps a connection open on which both devices send invitations. A device that controls this one gets the secret with the key from its PIN. Invitations are repeated after a reconnection until they are answered. `search.rs` finds a known device at a new address. Connections without a sign of life for some seconds are replaced, because a phone that changes its network does not close them.
+`channel.rs` encrypts these connections with ChaCha20-Poly1305. The keys come from an X25519 exchange and the secret in the link, so that only devices with the link can connect or read the data. Cookies and passwords are never sent to other devices.
+
 **Feeds:** `feeds.rs` reads the feeds every 30 minutes and remembers their items in the database. At the first time, all items count as known, so that only later ones are downloaded automatically.
 
 **Archives:** `zip.rs` in `crates/video` reads the directory at the end of a ZIP file and then only the range of the selected file. The size and the CRC-32 of the result are verified.

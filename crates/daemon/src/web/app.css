@@ -73,5 +73,6 @@ dialog div { display: grid; gap: 8px; }
 dialog button, dialog a { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 50px; padding: 0 16px;
   border-radius: 14px; background: var(--up2); color: inherit; font-weight: 600; text-decoration: none; text-align: start; }
 dialog a.key { background: var(--key); color: var(--on-key); }
+dialog .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 dialog small { color: var(--dim); font-weight: 400; }
 dialog video, dialog audio { width: 100%; border-radius: 12px; }

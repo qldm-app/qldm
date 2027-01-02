@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** The address of this device in the local network. That of mobile data can also be private, but nobody else reaches it. */
-private fun ownAddress(): String? = try {
+fun ownAddress(): String? = try {
     NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
         .filter { it.isUp && Regex("(wlan|swlan|ap|eth|rndis|usb|bt-pan)\\S*").matches(it.name) }
         .flatMap { it.inetAddresses.toList() }
@@ -59,16 +59,9 @@ fun DevicesPage(app: App, options: Options, settings: JSONObject) {
     val isOn = settings.getBoolean("remote")
     val port = settings.getLong("remote_port")
     var address by remember { mutableStateOf<String?>(null) }
-    var devices by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var round by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isOn, waits, round) {
+    LaunchedEffect(isOn, waits) {
         while (isOn) {
             address = withContext(Dispatchers.IO) { ownAddress() }
-            try {
-                devices = Core.list("devices").objects()
-            } catch (_: Core.Problem) {
-                // The list stays as it is.
-            }
             delay(2000)
         }
     }
@@ -76,16 +69,9 @@ fun DevicesPage(app: App, options: Options, settings: JSONObject) {
     Gap()
     Group(null) {
         OpenRow(t("Control another device"), null, t("Shows and adds the downloads of QLDM on a computer, phone or tablet in the same network.")) { isConnecting = true }
-        for (device in app.prefs.remotes) {
-            key(device.address) {
-                DeviceRow(device.title, device.host.takeIf { it != device.title }, t("Remove"), { app.keep(device.copy(ownName = it)) }) {
-                    app.prefs.remotes -= device
-                    if (app.remote?.address == device.address) app.remote = null
-                }
-            }
-        }
     }
     if (isConnecting) ConnectDialog(app) { isConnecting = false }
+    KnownDevices(app)
     Gap()
     Group(null) {
         SwitchRow(
@@ -108,41 +94,84 @@ fun DevicesPage(app: App, options: Options, settings: JSONObject) {
         }
     }
     if (!isOn) return
-    Group(t("Connected devices")) {
-        if (devices.isEmpty()) Small(t("No devices are connected."), Modifier.padding(16.dp))
-        fun tell(what: String, order: JSONObject) = app.act {
-            Core.tell(what, order)
-            round++
-        }
-        for (device in devices) {
-            val id = device.getLong("id")
-            key(id) {
-                DeviceRow(device.getString("name"), t("Last used: {}", whenAt(device.getLong("seen_at"))), t("Disconnect"), { tell("rename_device", json("id" to id, "name" to it)) }) {
-                    tell("disconnect", json("id" to id))
-                }
-            }
-        }
-        if (devices.size > 1) OpenRow(t("Disconnect all"), null, t("Each device needs a new PIN to connect again.")) { tell("disconnect", json()) }
-    }
     Group(t("Connection")) {
         ChoiceRow(t("Port"), t("Change it if another program uses it."), numbers(port, "", 8130, 8080, 9000), port) { options.change("remote_port" to it) }
     }
 }
 
-/** A device with buttons to rename and to remove it */
-@Composable
-private fun DeviceRow(name: String, about: String?, label: String, rename: (String) -> Unit, remove: () -> Unit) {
-    var isRenaming by rememberSaveable { mutableStateOf(false) }
-    ActionsRow(shown(name.ifEmpty { t("Unknown device") }), about) {
-        IconButton({ isRenaming = true }) { Glyph("edit", t("Rename")) }
-        IconButton(remove) { Glyph("close", label) }
+/** Another device: one that this app controls, one that can control this device, one for cooperative downloads, or all of it */
+private class Known(val remote: Remote?, val device: JSONObject?, val partner: JSONObject?) {
+    val name = remote?.title ?: (device ?: partner)?.getString("name").orEmpty()
+    val key = listOf(remote?.address, device?.getLong("id"), partner?.getLong("id"))
+
+    fun about() = list(
+        remote?.host?.takeIf { it != name },
+        remote?.let { t("Controlled from this device") },
+        device?.let { t("Can control this device") },
+        partner?.let { t("Cooperative download") },
+        if (partner?.getBoolean("online") == true) t("Connected") else (device ?: partner)?.let { t("Last used: {}", whenAt(it.getLong("seen_at"))) },
+    )
+
+    fun remove(app: App) {
+        if (remote != null) {
+            app.prefs.remotes = app.prefs.remotes.filter { it.address != remote.address }
+            if (app.remote?.address == remote.address) app.remote = null
+        }
+        // The service ends the access of a device that it forgets.
+        if (partner != null) app.act { Core.tell("forget_partner", json("id" to partner.getLong("id"))) }
+        else if (device != null) app.act { Core.tell("disconnect", json("id" to device.getLong("id"))) }
     }
-    if (isRenaming) NameDialog(t("Rename"), t("Name"), name, { isRenaming = false }, rename)
+
+    fun rename(app: App, name: String) {
+        remote?.let { app.keep(it.copy(ownName = name)) }
+        if (partner != null) app.act { Core.tell("rename_partner", json("id" to partner.getLong("id"), "name" to name)) }
+        else if (device != null) app.act { Core.tell("rename_device", json("id" to device.getLong("id"), "name" to name)) }
+    }
+}
+
+/** Each known device once */
+@Composable
+private fun KnownDevices(app: App) {
+    var devices by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var partners by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var round by remember { mutableIntStateOf(0) }
+    LaunchedEffect(round) {
+        while (true) {
+            try {
+                devices = Core.list("devices").objects()
+                partners = Core.list("partners").objects()
+            } catch (_: Core.Problem) {
+                // The list stays as it is.
+            }
+            delay(1000)
+        }
+    }
+    val remotes = app.prefs.remotes
+    val known = partners.map { p -> Known(remotes.find { it.partner == p.getLong("id") }, devices.find { it.getLong("id") == p.number("device") }, p) }
+    val all = known + remotes.filter { r -> known.none { it.remote == r } }.map { Known(it, null, null) } +
+        devices.filter { d -> known.none { it.device == d } }.map { Known(null, it, null) }
+    Group(t("Known devices")) {
+        if (all.isEmpty()) Small(t("No devices are connected."), Modifier.padding(16.dp))
+        for (one in all) key(one.key) {
+            var isRenaming by rememberSaveable { mutableStateOf(false) }
+            ActionsRow(shown(one.name.ifEmpty { t("Unknown device") }), one.about()) {
+                IconButton({ isRenaming = true }) { Glyph("edit", t("Rename")) }
+                IconButton({
+                    one.remove(app)
+                    round++
+                }) { Glyph("close", t("Remove")) }
+            }
+            if (isRenaming) NameDialog(t("Rename"), t("Name"), one.name, { isRenaming = false }) {
+                one.rename(app, it)
+                round++
+            }
+        }
+    }
 }
 
 /** The QR code of a text, black on white in every theme, because some cameras cannot read others */
 @Composable
-private fun Code(text: String) {
+fun Code(text: String) {
     val rows = remember(text) { Core.code(text).split('\n') }
     val name = t("QR code")
     Canvas(Modifier.widthIn(max = 200.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = name }) {

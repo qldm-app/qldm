@@ -1,6 +1,7 @@
 //! Command-line client.
 
 mod browser;
+mod cooperate;
 mod queue;
 mod torrent;
 mod update;
@@ -54,6 +55,9 @@ enum Command {
     /// Manage the download queue
     #[command(subcommand)]
     Queue(queue::Queue),
+    /// Download files together with other devices
+    #[command(subcommand)]
+    Cooperate(cooperate::Cooperate),
     /// Download videos from web pages
     #[command(subcommand)]
     Video(video::Video),
@@ -157,6 +161,7 @@ fn start(command: Command) -> std::io::Result<(Download, Transfer)> {
         }
         Command::Resume { journal, transfer } => (Download::paused_from(&journal, request(&transfer))?, transfer),
         Command::Queue(_)
+        | Command::Cooperate(_)
         | Command::Video(_)
         | Command::Daemon(_)
         | Command::Browser(_)
@@ -209,6 +214,7 @@ fn progress(s: &Status) -> String {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Queue(command) => queue::queue(command).map(|()| ExitCode::SUCCESS),
+        Command::Cooperate(command) => cooperate::cooperate(command).map(|()| ExitCode::SUCCESS),
         Command::Video(command) => video::video(command).map(|()| ExitCode::SUCCESS),
         Command::Daemon(command) => queue::daemon(command),
         Command::Browser(command) => browser::browser(command).map_err(Into::into),

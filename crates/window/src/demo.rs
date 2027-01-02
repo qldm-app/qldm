@@ -17,6 +17,8 @@ const MB: u64 = 1 << 20;
 
 pub struct Demo {
     downloads: BTreeMap<i64, Made>,
+    /// The cooperative download
+    shared: Option<i64>,
     settings: Settings,
     changed: Vec<i64>,
     removed: Vec<i64>,
@@ -223,6 +225,7 @@ impl Demo {
         };
         let mut demo = Demo {
             downloads: BTreeMap::new(),
+            shared: None,
             settings,
             changed: Vec::new(),
             removed: Vec::new(),
@@ -604,6 +607,7 @@ impl Demo {
                 speed: 0,
                 server: (done > 0).then(|| address_of(&host, i)),
                 waiting: false,
+                helper: None,
             });
             start = end;
         }
@@ -742,8 +746,69 @@ impl Demo {
                 return self
                     .downloads
                     .get(&id)
-                    .map(|m| Reply::Pieces(m.pieces.clone()))
+                    .map(|m| {
+                        let mut pieces = m.pieces.clone();
+                        if self.shared == Some(id) {
+                            let of = |i: usize| [None, Some(0), Some(0), Some(1)][i % 4];
+                            pieces.iter_mut().enumerate().for_each(|(i, p)| p.helper = of(i));
+                        }
+                        Reply::Pieces(pieces)
+                    })
                     .ok_or_else(unknown);
+            }
+            Request::Cooperate { id, on } => {
+                match on {
+                    Some(true) => self.shared = Some(id),
+                    Some(false) => self.shared = None,
+                    None => {}
+                }
+                let helper = |name: &str, partner, connections| qldm_ipc::Helper {
+                    name: name.into(),
+                    partner: Some(partner),
+                    is_gone: false,
+                    no_gain: false,
+                    standing: Standing::Good,
+                    connections,
+                    done: 0,
+                    speed: 0,
+                };
+                return Ok(Reply::Cooperation(qldm_ipc::Cooperation {
+                    invitation: self
+                        .shared
+                        .map(|_| "/help/4f1c09ab77d2e35f#Xb0mZk3vQ9s7TgL2uYpRc8dWfHnJ5aEe".into()),
+                    helpers: vec![helper("Galaxy S27", 1, 4), helper("Living room laptop", 2, 2)],
+                }));
+            }
+            Request::Partners => {
+                let partner = |id, name: &str, address: Option<&str>, online| qldm_ipc::Partner {
+                    id,
+                    name: name.into(),
+                    address: address.map(Into::into),
+                    online,
+                    seen_at: text::now() - 90_000,
+                    device: None,
+                    helps: self.shared.filter(|_| id < 3).into_iter().collect(),
+                };
+                return Ok(Reply::Partners(vec![
+                    partner(1, "Galaxy S27", None, true),
+                    partner(2, "Living room laptop", None, true),
+                    partner(3, "Tablet", None, false),
+                    partner(4, "Office laptop", Some("192.168.1.20:8130"), true),
+                ]));
+            }
+            Request::Helps => {
+                let help = |id, name: &str, address: &str, state, done| qldm_ipc::Help {
+                    id,
+                    name: name.into(),
+                    address: address.into(),
+                    state,
+                    done,
+                    mobile: false,
+                };
+                return Ok(Reply::Helps(vec![
+                    help(1, "coast.iso", "192.168.1.20", qldm_ipc::HelpState::Active, 734 * MB),
+                    help(2, "harbor.zip", "192.168.1.34", qldm_ipc::HelpState::Over, 120 * MB),
+                ]));
             }
             Request::Speeds { id } => {
                 let values = self.downloads.get(&id).ok_or_else(unknown)?.speeds.clone();
@@ -764,6 +829,12 @@ impl Demo {
                         address: "192.168.1.34".into(),
                         pin: "482913".into(),
                         until: text::now() + 292,
+                    })),
+                    invited: Some(Box::new(qldm_ipc::Invited {
+                        id: 1,
+                        host: "Office laptop".into(),
+                        name: "coast.iso".into(),
+                        link: "qldm://192.168.1.20:8130/help/demo#demo".into(),
                     })),
                     daemon: String::new(),
                     pid: 0,

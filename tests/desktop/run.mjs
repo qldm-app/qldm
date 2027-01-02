@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { availableParallelism } from "node:os";
+import { availableParallelism, hostname } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alive, chromium, installed, keepRegistration, report, sleep, until } from "../extension/browsers.mjs";
@@ -37,6 +37,7 @@ const GROUPS = {
   table: { prefs: { view: "table" } },
   sources: {},
   trouble: {},
+  together: {},
   video: {},
   torrents: {},
   window: {},
@@ -533,6 +534,9 @@ async function run(group) {
         await inState("one.zip", "done");
         await choose("one.zip");
         await w.key("Delete");
+        await w.wait("Also delete from the disk", "CheckBox");
+        await picture("remove");
+        await w.key("Enter");
         await until("one.zip to be removed", () => !job("one.zip"));
         check(has("one.zip"), "the file is gone");
       },
@@ -544,8 +548,15 @@ async function run(group) {
         await w.wait(`Delete ${name}?`, "Window");
         await w.key("Enter");
         await until("the file to go", () => !existsSync(join(place.files, name)));
+        const second = `recycled-${process.pid}-b.zip`;
+        await download(web.url(second));
+        await inState(second, "done");
+        await fromMenu(second, "Remove from list");
+        await w.click("Also delete from the disk", { role: "CheckBox" });
+        await w.click("Remove", { role: "Button" });
+        await until("the second file to go", () => !existsSync(join(place.files, second)) && !job(second));
         const script = `$b = (New-Object -ComObject Shell.Application).NameSpace(10).Items() | ? { $_.Name -like 'recycled-${process.pid}*' }; @($b).Count; $b | % { Remove-Item -Recurse -Force -LiteralPath $_.Path }`;
-        same(spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).stdout.trim(), "1");
+        same(spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).stdout.trim(), "2");
       },
       async "a file that was moved away is shown so"() {
         await download(web.url("two.zip"));
@@ -1448,7 +1459,7 @@ async function run(group) {
         await w.type("My phone");
         await picture("device-name");
         await w.key("Enter");
-        await w.click(/^Disconnect.*My phone/, { role: "Button" });
+        await w.click(/^Remove.*My phone/, { role: "Button" });
         await w.wait("No devices are connected.");
         same(await list(key), 401);
         same((await send("ask", {})).status, 200);
@@ -1459,6 +1470,118 @@ async function run(group) {
         await w.click("Control from other devices");
         await w.gone(shown);
         await go("Downloads");
+      },
+    },
+    together: {
+      async "another device joins with a link, and is invited from the list the next time"() {
+        const other = { ...place.env, QLDM_DATA: join(place.dir, "other") };
+        mkdirSync(other.QLDM_DATA);
+        const there = (...args) => {
+          const { status, stdout, stderr } = spawnSync(join(place.programs, "qldm.exe"), args, { env: other, encoding: "utf8" });
+          if (status) throw new Error(stderr);
+          return stdout.trim();
+        };
+        const SIZE = 48 * MB;
+        const begin = async (name, rate = 300_000) => {
+          await download(web.url(name, { size: SIZE, rate }));
+          await until("some progress", () => job(name)?.done > 300_000);
+        };
+        const fromDevices = async (name, entry) => {
+          await w.click(new RegExp(`^${literal(name)}[.,] `), { role: "ListItem", right: true });
+          await sleep(500);
+          await w.click("Cooperative download", { role: "MenuItem" });
+          await w.wait(entry, "MenuItem");
+          await picture("cooperative-menu");
+          await w.click(entry, { role: "MenuItem" });
+        };
+        // Both services run on this computer.
+        const device = new RegExp(`^${literal(hostname().toUpperCase())}`, "i");
+        try {
+          const port = 20_000 + (process.pid % 20_000);
+          qldm("queue", "settings", "remote_port", String(port));
+          await begin("first.iso");
+          await fromMenu("first.iso", "Pause");
+          await inState("first.iso", "paused");
+          await fromMenu("first.iso", "Cooperative download…");
+          await picture("cooperative-paused");
+          await w.click("Resume", { role: "Button", top: true });
+          await w.click("Turn on", { role: "Button" });
+          await w.wait("No other device has joined yet.");
+          same(await w.find("Known devices"), null);
+          await picture("cooperative-code");
+          const { id } = job("first.iso");
+          const link = qldm("cooperate", "start", String(id)).trim().split("\n")[0];
+          check(link.startsWith("qldm://") && link.includes(`:${port}/help/`), link);
+          there("cooperate", "join", link.trim().replace(/\/\/[^/]+/, `//127.0.0.1:${port}`));
+          await w.wait(new RegExp(`${device.source}, \\d+ %, .+/s$`, "i"), "ListItem");
+          await until("a part from the other device", () => /active +[1-9]/.test(there("cooperate", "status")));
+          await picture("cooperative");
+          await w.click("Done", { role: "Button" });
+          await inState("first.iso", "done");
+          check(has("first.iso", SIZE), "the file is wrong");
+
+          await begin("second.iso", 200_000);
+          await fromDevices("second.iso", "Add new device…");
+          await w.wait(new RegExp(`${device.source}, Connected$`, "i"), "ListItem");
+          await picture("cooperative-known");
+          await w.click(/^Invite: /, { role: "Button" });
+          await w.wait(new RegExp(`${device.source}, Invited$`, "i"), "ListItem");
+          await until("the invitation", () => /asks for help with second\.iso/.test(there("cooperate", "status")));
+          there("cooperate", "join");
+          await until("its help", () => /active +[1-9].* second\.iso/.test(there("cooperate", "status")));
+          // The dialog grows with the list of the devices.
+          await w.wait(new RegExp(`${device.source}, \\d+ %, `, "i"), "ListItem");
+          await sleep(300);
+          await w.click("End cooperative download", { role: "Button" });
+          await until("the end of the help", () => !/active .*second/.test(there("cooperate", "status")));
+          await until("the file without its help", () => job("second.iso").state === "done", 40_000);
+          check(has("second.iso", SIZE), "the file is wrong");
+
+          await begin("third.iso");
+          await fromMenu("third.iso", "Pause");
+          await inState("third.iso", "paused");
+          await fromDevices("third.iso", device);
+          await w.wait("Invitation sent. Open QLDM on the other device and accept it.");
+          await until("the invitation", () => /asks for help with third\.iso/.test(there("cooperate", "status")));
+          there("cooperate", "join");
+          await inState("third.iso", "done");
+          check(has("third.iso", SIZE), "the file is wrong");
+          same(there("cooperate", "devices").trim().split("\n").length, 1);
+
+          // A device that is removed stops helping. With the next link, it is the same one again.
+          await begin("fourth.iso", 200_000);
+          await fromDevices("fourth.iso", "Add new device…");
+          await w.click("Add new device", { role: "Button" });
+          await picture("cooperative-add");
+          const fourth = qldm("cooperate", "start", String(job("fourth.iso").id)).trim().split("\n")[0].trim();
+          const join = () => there("cooperate", "join", fourth.replace(/\/\/[^/]+/, `//127.0.0.1:${port}`));
+          const row = new RegExp(`${device.source}, \\d+ %, .+/s$`, "i");
+          join();
+          await w.wait(row, "ListItem");
+          await sleep(300);
+          await picture("cooperative-helps");
+          await w.click(/^Remove: /, { role: "Button" });
+          await until("the end of its help", () => !/active .*fourth/.test(there("cooperate", "status")) && there("cooperate", "devices").trim() === "");
+          await w.gone(row);
+          join();
+          await w.wait(row, "ListItem");
+          await w.click("Done", { role: "Button" });
+          await inState("fourth.iso", "done");
+          check(has("fourth.iso", SIZE), "the file is wrong");
+
+          // The settings have all known devices. Both devices forget each other.
+          await go("Settings");
+          await w.click("Other devices", { role: "TabItem" });
+          await w.wait(/\. Cooperative download, Connected$/);
+          await picture("known-devices");
+          await w.click(/^Remove: /, { role: "Button" });
+          await w.wait("No devices are connected.");
+          await until("the other device to forget", () => there("cooperate", "devices").trim() === "");
+          await go("Downloads");
+        } finally {
+          there("daemon", "stop");
+          qldm("queue", "settings", "remote", "false");
+        }
       },
     },
     trouble: {

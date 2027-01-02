@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 use gpui::{App, AppContext, AsyncApp, ClickEvent, Context, Entity, EventEmitter, Pixels, Point, WeakEntity};
-use qldm_ipc::{Changes, Event as Happening, Folder, Reply, Request, Settings, Why};
+use qldm_ipc::{Changes, Event as Happening, Folder, Partner, Reply, Request, Settings, Which, Why};
+use qldm_language::t;
 use qldm_system::prefs::Prefs;
 
 use crate::acts::{Act, Wish};
@@ -61,6 +62,8 @@ pub struct Store {
     pub details: bool,
     pub pointed: Option<i64>,
     pub history: Option<(i64, Vec<Happening>)>,
+    /// The known devices that can be invited to a cooperative download
+    pub partners: Vec<Partner>,
     pub toast: Option<Toast>,
     pub prefs: Prefs,
     pub system: Arc<dyn System>,
@@ -129,6 +132,7 @@ impl Store {
             details: false,
             pointed: None,
             history: None,
+            partners: Vec::new(),
             toast: None,
             prefs: system.prefs(),
             system,
@@ -279,6 +283,47 @@ impl Store {
                 store.say(e, None, cx);
             }
         });
+    }
+
+    pub fn fetch_partners(&self, cx: &mut Context<Self>) {
+        self.ask(Request::Partners, cx, |store, answer, cx| {
+            let Ok(Reply::Partners(mut all)) = answer else { return };
+            // Only the order changes with the time.
+            all.sort_by_key(|p| (!p.online, -p.seen_at));
+            all.iter_mut().for_each(|p| p.seen_at = 0);
+            if store.partners != all {
+                store.partners = all;
+                cx.notify();
+            }
+        });
+    }
+
+    /// Starts a cooperative download, and the download itself if it is paused, and invites known devices.
+    pub fn invite(&self, id: i64, partners: Vec<i64>, cx: &mut Context<Self>) {
+        let is_running = self.state.is_running(id);
+        let daemon = self.daemon.clone();
+        let work = cx.background_executor().clone();
+        let invited = cx.background_spawn(async move {
+            if !is_running {
+                daemon.call(Request::Resume(Which::Ids(vec![id])))?;
+            }
+            let until = Instant::now() + Duration::from_secs(if is_running { 0 } else { 10 });
+            while let Err(why) = daemon.call(Request::Cooperate { id, on: Some(true) }) {
+                if Instant::now() >= until {
+                    return Err(why);
+                }
+                work.timer(Duration::from_millis(250)).await;
+            }
+            daemon.call(Request::Invite { id, partners })
+        });
+        cx.spawn(async move |store: WeakEntity<Store>, cx: &mut AsyncApp| {
+            let text = match invited.await {
+                Ok(_) => t!("Invitation sent. Open QLDM on the other device and accept it.").to_owned(),
+                Err(why) => why,
+            };
+            let _ = store.update(cx, |store, cx| store.say(text, None, cx));
+        })
+        .detach();
     }
 
     pub fn press(&mut self, request: Request, cx: &mut Context<Self>) {

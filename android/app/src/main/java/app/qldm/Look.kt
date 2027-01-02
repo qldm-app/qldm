@@ -202,6 +202,7 @@ private val PATHS = mapOf(
     "open" to "M13 5h6v6M19 5l-9 9M10 6H5v13h13v-5",
     "limit" to "M4 17a8.5 8.5 0 1 1 16 0M12 15l3.5-5",
     "queue" to "M4 7h10M4 12h10M4 17h6M17 11v8M14 16l3 3 3-3",
+    "crew" to "M3 5h12v9H3zM9 14v5M5 19h8M18 9h3v10h-3z",
     "share" to "M12 15V4M8 8l4-4 4 4M5 12v8h14v-8",
     "back" to "M14.5 5.5L8 12l6.5 6.5",
     "next" to "M9.5 5.5L16 12l-6.5 6.5",

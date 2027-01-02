@@ -90,7 +90,7 @@ impl Panel {
         };
         let name = text::shown(&text::name(&d));
         let pieces = store.state.pieces.get(&id);
-        let bar = running.then(|| div().mt(px(5.)).child(strip(&d, pieces, colour, l.track, l.ink, 9.)));
+        let bar = running.then(|| div().mt(px(5.)).child(strip(&d, pieces, colour, l, 9.)));
         let to = self.store.clone();
         let line = l.clone();
         Some(

@@ -715,14 +715,15 @@ pub fn option(
 pub fn entry(name: impl Into<SharedString>, picture: Option<&str>, cx: &App) -> PopupMenuItem {
     let item = PopupMenuItem::new(name);
     match picture {
-        Some(p) => item.icon(
-            Icon::empty()
-                .path(assets::path(p))
-                .with_size(px(16.))
-                .text_color(look(cx).dim),
-        ),
+        Some(p) => item.icon(self::picture(p, cx)),
         None => item,
     }
+}
+
+/// The icon of an entry in a menu
+pub fn picture(name: &str, cx: &App) -> Icon {
+    let icon = Icon::empty().path(assets::path(name));
+    icon.with_size(px(16.)).text_color(look(cx).dim)
 }
 
 #[derive(IntoElement)]

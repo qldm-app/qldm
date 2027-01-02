@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use crate::side::Side as _;
+use crate::state::COLOURS;
 use gpui::{
     App, BoxShadow, FontWeight, Global, Hsla, Pixels, PowerMode, SharedString, Styled, Window, WindowAppearance,
     WindowBackgroundAppearance, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba,
@@ -46,6 +47,12 @@ pub struct Look {
 impl Global for Look {}
 
 impl Look {
+    /// The color of a device that helps with a download whose own color is given.
+    pub fn helper(&self, own: Hsla, number: usize) -> Hsla {
+        let at = self.colours[..COLOURS].iter().position(|c| *c == own).unwrap_or(0);
+        self.colours[(at + 1 + number % (COLOURS - 1)) % COLOURS]
+    }
+
     /// `theme` must not be that of the system.
     pub fn new(theme: SetTheme, accent: Accent) -> Look {
         let c = |v: u32| Hsla::from(rgb(v));

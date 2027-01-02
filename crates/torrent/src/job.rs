@@ -488,6 +488,7 @@ impl Info {
                     speed: 0,
                     server: None,
                     waiting: false,
+                    helper: None,
                 });
             }
             let last = out.last_mut().expect("there is one");

@@ -78,7 +78,7 @@ methods return `unknown_method`.
 | `list` | `offset`, `limit` (maximum 500) | `downloads` with `total` and `items` |
 | `get` | `id` | `download` |
 | `changes` | `since`, `wait_ms`, `progress` | `changes`, see [Change notifications](#change-notifications) |
-| `pieces` | `id` | `pieces`: list of `start`, `end`, `done`, `active`, `speed` |
+| `pieces` | `id` | `pieces`: list of `start`, `end`, `done`, `active`, `speed`, and `helper` if another device loads the part: its position in `cooperation` |
 | `speeds` | `id` | `speeds`: `every` (seconds between two values), `values`, `average` and `peak` in bytes per second |
 | `traffic` | `since` (days since 1970-01-01) | `traffic`: list of `day`, `site`, `extension`, `bytes`, `files` |
 | `mirrors` | `id`; optional `urls` to replace the mirrors | `mirrors` |
@@ -90,7 +90,17 @@ methods return `unknown_method`.
 | `devices` | – | `devices`: the connected devices with `id`, `name`, `added_at` and `seen_at` |
 | `reject` | `id` of the `visitor` in `status` | `done`. Refuses a device that wants to connect |
 | `rename_device` | `id`, `name` | `done`. Changes the name that is shown for a connected device |
-| `disconnect` | optional `id` | `done`. Ends the access of a device, or of all without `id` |
+| `disconnect` | optional `id` | `done`. Ends the access of a device and forgets it. Without `id`, all devices are forgotten, also those for cooperative downloads |
+| `cooperate` | `id`; optional `on` to start or end the cooperative download | `cooperation`: `invitation` and `helpers`, see [Cooperative downloads](#cooperative-downloads) |
+| `help` | `link` of an invitation, `mobile` to load over mobile data while there is Wi-Fi (only in the Android app) | `done`. Loads parts of a download for another device |
+| `helps` | – | `helps`: the downloads of other devices with which this one helps: `id`, `name`, `address`, `state`, `done`, `mobile` |
+| `stop_helping` | `id` | `done` |
+| `partners` | – | `partners`: the devices known from cooperative downloads: `id`, `name`, `address`, `online`, `seen_at`, and `helps` with the IDs of the downloads that they are helping with, and `device` with the ID in `devices` if the device can also control this one. All of them can be invited. `address` is where this device connected to the other one the last time; without it, the other one connects to this one. Devices that are online are asked whether they still answer, so that `online` is exact if the request is repeated each second |
+| `invite` | `id`, `partners` | `done`. Invites known devices to a download that was started with `cooperate`. Those that are already helping are left out. Those that are not online receive the invitation when they connect |
+| `decline` | `id` of `invited` | `done`. `help` with the `link` accepts the invitation instead |
+| `forget_partner` | `id` | `done`. Also ends the access of the device. If it is online, it forgets this one, too |
+| `rename_partner` | `id`, `name` | `done` |
+| `meet` | `address` and `key` of a device that this one controls | `partners` with the other device, which can then invite this one without a link |
 | `stay` | – | `done`. Cancels switching off the computer, see `ending` in `status` |
 | `export` | `path`; optional `prefs` (any JSON) | `count`: number of downloads in the file |
 | `import` | Path | `imported`: `added`, `prefs` |
@@ -312,6 +322,18 @@ Torrent downloads have the field `torrent`:
 
 `connections` is the number of connected peers. `pause` and `resume` also apply to seeding; `share` starts or stops it. `clear_finished` keeps torrents that are being seeded. Torrent folders
 cannot be moved to another drive.
+
+## Cooperative downloads
+
+Other devices in the network load parts of a download and pass them on. Only the device with the download saves them.
+
+`cooperate` with `on` returns an `invitation` such as `/help/<id>#<secret>`. With the address and the port of the control page in front, it is the link for other devices: `qldm://192.168.1.20:8130/help/<id>#<secret>`. A device uses it with `help`. Links with addresses outside of local networks are refused.
+
+After the first help, both devices remember each other by a permanent random ID. While QLDM runs on the helper, it keeps an encrypted connection to the other device (`online`), on which `invite` sends the invitation. If the other device is at none of its known addresses, the helper sends a UDP message to all devices of the local network, to the port of the control page. The message contains 16 random bytes and an HMAC with the common secret, and only the device with the same secret answers.
+
+`helpers` has `name`, `partner` (its `id` in `partners`, if it is known), `is_gone` (removed by ending the cooperative download), `no_gain` (the download is as fast without the device), `standing` (`new`, `good` or `bad` with the reason; after a failed connection, the device gets another chance), `connections`, `done` and `speed` of each device. `cooperate` fails for videos, torrents, completed files, downloads with a user name and password, and while `remote` is off. Cookies are not passed on.
+
+`invited` in the status is the invitation of a known device: `id`, `host`, `name` of the file, and `link`. `state` in `helps` is `connecting`, `active`, `over` or `failed` with the reason.
 
 ## Updates
 

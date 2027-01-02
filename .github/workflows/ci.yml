@@ -389,6 +389,7 @@ jobs:
           keytool -genkeypair -keystore test.p12 -storepass testing -alias test -dname CN=Test -keyalg RSA -validity 2
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:testing --out test.apk target/package/*-x86_64.apk
           cargo build --locked -p qldm-torrent --example give
+          cargo build --locked -p qldm-cli -p qldm-daemon
           # The emulator is slow here, so that single steps can take too long. An error in the app fails twice.
           node tests/android/run.mjs test.apk || node tests/android/run.mjs test.apk
       - if: failure()

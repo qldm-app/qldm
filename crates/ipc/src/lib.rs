@@ -136,6 +136,50 @@ pub enum Request {
         #[serde(default)]
         urls: Option<Vec<String>>,
     },
+    /// The devices that help with a download. `on` starts or ends the cooperative download.
+    Cooperate {
+        id: i64,
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// Helps another device with its download, given by the link of its invitation.
+    Help {
+        link: String,
+        /// Loads the parts over mobile data, also while there is Wi-Fi
+        #[serde(default)]
+        mobile: bool,
+    },
+    /// The downloads of other devices with which this one helps
+    Helps,
+    /// The devices that this one knows from cooperative downloads
+    Partners,
+    /// Forgets a device. If it can control this one, its access ends, too.
+    ForgetPartner {
+        id: i64,
+    },
+    RenamePartner {
+        id: i64,
+        name: String,
+    },
+    /// Introduces this device to one that it controls, which can then invite it to cooperative downloads. `key` is what
+    /// the other device gave it for the PIN.
+    Meet {
+        address: String,
+        key: String,
+    },
+    /// Invites known devices to a cooperative download that was started with `Cooperate`.
+    Invite {
+        id: i64,
+        partners: Vec<i64>,
+    },
+    /// Declines the invitation of another device. `Help` with its link accepts it.
+    Decline {
+        id: i64,
+    },
+    /// Ends the help with a download of another device.
+    StopHelping {
+        id: i64,
+    },
     /// The address where a player reads a download, also while it is not completed.
     Play {
         id: i64,
@@ -154,7 +198,7 @@ pub enum Request {
         id: i64,
         name: String,
     },
-    /// Ends the access of a device, or of all without `id`.
+    /// Ends the access of a device and forgets it. Without `id`, all devices are forgotten.
     Disconnect {
         #[serde(default)]
         id: Option<i64>,
@@ -497,6 +541,95 @@ pub struct Leftover {
     pub since: i64,
 }
 
+/// Devices that download a file together.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cooperation {
+    /// The end of the link for other devices, after `qldm://HOST:PORT`. Without it, no device can join.
+    pub invitation: Option<String>,
+    /// In the order of `Piece::helper`
+    pub helpers: Vec<Helper>,
+}
+
+/// Another device that loads parts of a download.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Helper {
+    pub name: String,
+    /// Its number in `Request::Partners`, as long as it is a known device
+    #[serde(default)]
+    pub partner: Option<i64>,
+    /// Whether it was removed by ending the cooperative download
+    #[serde(default)]
+    pub is_gone: bool,
+    /// Whether the download is as fast without it, as in a network where all devices share one connection
+    #[serde(default)]
+    pub no_gain: bool,
+    pub standing: Standing,
+    pub connections: u32,
+    pub done: u64,
+    pub speed: u64,
+}
+
+impl Helper {
+    /// Whether it is of interest: a device that did not load anything is not, unless it is about to.
+    pub fn is_shown(&self) -> bool {
+        self.done > 0 || !self.is_gone && !matches!(self.standing, Standing::Bad(_))
+    }
+}
+
+/// A device known from a cooperative download.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Partner {
+    pub id: i64,
+    pub name: String,
+    /// Where this device waits for invitations. `None` for a device that this one can invite.
+    pub address: Option<String>,
+    pub online: bool,
+    pub seen_at: i64,
+    /// The number of the same device in `Request::Devices`, if it can control this one
+    #[serde(default)]
+    pub device: Option<i64>,
+    /// The downloads of this device with which it helps at the moment
+    #[serde(default)]
+    pub helps: Vec<i64>,
+}
+
+/// The invitation of a known device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Invited {
+    pub id: i64,
+    /// The name of the other device
+    pub host: String,
+    /// The name of the file
+    pub name: String,
+    pub link: String,
+}
+
+/// The help of this device with the download of another one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Help {
+    pub id: i64,
+    /// The name of the file
+    pub name: String,
+    /// The address of the other device
+    pub address: String,
+    pub state: HelpState,
+    /// The bytes passed on
+    pub done: u64,
+    /// Loads over mobile data
+    #[serde(default)]
+    pub mobile: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelpState {
+    Connecting,
+    Active,
+    Over,
+    Failed(String),
+}
+
 /// Another address of the file of a download.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mirror {
@@ -542,6 +675,9 @@ pub struct Piece {
     /// The request is sent, but there is no data yet.
     #[serde(default, skip_serializing_if = "is_false")]
     pub waiting: bool,
+    /// The position in `Cooperation::helpers` of the device that loads or loaded this part
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper: Option<usize>,
 }
 
 /// Answer to `Request::Changes`.
@@ -672,6 +808,37 @@ pub struct Adapter {
     /// The VPN that this computer uses for the internet
     #[serde(default)]
     pub vpn: bool,
+}
+
+/// The addresses of this computer that other devices can reach, the most likely one first.
+pub fn reachable(adapters: &[Adapter]) -> Vec<(String, String)> {
+    let rank = |a: &Adapter| {
+        let ip: std::net::Ipv4Addr = a.address.parse().ok()?;
+        let name = a.name.to_lowercase();
+        let is_virtual = [
+            "vethernet",
+            "wsl",
+            "virtual",
+            "vmware",
+            "docker",
+            "vpn",
+            "tun",
+            "tap",
+            "veth",
+            "br-",
+        ];
+        let is_virtual = is_virtual.iter().any(|v| name.contains(v));
+        let is_usable = !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified();
+        is_usable.then_some((is_virtual, !ip.is_private(), ip.octets()[0] != 192, ip))
+    };
+    let mut all: Vec<_> = adapters.iter().filter_map(|a| Some((rank(a)?, a))).collect();
+    // Some networks give public addresses to all devices. Only there, they are shown.
+    let is_local = all.iter().any(|((is_virtual, public, ..), _)| !is_virtual && !public);
+    all.retain(|((_, public, ..), _)| !is_local || !public);
+    all.sort_by_key(|(rank, _)| *rank);
+    all.into_iter()
+        .map(|(_, a)| (a.name.clone(), a.address.clone()))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -904,6 +1071,8 @@ pub struct Status {
     pub remote_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visitor: Option<Box<Visitor>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invited: Option<Box<Invited>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -964,6 +1133,9 @@ pub enum Reply {
     Count(usize),
     Imported(Box<Imported>),
     Mirrors(Vec<Mirror>),
+    Cooperation(Cooperation),
+    Helps(Vec<Help>),
+    Partners(Vec<Partner>),
     /// An address on this computer
     Play(String),
 }

@@ -30,12 +30,16 @@ object Core {
     @JvmStatic
     external fun scan(picture: ByteArray, width: Int): String?
 
-    /** Each line has the handle of a network, whether it is a VPN, and its interface. */
+    /** Each line has the handle of a network, whether it is a VPN, whether it is mobile data, and its interface. */
     @JvmStatic
     external fun setNetworks(networks: String)
 
     @JvmStatic
     external fun hold(on: Boolean)
+
+    /** Whether known devices can invite this one to help. They reach it through a connection that stays open. */
+    @JvmStatic
+    external fun listen(on: Boolean)
 
     class Problem(val code: String, message: String) : Exception(message)
 

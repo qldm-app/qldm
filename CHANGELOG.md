@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.12
+
+- Cooperative download: several computers, phones and tablets load one file together. They join with a QR code or a link, and can be selected from a list the next time. The list shows the color, speed and share of each device, and whether it is connected.
+- Known devices find each other again in another network, also during a cooperative download.
+- Phones can start a cooperative download, and can load their parts over mobile data and pass them on over Wi-Fi.
+- *Settings → Other devices* shows each known device once, with what it is used for. A phone that controls a computer with the app can be invited without a code.
+- *Remove from list* always asks first. With *Also delete from the disk*, the files are deleted too.
+
 ## 0.8.0
 
 - QLDM is available for Android 8 and later. The app downloads files, videos, playlists and torrents, and it can control QLDM on a computer or another device in the same network.

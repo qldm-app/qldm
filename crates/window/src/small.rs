@@ -8,7 +8,7 @@ use qldm_language::{n, t};
 use crate::acts::{Act, page_of, sharing};
 use crate::dialogs::Closed;
 use crate::keys;
-use crate::kit::{Button, Says, card, chip, field, label, para, trouble};
+use crate::kit::{Button, Says, card, check, chip, field, label, para, trouble};
 use crate::look::{Type, look};
 use crate::side::Side as _;
 use crate::store::Store;
@@ -23,6 +23,8 @@ pub struct Small {
     button: FocusHandle,
     trouble: Option<String>,
     sent: bool,
+    /// Whether the files of removed downloads are deleted too
+    with_files: bool,
     _news: Option<Subscription>,
 }
 
@@ -46,7 +48,28 @@ pub fn limit_name(limit: u32) -> String {
     }
 }
 
-fn loss(all: &[&Download]) -> String {
+fn has_file(state: &crate::state::State, d: &Download) -> bool {
+    d.state == Doing::Done && d.file.is_some() && !state.missing.contains(&d.id)
+}
+
+/// Where deleted files go
+fn to_bin(count: usize) -> String {
+    if cfg!(windows) {
+        n!(
+            count,
+            "The file will be moved to the Recycle Bin.",
+            "The files will be moved to the Recycle Bin."
+        )
+    } else {
+        n!(
+            count,
+            "The file will be moved to the trash.",
+            "The files will be moved to the trash."
+        )
+    }
+}
+
+fn loss(all: &[&Download], with_files: bool) -> String {
     let (done, rest): (Vec<&Download>, Vec<&Download>) = all.iter().partition(|d| d.state == Doing::Done);
     let mut said = Vec::new();
     let fetched: u64 = rest.iter().map(|d| d.done).sum();
@@ -55,9 +78,9 @@ fn loss(all: &[&Download]) -> String {
     } else if !rest.is_empty() {
         said.push(t!("No data has been downloaded yet.").into());
     }
-    match (done.len(), rest.len()) {
-        (0, _) => {}
-        (_, 0) => said.push(t!("Completed files are not deleted.").into()),
+    match done.len() {
+        0 => {}
+        count if with_files => said.push(to_bin(count)),
         _ => said.push(t!("Completed files are not deleted.").into()),
     }
     said.join(" ")
@@ -117,6 +140,7 @@ impl Small {
             button,
             trouble: None,
             sent: false,
+            with_files: false,
             _news: news,
         }
     }
@@ -167,7 +191,7 @@ impl Small {
                 }
                 None => self.fail(t!("Invalid address. It must start with https:// or http://."), cx),
             },
-            Act::Remove => {
+            Act::Remove if !self.with_files => {
                 let request = Request::Remove {
                     ids: self.ids.clone(),
                     delete_file: false,
@@ -217,7 +241,7 @@ impl Small {
             .ids
             .iter()
             .filter_map(|id| store.state.downloads.get(id))
-            .filter(|d| d.state == Doing::Done)
+            .filter(|d| has_file(&store.state, d))
             .filter_map(|d| Some((d.id, d.file.clone()?)))
             .collect();
         let system = store.system.clone();
@@ -241,9 +265,12 @@ impl Small {
             (gone, None)
         });
         cx.spawn(async move |this, cx: &mut gpui::AsyncApp| {
-            let (gone, trouble) = gone.await;
+            let (mut gone, trouble) = gone.await;
             let _ = this.update(cx, |this: &mut Self, cx| {
                 this.ids.retain(|id| !gone.contains(id));
+                if this.act == Act::Remove && trouble.is_none() {
+                    gone.append(&mut this.ids);
+                }
                 if !gone.is_empty() {
                     let request = Request::Remove {
                         ids: gone,
@@ -283,25 +310,10 @@ impl Render for Small {
                 t!("Enter a new link for {name}. The download resumes if the file is the same."),
                 t!("Resume"),
             ),
-            Act::Remove => (t!("Remove {name}?"), loss(&all), t!("Remove")),
-            _ => {
-                let count = all.len();
-                let what = if cfg!(windows) {
-                    n!(
-                        count,
-                        "The file will be moved to the Recycle Bin.",
-                        "The files will be moved to the Recycle Bin."
-                    )
-                } else {
-                    n!(
-                        count,
-                        "The file will be moved to the trash.",
-                        "The files will be moved to the trash."
-                    )
-                };
-                (t!("Delete {name}?"), what, t!("Delete"))
-            }
+            Act::Remove => (t!("Remove {name}?"), loss(&all, self.with_files), t!("Remove")),
+            _ => (t!("Delete {name}?"), to_bin(all.len()), t!("Delete")),
         };
+        let can_delete = self.act == Act::Remove && all.iter().any(|d| has_file(&store.state, d));
         let close = cx.listener(|_, _: &gpui::ClickEvent, _, cx| cx.emit(Closed));
         let go = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, _, cx| this.go(cx));
         let main = Button::new("yes", yes).key().wide(22.).disabled(self.sent).on_click(go);
@@ -329,6 +341,21 @@ impl Render for Small {
                     chip(("limit", rate as usize), limit_name(rate), rate == limit, cx, set).px(px(9.))
                 });
                 c.child(div().row().gap(px(6.)).mt(px(8.)).children(chips))
+            })
+            .when(can_delete, |c| {
+                let this = cx.entity();
+                let name = t!("Also delete from the disk");
+                let set = move |on, _: &mut Window, cx: &mut gpui::App| {
+                    this.update(cx, |this, cx| {
+                        this.with_files = on;
+                        cx.notify();
+                    });
+                };
+                c.child(
+                    div()
+                        .mt(px(12.))
+                        .child(check("with-files", name, self.with_files, cx, set)),
+                )
             })
             .children(trouble(self.trouble.as_ref(), cx))
             .child(
@@ -359,12 +386,13 @@ mod tests {
         (done.state, done.done) = (Doing::Done, 500);
         let mut half = download("https://a.org/y.zip");
         half.done = 3 << 20;
-        assert_eq!(loss(&[&half]), "3.00 MB of downloaded data will be deleted.");
-        assert_eq!(loss(&[&done]), "Completed files are not deleted.");
+        assert_eq!(loss(&[&half], true), "3.00 MB of downloaded data will be deleted.");
+        assert_eq!(loss(&[&done], false), "Completed files are not deleted.");
         assert_eq!(
-            loss(&[&done, &half]),
+            loss(&[&done, &half], false),
             "3.00 MB of downloaded data will be deleted. Completed files are not deleted."
         );
+        assert_eq!(loss(&[&done], true), to_bin(1));
     }
 
     #[test]

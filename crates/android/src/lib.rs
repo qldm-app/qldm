@@ -1,19 +1,37 @@
 //! Functions that the Android app calls. Requests and answers are those of docs/PROTOCOL.md, without their frames.
 #![cfg(target_os = "android")]
 
+use std::io;
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use jni::EnvUnowned;
 use jni::errors::{Error, LogErrorAndDefault, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use qldm_daemon::program::Running;
+use qldm_engine::Route;
 use qldm_ipc::video::is_page;
 use qrcodegen::{QrCode, QrCodeEcc};
 use rqrr::PreparedImage;
-use sockets::android::{Network, set_networks};
+use sockets::android::{Network, connect_over_mobile, resolve_over_mobile, set_networks};
 
 static RUNNING: OnceLock<Running> = OnceLock::new();
+
+/// Loads parts for other devices over mobile data, while Wi-Fi connects this device to them.
+#[derive(Debug)]
+struct Mobile;
+
+impl Route for Mobile {
+    fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        resolve_over_mobile(host, port)
+    }
+
+    fn connect(&self, to: SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+        connect_over_mobile(to, timeout)
+    }
+}
 
 /// Opens the list in `data` and begins to work on it. `programs` is the folder for the libraries of the app.
 /// Returns what went wrong, or an empty text.
@@ -41,7 +59,10 @@ pub extern "system" fn Java_app_qldm_Core_start<'a>(
                 std::env::set_var("TMPDIR", &data);
             }
             match Running::start(&data) {
-                Ok(running) => drop(RUNNING.set(running)),
+                Ok(running) => {
+                    running.offer_mobile(Arc::new(Mobile));
+                    drop(RUNNING.set(running));
+                }
                 Err(e) => problem = e.to_string(),
             }
         }
@@ -120,7 +141,8 @@ pub extern "system" fn Java_app_qldm_Core_scan<'a>(
     read.resolve::<LogErrorAndDefault>()
 }
 
-/// Sets the connected networks. Each line has the handle of a network, whether it is a VPN, and its interface.
+/// Sets the connected networks. Each line has the handle of a network, whether it is a VPN,
+/// whether it is the internet over mobile data, and its interface.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qldm_Core_setNetworks<'a>(
     mut env: EnvUnowned<'a>,
@@ -130,10 +152,11 @@ pub extern "system" fn Java_app_qldm_Core_setNetworks<'a>(
     let read = env.with_env(|env| -> Result<_, Error> {
         let networks = networks.try_to_string(env)?;
         let one = |line: &str| {
-            let mut parts = line.splitn(3, ' ');
+            let mut parts = line.splitn(4, ' ');
             Some(Network {
                 handle: parts.next()?.parse::<i64>().ok()? as u64,
                 is_vpn: parts.next()? == "true",
+                is_mobile: parts.next()? == "true",
                 name: parts.next()?.into(),
             })
         };
@@ -141,6 +164,14 @@ pub extern "system" fn Java_app_qldm_Core_setNetworks<'a>(
         Ok(())
     });
     read.resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Waits for the invitations of known devices, as long as the app is visible.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qldm_Core_listen<'a>(_: EnvUnowned<'a>, _: JClass<'a>, on: jni::sys::jboolean) {
+    if let Some(running) = RUNNING.get() {
+        running.listen(on);
+    }
 }
 
 /// Lets all downloads wait, for example until the device is connected to Wi-Fi.

@@ -214,6 +214,39 @@ fn other_devices_control_the_list_after_a_pin() {
     assert_eq!(ask("", "connect", with(&asked, &pin)).0, 410, "it works once");
     assert!(visitor(&mut d).is_none() && devices(&mut d).len() == 1);
 
+    // The device introduces itself with the key, and can be invited to cooperative downloads.
+    let mut peer = start(&folder("web", "remote-other"), None);
+    let partners = |d: &mut Daemon| match d.call(Request::Partners) {
+        Reply::Partners(all) => all,
+        other => panic!("{other:?}"),
+    };
+    let meet = |key: &str| Request::Meet {
+        address: format!("127.0.0.1:{port}"),
+        key: key.into(),
+    };
+    assert!(peer.refuses(meet("x")) && partners(&mut d).is_empty());
+    for _ in 0..2 {
+        peer.call(meet(&key));
+    }
+    let began = Instant::now();
+    while !partners(&mut d)[0].online {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!((partners(&mut d).len(), partners(&mut peer).len()), (1, 1));
+    assert!(d.refuses(meet(&key)), "the device itself");
+    let known = partners(&mut d).remove(0);
+    assert!(known.address.is_none() && known.device == Some(devices(&mut d)[0].id));
+    assert_eq!(known.name, devices(&mut d)[0].name);
+
+    // Both lists show the same device, with the same name.
+    let (id, name) = (known.id, "Tablet".to_owned());
+    d.call(Request::RenamePartner { id, name });
+    assert_eq!(devices(&mut d)[0].name, "Tablet");
+    let (id, name) = (devices(&mut d)[0].id, "Phone".to_owned());
+    d.call(Request::RenameDevice { id, name });
+    assert_eq!(partners(&mut d)[0].name, "Phone");
+
     let page = ask_with(&format!("{base}/"), "GET", "", "", usize::MAX);
     assert!(page.status == 200 && page.head.contains("default-src 'self'"));
     assert!(!String::from_utf8_lossy(&page.body).contains(&key));
@@ -321,6 +354,18 @@ fn other_devices_control_the_list_after_a_pin() {
     assert_eq!(ask(&second, "list", None).0, 401);
     assert_eq!(read(address).status, 404, "its addresses end, too");
     assert_eq!(ask(&key, "list", None).0, 200, "others stay connected");
+    // If a device removes this one, its access ends here, too.
+    let began = Instant::now();
+    while !partners(&mut d)[0].online {
+        assert!(began.elapsed() < Duration::from_secs(40));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id = partners(&mut peer)[0].id;
+    peer.call(Request::ForgetPartner { id });
+    while !partners(&mut d).is_empty() || !devices(&mut d).is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(50));
+        std::thread::sleep(Duration::from_millis(50));
+    }
     d.call(Request::Disconnect { id: None });
     assert_eq!(ask(&key, "list", None).0, 401);
     assert!(devices(&mut d).is_empty());

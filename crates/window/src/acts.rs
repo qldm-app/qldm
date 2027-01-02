@@ -27,6 +27,7 @@ pub enum Act {
     Limit,
     Readdress,
     SignIn,
+    Cooperate,
     Page,
     Copy,
     Share,
@@ -55,6 +56,7 @@ impl Act {
             Act::Limit => t!("Speed limit…"),
             Act::Readdress => t!("Update link…"),
             Act::SignIn => t!("Sign in…"),
+            Act::Cooperate => t!("Cooperative download…"),
             Act::Page => t!("Open source page"),
             Act::Copy => t!("Copy link"),
             Act::Share => t!("Start seeding"),
@@ -82,6 +84,7 @@ impl Act {
             Act::Limit => "limit",
             Act::Readdress => "link",
             Act::SignIn => "key",
+            Act::Cooperate => "crew",
             Act::Page => "net",
             Act::Copy => "copy",
             Act::Share => "share",
@@ -138,6 +141,7 @@ pub fn offered(state: &State, ids: &[i64]) -> Vec<Vec<Act>> {
         one && every(&|d| stands(d) && d.error.is_some() && asks_who(d)),
         Act::SignIn,
     );
+    add(2, one && !every(&done), Act::Cooperate);
     add(2, one && every(&|d| page_of(d).is_some()), Act::Page);
     add(2, true, Act::Copy);
     add(2, one, Act::Details);
@@ -198,6 +202,17 @@ pub fn has_contents(d: &Download) -> bool {
     is_web && is_file && qldm_ipc::archive::is_archive(&text::name(d))
 }
 
+/// Whether other devices can load parts of the file.
+/// Why other devices cannot load parts of a download
+pub fn unshared(d: &Download) -> Option<&'static str> {
+    if d.video.is_some() || d.torrent.is_some() {
+        return Some(t!(
+            "Videos and torrents cannot be downloaded together with other devices yet."
+        ));
+    }
+    (d.resumable == Some(false)).then(|| t!("The server does not support partial downloads."))
+}
+
 pub fn page_of(d: &Download) -> Option<&str> {
     let page = if d.video.as_ref().is_some_and(|v| v.member.is_none()) {
         Some(d.url.as_str())
@@ -219,11 +234,16 @@ pub enum Wish {
     Images(String),
     /// The files in the archive of a download
     Archive(i64),
+    /// Invites other devices to a download.
+    Crew(i64),
+    /// The downloads of other devices
+    Helping,
     Options(String),
     Video(String),
     Welcome,
     Ending,
     Visitor,
+    Invited,
     Connect,
 }
 
@@ -322,20 +342,8 @@ impl Store {
                 };
                 self.tell(Request::Add(Box::new(new)), cx);
             }
+            Act::Cooperate => cx.emit(Wish::Crew(d.id)),
             Act::Details => cx.emit(Wish::Details(d.id)),
-            Act::Remove
-                if ids
-                    .iter()
-                    .all(|id| self.state.downloads.get(id).is_none_or(|d| d.state == Doing::Done)) =>
-            {
-                self.tell(
-                    Request::Remove {
-                        ids,
-                        delete_file: false,
-                    },
-                    cx,
-                );
-            }
             Act::Decide | Act::Settle | Act::Limit | Act::Readdress | Act::SignIn | Act::Remove | Act::Delete => {
                 cx.emit(Wish::Ask(act, ids));
             }
@@ -400,7 +408,7 @@ mod tests {
                 .all(|a| acts.contains(a))
         );
         assert!(
-            ![Act::Pause, Act::Resume, Act::Limit, Act::First]
+            ![Act::Pause, Act::Resume, Act::Limit, Act::First, Act::Cooperate]
                 .iter()
                 .any(|a| acts.contains(a))
         );
@@ -408,7 +416,12 @@ mod tests {
         let acts = flat(&state, &[done]);
         assert!(!acts.contains(&Act::Open) && !acts.contains(&Act::Delete) && acts.contains(&Act::Again));
         let (running, failed) = (find(&state, Doing::Running), find(&state, Doing::Failed));
-        assert!(flat(&state, &[running]).contains(&Act::Pause));
+        assert!(flat(&state, &[running]).contains(&Act::Cooperate));
+        let all = || state.downloads.values();
+        assert!(all().any(|d| unshared(d).is_none()));
+        assert!(all().all(|d| d.video.is_none() || unshared(d).is_some()));
+        let acts = flat(&state, &[running]);
+        assert!(acts.contains(&Act::Pause) && acts.contains(&Act::Cooperate));
         let acts = flat(&state, &[failed]);
         assert!(
             [Act::Resume, Act::Readdress, Act::Page]

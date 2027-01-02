@@ -50,6 +50,7 @@ impl Running {
         crate::secrets::load_key(data_dir)?;
         let queue = Arc::new(Queue::open(data_dir)?);
         queue.watch_releases();
+        queue.watch_partners();
         queue.watch_feeds();
         let works = queue.clone();
         std::thread::spawn(move || {
@@ -57,6 +58,16 @@ impl Running {
             works.run();
         });
         Ok(Running { queue, _lock: lock })
+    }
+
+    /// Whether this device waits for invitations of other devices, for example while the app is visible.
+    pub fn listen(&self, on: bool) {
+        self.queue.partners().listen(on);
+    }
+
+    /// Lets this device help others over mobile data.
+    pub fn offer_mobile(&self, way: Arc<dyn qldm_engine::Route>) {
+        let _ = self.queue.mobile.set(way);
     }
 
     /// Lets all downloads wait while `on` is set.
@@ -87,6 +98,7 @@ fn run() -> io::Result<ExitCode> {
     let stopped = queue.clone();
     let _ = ctrlc::set_handler(move || stopped.stop());
     queue.watch_releases();
+    queue.watch_partners();
     queue.watch_feeds();
     queue.open_to_others();
     queue.run();

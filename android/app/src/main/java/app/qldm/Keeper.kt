@@ -34,6 +34,13 @@ object Keeper {
     var active: List<Item> = emptyList()
         private set
 
+    /** The downloads of other devices with which this one helps */
+    @Volatile
+    var helps: List<Help> = emptyList()
+        private set
+
+    val isNeeded get() = active.isNotEmpty() || helps.isNotEmpty()
+
     val isOn get() = KeepService.isOn || Build.VERSION.SDK_INT >= 34 && KeepJob.current != null
 
     private var isWanted = false
@@ -46,14 +53,24 @@ object Keeper {
         val (now, later) = all.filter { it.isActive && !it.asks }.partition { it.state == State.Running || Plan.isOpen(it.queue) }
         active = now + all.filter { it.isSeeding }
         Plan.wake(app, later.map { it.queue }.toSet())
-        val isNeeded = active.isNotEmpty()
+        keep(app, isByAlarm)
+    }
+
+    @Synchronized
+    fun help(app: App, all: List<Help>) {
+        helps = all.filter { it.isActive }
+        keep(app)
+    }
+
+    private fun keep(app: App, isByAlarm: Boolean = false) {
         if (isNeeded && (!isWanted || isByAlarm && !isOn)) begin(app, isByAlarm)
         if (!isNeeded && isWanted) end(app)
+        if (isWanted != isNeeded) app.listen()
         isWanted = isNeeded
         val states = active.associate { it.id to it.state }
         val time = SystemClock.elapsedRealtime()
         if (isNeeded && isOn && (time - shownAt >= 1000 || states != shownWith)) {
-            Notes.update(app, active)
+            Notes.update(app)
             shownAt = time
             shownWith = states
         }
@@ -112,19 +129,19 @@ class KeepJob : JobService() {
         current = this
         if (job.isUserInitiatedJob) stopService(Intent(app, KeepService::class.java))
         if (job.isUserInitiatedJob || !KeepService.isOn) {
-            setNotification(job, Notes.RUNNING, Notes.running(app, Keeper.active), JOB_END_NOTIFICATION_POLICY_REMOVE)
+            setNotification(job, Notes.RUNNING, Notes.running(app), JOB_END_NOTIFICATION_POLICY_REMOVE)
         }
         app.scope.launch {
             // After a restart, the list has to be read first.
             app.started()
-            if (Keeper.active.isEmpty()) end()
+            if (!Keeper.isNeeded) end()
         }
         return true
     }
 
     override fun onStopJob(job: JobParameters): Boolean {
         forget()
-        return Keeper.active.isNotEmpty()
+        return Keeper.isNeeded
     }
 
     fun end() {
@@ -151,7 +168,7 @@ class KeepService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as App
-        ServiceCompat.startForeground(this, Notes.RUNNING, Notes.running(app, Keeper.active), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        ServiceCompat.startForeground(this, Notes.RUNNING, Notes.running(app), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         isOn = true
         if (awake == null) {
             awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qldm:downloads").apply { acquire() }
@@ -161,7 +178,7 @@ class KeepService : Service() {
         }
         app.scope.launch {
             app.started()
-            if (Keeper.active.isEmpty()) stopSelf()
+            if (!Keeper.isNeeded) stopSelf()
         }
         // Since Android 14, the job starts the app again.
         return if (Build.VERSION.SDK_INT >= 34) START_NOT_STICKY else START_STICKY

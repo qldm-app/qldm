@@ -229,9 +229,12 @@ function choices(d) {
 }
 
 function remove(d, file) {
-  if (d.state === "done" && !file) return send("remove", { ids: [d.id] });
   const words = file ? t("Delete file") : t("Remove from list");
-  setTimeout(() => sheet(words, make("p", { textContent: d.name }), choice(words, () => send("remove", { ids: [d.id], file }), { className: "bad" }), choice(t("Cancel"), () => {})));
+  const box = make("input", { type: "checkbox", checked: file });
+  const more = make("label", { className: "tick" });
+  more.append(box, t("Also delete from the disk"));
+  const asks = d.state === "done" && !file ? [more] : [];
+  setTimeout(() => sheet(words, make("p", { textContent: d.name }), ...asks, choice(words, () => send("remove", { ids: [d.id], file: box.checked }), { className: "bad" }), choice(t("Cancel"), () => {})));
 }
 
 function play(d) {

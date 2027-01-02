@@ -3,8 +3,8 @@
 // Requires adb in ANDROID_HOME. Refuses to run on a real phone, because it removes the app and its list.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { giver } from "../desktop/give.mjs";
@@ -13,13 +13,22 @@ import { report, sleep, until } from "../extension/browsers.mjs";
 
 const MB = 1 << 20;
 const APP = "app.qldm";
-const PICTURES = join(fileURLToPath(new URL("../..", import.meta.url)), "target", "android-pictures");
+const TARGET = fileURLToPath(new URL("../../target", import.meta.url));
+const PICTURES = join(TARGET, "android-pictures");
 const apk = process.argv[2];
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7) ?? "";
 
 const adb = (...args) => execFileSync(join(process.env.ANDROID_HOME, "platform-tools", "adb"), args, { maxBuffer: 64 * MB, stdio: ["ignore", "pipe", "pipe"] });
 const shell = (command) => adb("shell", command).toString().replaceAll("\r", "").trim();
 if (!shell("getprop ro.kernel.qemu || true").includes("1") && !shell("getprop ro.boot.qemu || true").includes("1")) throw new Error("this is not an emulator");
+
+// An empty folder on the computer, also if an earlier run was stopped
+function folder(name) {
+  const dir = join(TARGET, "android-files", name);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 const plain = (text) => text.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replace(/[\u200e\u2066-\u2069]/g, "");
 // Elements with text. The system reports nothing while the content is moving.
@@ -475,14 +484,106 @@ const tests = {
         picture("remote-name");
         await tap("Save");
         await wait("Laptop");
-        await wait("127.0.0.1:8130");
+        await wait(/^127\.0\.0\.1:8130, Controlled from this device/);
         await tap("Remove");
-        await find("Disconnect");
+        await find("Remove");
         await find("No devices are connected.");
         swipe(0.38, 0.79);
         await sleep(700);
         await tap("Control from other devices");
       });
+    }
+  },
+  async "the device helps a computer with a download"() {
+    const data = folder("computer");
+    const env = { ...process.env, QLDM_DATA: data, QLDM_REMOTE_ADDRESS: "127.0.0.1" };
+    const qldm = (...args) => execFileSync(fileURLToPath(new URL("../../target/debug/qldm", import.meta.url)), args, { env }).toString().trim();
+    const door = 20_000 + (process.pid % 20_000);
+    /** Starts a download, and returns its ID and the link for other devices. */
+    const start = async (name) => {
+      const id = qldm("queue", "add", web.url(name, { size: 60 * MB, rate: 200_000 }), "--dir", data);
+      const link = await until("the link", () => {
+        try {
+          return qldm("cooperate", "start", id).split("\n")[0];
+        } catch {
+          return null;
+        }
+      });
+      return { id, link: link.trim().replace(/\/\/[^/]+/, `//127.0.0.1:${door}`) };
+    };
+    const finish = async ({ id }, name) => {
+      const done = () => JSON.parse(qldm("queue", "list", "--json")).find((d) => String(d.id) === id);
+      const { file } = await until("the file", () => done().state === "done" && done(), 120_000);
+      check(digest(readFileSync(file)) === digest(content(name, 60 * MB)), "the file is wrong");
+    };
+    adb("reverse", `tcp:${door}`, `tcp:${door}`);
+    try {
+      qldm("queue", "settings", "remote_port", String(door));
+      qldm("queue", "settings", "remote", "true");
+      const first = await start("together.bin");
+      shell(`am start -a android.intent.action.VIEW -d '${first.link}' ${APP}`);
+      await wait("Help with a download?");
+      picture("help");
+      await tap("Start");
+      await wait(/^[1-9].* loaded for 127\.0\.0\.1/);
+      await finish(first, "together.bin");
+      await wait(/^Completed\. [1-9].* loaded\.$/);
+      await tap("Remove");
+
+      const device = await until("the known device", () => /^ *(\d+) +connected /m.exec(qldm("cooperate", "devices"))?.[1]);
+      const second = await start("again.bin");
+      qldm("cooperate", "invite", second.id, device);
+      await wait("Help with a download?");
+      await wait("again.bin");
+      picture("help-known");
+      await tap("Start");
+      await wait(/^[1-9].* loaded for 127\.0\.0\.1/);
+      await tap("Stop");
+      await finish(second, "again.bin");
+      check(!sum("together.bin") && !sum("again.bin"), "the device saved a file");
+
+      // The known computer helps the device.
+      adb("forward", "tcp:8130", "tcp:8130");
+      await download("back.bin", { size: 60 * MB, rate: 200_000 });
+      await tap("back.bin");
+      await find("Cooperative download…");
+      await tap("Turn on");
+      await wait("This device");
+      const name = qldm("cooperate", "devices").split(/ connected +/)[1]?.trim();
+      check(name, "the computer does not know the device");
+      await wait(new RegExp(`^${hostname()}$`, "i"));
+      await wait("Connected");
+      await tap("Invite");
+      picture("help-from");
+      await until("the invitation", () => /asks for help with back\.bin/.test(qldm("cooperate", "status")));
+      qldm("cooperate", "join");
+      await until("parts from the computer", () => /active +[1-9]/.test(qldm("cooperate", "status")));
+      await sleep(2000);
+      picture("help-list");
+      await tap("Close");
+      shell("input keyevent BACK");
+      await tap("back.bin");
+      await sleep(3000);
+      picture("help-bar");
+      shell("input keyevent BACK");
+      await arrives("back.bin", 60 * MB);
+
+      await settings("Other devices", async () => {
+        await tap("Control from other devices");
+        await wait(/^Cooperative download, /);
+        picture("help-devices");
+        await tap("Remove");
+        await until("the computer to forget", () => qldm("cooperate", "devices").trim() === "");
+      });
+    } finally {
+      qldm("daemon", "stop");
+      adb("reverse", "--remove", `tcp:${door}`);
+      try {
+        adb("forward", "--remove", "tcp:8130");
+      } catch {
+        // It was not reached.
+      }
+      rmSync(data, { recursive: true, force: true });
     }
   },
   async "single files of an archive are downloaded"() {
@@ -570,7 +671,7 @@ const tests = {
         await replace("Name", "Tablet");
         await tap("Save");
         await wait("Tablet");
-        await find("Disconnect");
+        await find("Remove");
         await find("No devices are connected.");
         check((await list(key)) === 401, "the device is still connected");
         await send("ask", {});
@@ -586,7 +687,7 @@ const tests = {
     });
   },
   async "torrents of a magnet link and a file are downloaded and seeded"() {
-    const dir = mkdtempSync(join(tmpdir(), "qldm-torrents-"));
+    const dir = folder("torrents");
     const givers = await Promise.all([giver(dir, "Coast atlas", [1, 2, 3], MB), giver(dir, "Tide tables", [1, 1], 0)]);
     // The app gets the addresses of the peers from its environment, and then contacts no others.
     const restart = async (environment) => {
