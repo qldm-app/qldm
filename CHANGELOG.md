@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - QLDM is available for Android 8 and later. The app downloads files, videos, playlists and torrents, and it can control QLDM on a computer or another device in the same network.
 - Connected devices can be renamed under *Settings → Other devices*.
