@@ -88,6 +88,8 @@ fn is_open(s: &TcpStream) -> bool {
 fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
     let most = Arc::new(AtomicUsize::new(0));
     let (all, m) = (Mutex::new(Vec::<TcpStream>::new()), most.clone());
+    let body = noise(4 * MB, 3);
+    let sent = body.clone();
     let s = Server::start(move |asked, out| {
         {
             // The server notices a closed connection only when it sends again, so ask each one.
@@ -99,9 +101,9 @@ fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
         send_file(
             asked,
             out,
-            &noise(4 * MB, 3),
+            &sent,
             Serve {
-                rate: 3 * MB,
+                rate: MB,
                 ..Default::default()
             },
         );
@@ -125,16 +127,17 @@ fn the_limit_for_a_host_holds_and_everybody_gets_a_turn() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let rest: Vec<_> = (1..4).map(start).collect();
+    // One after the other, the last one would wait for three seconds.
     let began = Instant::now();
     while rest.iter().any(|d| d.status().done == 0) {
         assert!(
-            began.elapsed() < Duration::from_secs(1),
+            began.elapsed() < Duration::from_secs(2),
             "a download waits though another has connections to spare"
         );
         std::thread::sleep(Duration::from_millis(5));
     }
     for d in rest.iter().chain([&first]) {
-        assert!(std::fs::read(done(d)).unwrap() == noise(4 * MB, 3));
+        assert!(std::fs::read(done(d)).unwrap() == body);
     }
     // A place may be free a moment before its connection is closed.
     assert!(

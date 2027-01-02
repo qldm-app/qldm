@@ -125,7 +125,9 @@ fn another_device_loads_parts_of_a_download() {
     let before = cooperate(&mut main, id, None).helpers[0].done;
     main.call(Request::Resume(Which::Ids(vec![id])));
     until("the help after the pause", || {
-        main.get(id).state == State::Done || cooperate(&mut main, id, None).helpers[0].done > before
+        // The list is empty after the end, which can come between the two requests.
+        let helpers = cooperate(&mut main, id, None).helpers;
+        helpers.first().is_some_and(|h| h.done > before) || main.get(id).state == State::Done
     });
 
     until("the end", || main.get(id).state == State::Done);

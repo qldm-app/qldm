@@ -72,9 +72,9 @@ const find = async (text) => {
 };
 /** Types a text. A slow device can lose characters or show them late. */
 const type = async (field, text) => {
-  await tap(field);
   const isThere = () => read().some((e) => e.text === text || /^•+$/.test(e.text));
   for (let i = 0; i < 3; i++) {
+    await tap(field);
     shell(`input text '${text}'`);
     try {
       return await until("the text", isThere, 15_000);
